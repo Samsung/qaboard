@@ -35,7 +35,7 @@ const stubApi = (answers = {}) => {
 afterEach(() => vi.unstubAllGlobals());
 
 // a set as the app uses it, and as the server sends it
-const group = (id, fields = {}) => ({ id, project: 'p', name: `g${id}`, description: '', kind: 'project', shared: true, personal: false, mine: false, can_edit: true, archived: false, inherited: false, count: 0, ...fields });
+const group = (id, fields = {}) => ({ id, project: 'p', name: `g${id}`, description: '', visibility: 'project', personal: false, mine: false, can_edit: true, archived: false, inherited: false, count: 0, ...fields });
 const annotation_set = (id, fields = {}) => { const { personal: _, ...set } = group(id, fields); return set; };
 // a box as the app uses it, and as the server sends it (an annotation)
 const annotation = (id, fields = {}) => ({ id, group: 1, input: 5, x: 10, y: 20, w: 30, h: 40, image_width: 400, image_height: 300, labels: [], description: '', color: null, method: 'manual', version: 1, can_edit: true, ...fields });
@@ -56,14 +56,14 @@ describe('the API', () => {
 
   test('queries: sets, an input\'s boxes, history, labels', async () => {
     const calls = stubApi({
-      'GET /api/v1/annotation-sets': { sets: [annotation_set(1), annotation_set(2, { shared: false, kind: 'personal' })], can_create: true, own_set_name: 'alice/annotations' },
+      'GET /api/v1/annotation-sets': { sets: [annotation_set(1), annotation_set(2, { visibility: 'personal' })], can_create: true, own_set_name: 'alice/annotations' },
       'GET /api/v1/inputs/5/annotations': { annotations: [answered(9), { ...answered(10), region: null }, { ...answered(11), region: { type: 'interval', start: 1, end: 2 } }, { ...answered(12), region: { type: 'polygon', points: [] } }], sets: [annotation_set(1)] },
       'GET /api/v1/annotations/9/history': { changes: [{ version: 1, action: 'create', before: null, after: { region: { x: 1, y: 2, w: 3, h: 4 }, labels: ['car'] } }] },
       'GET /api/v1/annotation-sets/1/labels': { labels: [{ label: 'night', count: 3 }] },
     });
     const groups = annotationGroupsQuery('a/b');
     expect(groups.queryKey).toEqual(['annotation-sets', 'a/b', { archived: false }]);
-    // personal: not shared
+    // personal: only its creator sees it
     expect((await groups.queryFn({})).groups.map(g => [g.id, g.personal])).toEqual([[1, false], [2, true]]);
     expect(calls[0].url).toBe('/api/v1/annotation-sets?project=a%2Fb&archived=0');
     const of_input = inputAnnotationsQuery(5, 'a/b');
@@ -104,7 +104,7 @@ describe('the API', () => {
   });
 
   test('changes send the version they saw; deletes say it in the query string', async () => {
-    const calls = stubApi({ 'POST /api/v1/inputs/5/annotations': () => [201, answered(9)], 'POST /api/v1/annotation-sets': () => [201, annotation_set(3, { shared: false })] });
+    const calls = stubApi({ 'POST /api/v1/inputs/5/annotations': () => [201, answered(9)], 'POST /api/v1/annotation-sets': () => [201, annotation_set(3, { visibility: 'personal' })] });
     expect(await createAnnotation(5, { group: 1, x: 1, y: 2, w: 3, h: 4, labels: ['car', 'red'], image_width: 400, image_height: 300 })).toMatchObject(annotation(9));
     expect(calls[0]).toMatchObject({ method: 'POST', body: { set: 1, region: { x: 1, y: 2, w: 3, h: 4, image_width: 400, image_height: 300 }, labels: ['car', 'red'], method: 'manual' } });
     await updateAnnotation(9, 3, { x: 5, labels: ['a'] }, undefined, { labels: ['b'], description: 'n' });
@@ -113,8 +113,8 @@ describe('the API', () => {
     expect(calls[2]).toMatchObject({ method: 'DELETE', url: '/api/v1/annotations/9?version=4' });
     await restoreAnnotation(9);
     expect(calls[3]).toMatchObject({ method: 'POST', url: '/api/v1/annotations/9/restore' });
-    expect((await createAnnotationGroup({ project: 'p', name: ' review / flare ', kind: 'personal' })).personal).toBe(true);
-    expect(calls[4].body).toEqual({ project: 'p', name: 'review/flare', kind: 'personal' });
+    expect((await createAnnotationGroup({ project: 'p', name: ' review / flare ', visibility: 'personal' })).personal).toBe(true);
+    expect(calls[4].body).toEqual({ project: 'p', name: 'review/flare', visibility: 'personal' });
     // the user's own set, that the server makes: not named
     await createAnnotation(5, { group: OWN_GROUP, x: 1, y: 2, w: 3, h: 4 }, 'p');
     expect(calls[5].body).not.toHaveProperty('set');
@@ -172,13 +172,13 @@ describe('helpers', () => {
 
   test('who sees and edits a set, in words', () => {
     const bob = { id: 2, user_name: 'bob', full_name: 'Bob B' };
-    const words = fields => sharing_words(group(1, { kind: 'everyone', others_can_edit: false, created_by: bob, ...fields }));
+    const words = fields => sharing_words(group(1, { visibility: 'everyone', editors: 'creator', created_by: bob, ...fields }));
     expect(words({ mine: true })).toBe('Everyone who can open the input sees it. Only you edit it.');
     expect(words({})).toBe('Everyone who can open the input sees it. Only Bob B edits it.');
-    expect(words({ kind: 'project', project: 'a/b', others_can_edit: true })).toBe('Only seen from a/b. Everyone who sees it can edit its annotations.');
-    expect(words({ others_can_edit: true })).toBe('Everyone who can open the input sees it, and can edit its annotations.');
-    expect(words({ kind: 'personal', mine: true })).toBe('Only you see it.');
-    expect(['everyone', 'project', 'personal'].map(kind => is_narrower(kind, group(1, { kind: 'project' })))).toEqual([false, false, true]);
+    expect(words({ visibility: 'project', project: 'a/b', editors: 'everyone' })).toBe('Only seen from a/b. Everyone who sees it can edit its annotations.');
+    expect(words({ editors: 'everyone' })).toBe('Everyone who can open the input sees it, and can edit its annotations.');
+    expect(words({ visibility: 'personal', mine: true })).toBe('Only you see it.');
+    expect(['everyone', 'project', 'personal'].map(visibility => is_narrower(visibility, group(1, { visibility: 'project' })))).toEqual([false, false, true]);
     // who loses something when it's restricted: not who made it
     expect(other_annotators({ created_by: bob, annotators: [{ user: bob, count: 1 }, { user: { id: 3 }, count: 2 }, { user: null, count: 1 }] }).map(a => a.count)).toEqual([2, 1]);
   });

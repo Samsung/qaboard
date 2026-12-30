@@ -18,18 +18,18 @@ REGION = {'type': 'bbox', 'x': 10, 'y': 20, 'w': 30, 'h': 40, 'image_width': 640
 
 def set_row(**kwargs):
   return {
-    'id': 7, 'project_id': 'a', 'scope': '', 'name': 'isp/cars', 'kind': 'project', 'shared': True, 'others_can_edit': False, 'description': '',
+    'id': 7, 'project_id': 'a', 'scope': '', 'name': 'isp/cars', 'visibility': 'project', 'shared': True, 'editors': 'creator', 'description': '',
     'created_at': DATE, 'updated_at': DATE, 'archived_at': None,
     'created_by_id': 1, 'created_by_user_name': 'alice', 'created_by_full_name': 'Alice A', **kwargs,
   }
 
 
 def everyones(**kwargs):
-  return set_row(**{'kind': 'everyone', 'project_id': None, **kwargs})
+  return set_row(**{'visibility': 'everyone', 'project_id': None, **kwargs})
 
 
 def personal(**kwargs):
-  return set_row(**{'kind': 'personal', 'shared': False, 'project_id': None, **kwargs})
+  return set_row(**{'visibility': 'personal', 'shared': False, 'project_id': None, **kwargs})
 
 
 def annotation_row(**kwargs):
@@ -72,7 +72,7 @@ def apis(monkeypatch):
     monkeypatch.setattr(catalog, name, mock)
     setattr(fake, name, mock)
   annotations = SimpleNamespace()
-  for name in ('sets_of', 'set_by_id', 'set_named', 'create_set', 'update_set', 'annotations_of_input', 'sets_on_input', 'counts_of_sets', 'lock_set', 'imported_annotations', 'live_counts', 'add_imported', 'change_imported', 'follow_source', 'annotators', 'annotated_inputs',
+  for name in ('sets_of', 'set_by_id', 'set_named', 'create_set', 'update_set', 'annotations_of_input', 'sets_on_input', 'counts_of_sets', 'lock_set', 'imported_annotations', 'live_counts', 'add_imported', 'renumber_imported', 'names_of_before', 'is_used_by', 'change_imported', 'follow_source', 'annotators', 'annotated_inputs',
                'annotation_counts', 'inputs_named', 'inputs_seen', 'sets_on_inputs', 'find_annotations', 'count_live', 'annotation_by_id', 'create_annotation', 'change_annotation', 'history', 'labels_of_set'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(annotation_catalog, name, mock)
@@ -89,7 +89,7 @@ def apis(monkeypatch):
   fake.project_exists.return_value = True
   annotations.sets_of.return_value = [set_row()]
   # alice's: others edit it
-  annotations.set_by_id.return_value = set_row(others_can_edit=True)
+  annotations.set_by_id.return_value = set_row(editors='everyone')
   annotations.set_named.return_value = None
   annotations.annotation_by_id.return_value = annotation_row()
   annotations.annotation_counts.return_value = {}
@@ -310,7 +310,7 @@ def test_who_sees_and_edits():
   # who created it, unless they let the others
   for annotation_set in (restricted, everyone):
     assert can_edit(annotation_set, 1) and not can_edit(annotation_set, 2) and not can_edit(annotation_set, None)
-    open_to_all = {**annotation_set, 'others_can_edit': True}
+    open_to_all = {**annotation_set, 'editors': 'everyone'}
     assert can_edit(open_to_all, 2) and not can_edit(open_to_all, None)
     assert can_share(open_to_all, 1) and not can_share(open_to_all, 2)
   # server admins too, e.g. when its creator left
@@ -329,13 +329,13 @@ def test_own_set_names():
 # ==========================================
 
 def test_list_sets(apis, dummy_app):
-  apis.annotations.sets_of.return_value = [set_row(public_id='aaaaaaaaaaaaaaaa'), everyones(id=8, name='mine', created_by_id=2), everyones(id=9, others_can_edit=True)]
+  apis.annotations.sets_of.return_value = [set_row(public_id='aaaaaaaaaaaaaaaa'), everyones(id=8, name='mine', created_by_id=2), everyones(id=9, editors='everyone')]
   data = call(dummy_app, apis.api.list_annotation_sets, url='/api/v1/annotation-sets?project=a/b').get_json()
   # the project and its ancestors, and the projects whose inputs bob sees from there
   assert apis.annotations.sets_of.call_args == ((['a/b', 'a'], ['a/b'], 2), {'archived': False})
   first, second, third = data['sets']
   assert first == {
-    'id': 7, 'public_id': 'aaaaaaaaaaaaaaaa', 'project': 'a', 'name': 'isp/cars', 'kind': 'project', 'shared': True, 'others_can_edit': False, 'mine': False,
+    'id': 7, 'public_id': 'aaaaaaaaaaaaaaaa', 'project': 'a', 'name': 'isp/cars', 'visibility': 'project', 'editors': 'creator', 'mine': False,
     'description': '', 'color': None, 'color_index': 7, 'created_by': {'id': 1, 'public_id': None, 'user_name': 'alice', 'full_name': 'Alice A'},
     'created_at': '2026-11-26T10:30:00Z', 'updated_at': '2026-11-26T10:30:00Z', 'archived': False, 'archived_at': None,
     'can_edit': False, 'can_share': False, 'inherited': True,
@@ -362,23 +362,52 @@ def test_create_sets(apis, dummy_app):
   apis.annotations.set_by_id.return_value = everyones(created_by_id=2)
   response = create_set(dummy_app, apis, {'project': 'a/b', 'name': ' review / flare ', 'description': 'Flares'})
   assert response.status_code == 201, response.get_json()
-  assert apis.annotations.create_set.call_args[0] == ('review/flare', 'Flares', 'everyone', None, False, 2) and apis.annotations.create_set.call_args[1] == {'color': None, 'scope': ''}
+  assert apis.annotations.create_set.call_args[0] == ('review/flare', 'Flares', 'everyone', None, 'creator', 2) and apis.annotations.create_set.call_args[1] == {'color': None, 'scope': ''}
   assert apis.annotations.set_named.call_args[0] == ('review/flare', '')
   answer = response.get_json()
-  assert (answer['kind'], answer['project'], answer['mine'], answer['can_edit']) == ('everyone', None, True, True)
-  assert actions(apis) == ['annotation_set.create'] and apis.audited[0][1] == {'project_id': 'a/b', 'meta': {'kind': 'everyone', 'others_can_edit': False}}
+  assert (answer['visibility'], answer['project'], answer['mine'], answer['can_edit']) == ('everyone', None, True, True)
+  assert actions(apis) == ['annotation_set.create'] and apis.audited[0][1] == {'project_id': 'a/b', 'meta': {'visibility': 'everyone', 'editors': 'creator'}}
   apis.db.commit.assert_called_once()
   # restricted to a project, edited by who sees it
-  assert create_set(dummy_app, apis, {'project': 'a/b', 'name': 'x', 'kind': 'project', 'others_can_edit': True}).status_code == 201
-  assert apis.annotations.create_set.call_args[0] == ('x', '', 'project', 'a/b', True, 2)
+  assert create_set(dummy_app, apis, {'project': 'a/b', 'name': 'x', 'visibility': 'project', 'editors': 'everyone'}).status_code == 201
+  assert apis.annotations.create_set.call_args[0] == ('x', '', 'project', 'a/b', 'everyone', 2)
   # personal: nobody else to edit it
-  assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', 'kind': 'personal', 'others_can_edit': True}).status_code == 201
-  assert apis.annotations.create_set.call_args[0] == ('x', '', 'personal', None, False, 2)
+  assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', 'visibility': 'personal', 'editors': 'everyone'}).status_code == 201
+  assert apis.annotations.create_set.call_args[0] == ('x', '', 'personal', None, 'creator', 2)
   assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', 'color': '#E5484D'}).status_code == 201
   assert apis.annotations.create_set.call_args[1] == {'color': '#e5484d', 'scope': ''}
-  for wrong in ({'color': 'blurple'}, {'kind': 'base'}, {'kind': True}, {'others_can_edit': 'yes'}):
+  for wrong in ({'color': 'blurple'}, {'visibility': 'base'}, {'visibility': True}, {'editors': 'yes'}, {'kind': 'personal'}, {'others_can_edit': True}):
     assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', **wrong}).status_code == 400
   assert create_set(dummy_app, apis, {'project': 'other', 'name': 'x'}).status_code == 403
+
+
+def test_the_name_a_set_had(apis, dummy_app):
+  """It still leads to the set: only who made it gives it to another one"""
+  ask = lambda: create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/old'})
+  apis.annotations.set_named.return_value = everyones(name='isp/cars')
+  assert (ask().status_code, ask().get_json()['error']) == (409, "isp/old was the name of isp/cars, a set of Alice A: batches that name it still use that one. Pick another name.")
+  apis.annotations.set_named.return_value = everyones(name='isp/cars', created_by_id=2)
+  apis.annotations.create_set.return_value = 7
+  apis.annotations.set_by_id.return_value = everyones(name='isp/old', created_by_id=2)
+  assert ask().status_code == 201
+
+
+def test_what_people_learn_of_sets_seen_by_everyone(apis, dummy_app):
+  """Without annotations on the project's inputs, nothing: neither its name nor its labels, by trying ids or names"""
+  apis.annotations.is_used_by.return_value = False
+  see = lambda: (call(dummy_app, apis.api.get_one_annotation_set, 7, url='/api/v1/annotation-sets/7?project=a').status_code,
+                 call(dummy_app, apis.api.annotation_set_labels, 7, url='/api/v1/annotation-sets/7/labels?project=a').status_code,
+                 'set' in create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/cars'}).get_json())
+  apis.annotations.annotators.return_value, apis.annotations.labels_of_set.return_value = [], []
+  apis.annotations.set_by_id.return_value = apis.annotations.set_named.return_value = everyones()
+  assert see() == (404, 404, False)
+  # used on its inputs: what it says of them
+  apis.annotations.is_used_by.return_value = True
+  assert see() == (200, 200, True) and apis.annotations.labels_of_set.call_args[1] == {'scope': ['a', 'a/b']}
+  # people are invited to write in it: all
+  apis.annotations.is_used_by.return_value = False
+  apis.annotations.set_by_id.return_value = apis.annotations.set_named.return_value = everyones(editors='everyone')
+  assert see() == (200, 200, True) and apis.annotations.labels_of_set.call_args[1] == {'scope': None}
 
 
 def test_a_name_taken_by_an_archived_set(apis, dummy_app):
@@ -392,8 +421,8 @@ def test_a_name_taken_by_an_archived_set(apis, dummy_app):
   # the app offers to bring theirs back
   assert error(created_by_id=2) == 'You already have a set named isp/x (archived).'
   # even one whose annotations others edit: only its creator archives it, and brings it back
-  for others_can_edit in (False, True):
-    assert error(others_can_edit=others_can_edit) == 'Alice A already has a set named isp/x (archived): pick another name, or ask them to bring it back.'
+  for editors in ('creator', 'everyone'):
+    assert error(editors=editors) == 'Alice A already has a set named isp/x (archived): pick another name, or ask them to bring it back.'
 
 
 def test_a_name_taken_by_a_set_they_dont_see(apis, dummy_app):
@@ -411,7 +440,7 @@ def test_create_sets_checks(apis, dummy_app):
   answer = create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/cars'}).get_json()
   assert (answer['error'], answer['reason']) == ('Alice A already has a set named isp/cars: pick another name, or ask them to let others edit it.', 'name_taken')
   assert (answer['set']['id'], answer['set']['can_edit']) == (7, False)
-  apis.annotations.set_named.return_value = everyones(others_can_edit=True)
+  apis.annotations.set_named.return_value = everyones(editors='everyone')
   assert 'use it, or pick another name' in create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/cars'}).get_json()['error']
   apis.annotations.set_named.return_value = everyones(created_by_id=2, archived_at=DATE)
   assert create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/cars'}).get_json()['error'] == 'You already have a set named isp/cars (archived).'
@@ -433,12 +462,12 @@ def edit_set(dummy_app, apis, body, set_id=7):
 
 def test_edit_sets(apis, dummy_app):
   # alice's, that others edit: its boxes, not the set
-  for body in ({'name': 'isp/vehicles'}, {'description': 'All'}, {'color': 'tomato'}, {'archived': True}, {'kind': 'everyone'}, {'kind': 'personal'}, {'others_can_edit': False}):
+  for body in ({'name': 'isp/vehicles'}, {'description': 'All'}, {'color': 'tomato'}, {'archived': True}, {'visibility': 'everyone'}, {'visibility': 'personal'}, {'editors': 'creator'}):
     response = edit_set(dummy_app, apis, body)
     assert (response.status_code, response.get_json()['reason']) == (403, 'not_the_owner'), body
   apis.annotations.update_set.assert_not_called()
   # bob's
-  apis.annotations.set_by_id.return_value = set_row(created_by_id=2, others_can_edit=True)
+  apis.annotations.set_by_id.return_value = set_row(created_by_id=2, editors='everyone')
   response = edit_set(dummy_app, apis, {'name': 'isp/vehicles', 'description': 'All', 'archived': True})
   assert response.status_code == 200, response.get_json()
   assert apis.annotations.update_set.call_args[0] == (7, {'name': 'isp/vehicles', 'description': 'All', 'archived': True})
@@ -457,8 +486,8 @@ def test_edit_sets(apis, dummy_app):
   assert answer == {'error': 'Only Alice A edits isp/cars. Draw in a set of yours, or ask them to let others edit it.', 'reason': 'not_allowed'}
   # server admins do, but don't make it personal: nobody but alice would see it
   apis.user['is_admin'] = True
-  assert edit_set(dummy_app, apis, {'kind': 'everyone', 'others_can_edit': True}).status_code == 200
-  assert edit_set(dummy_app, apis, {'kind': 'personal'}).get_json()['reason'] == 'not_the_owner'
+  assert edit_set(dummy_app, apis, {'visibility': 'everyone', 'editors': 'everyone'}).status_code == 200
+  assert edit_set(dummy_app, apis, {'visibility': 'personal'}).get_json()['reason'] == 'not_the_owner'
 
 
 def test_who_sees_a_set_is_its_creators_choice(apis, dummy_app):
@@ -468,27 +497,27 @@ def test_who_sees_a_set_is_its_creators_choice(apis, dummy_app):
   assert call(dummy_app, apis.api.annotation_set_labels, 7, url='/api/v1/annotation-sets/7/labels?project=a').status_code == 404
   # bob's, seen from everywhere: restricted to the project he's in
   apis.annotations.set_by_id.return_value = everyones(created_by_id=2)
-  response = edit_set(dummy_app, apis, {'kind': 'project', 'project': 'a/b'})
+  response = edit_set(dummy_app, apis, {'visibility': 'project', 'project': 'a/b'})
   assert response.status_code == 200, response.get_json()
-  assert apis.annotations.update_set.call_args[0] == (7, {'kind': 'project', 'project_id': 'a/b'})
-  assert apis.audited[-1][1] == {'project_id': 'a/b', 'changes': {'kind': {'from': 'everyone', 'to': 'project'}, 'project_id': {'from': None, 'to': 'a/b'}}}
+  assert apis.annotations.update_set.call_args[0] == (7, {'visibility': 'project', 'project_id': 'a/b'})
+  assert apis.audited[-1][1] == {'project_id': 'a/b', 'changes': {'visibility': {'from': 'everyone', 'to': 'project'}, 'project_id': {'from': None, 'to': 'a/b'}}}
   apis.sql.annotations_changed.assert_called_once_with()
   # its name is its own whoever sees it: nothing to check
   apis.annotations.set_named.assert_not_called()
   # which project he's in must be said: its set has none
-  response = edit_set(dummy_app, apis, {'kind': 'project'})
+  response = edit_set(dummy_app, apis, {'visibility': 'project'})
   assert response.status_code == 404 and '`project`' in response.get_json()['error']
-  # the same kind again: nothing changes, from a subproject either
+  # the same visibility again: nothing changes, from a subproject either
   apis.annotations.set_by_id.return_value = set_row(created_by_id=2)
-  assert edit_set(dummy_app, apis, {'kind': 'project', 'project': 'a/b'}).status_code == 200
+  assert edit_set(dummy_app, apis, {'visibility': 'project', 'project': 'a/b'}).status_code == 200
   assert apis.annotations.update_set.call_args[0] == (7, {})
   # to everyone, and others edit it; then only his: others don't edit it anymore
-  assert edit_set(dummy_app, apis, {'kind': 'everyone', 'others_can_edit': True}).status_code == 200
-  assert apis.annotations.update_set.call_args[0] == (7, {'kind': 'everyone', 'project_id': None, 'others_can_edit': True})
-  apis.annotations.set_by_id.return_value = set_row(created_by_id=2, others_can_edit=True)
-  assert edit_set(dummy_app, apis, {'kind': 'personal'}).status_code == 200
-  assert apis.annotations.update_set.call_args[0] == (7, {'kind': 'personal', 'project_id': None, 'others_can_edit': False})
-  assert edit_set(dummy_app, apis, {'kind': 'team'}).status_code == 400
+  assert edit_set(dummy_app, apis, {'visibility': 'everyone', 'editors': 'everyone'}).status_code == 200
+  assert apis.annotations.update_set.call_args[0] == (7, {'visibility': 'everyone', 'project_id': None, 'editors': 'everyone'})
+  apis.annotations.set_by_id.return_value = set_row(created_by_id=2, editors='everyone')
+  assert edit_set(dummy_app, apis, {'visibility': 'personal'}).status_code == 200
+  assert apis.annotations.update_set.call_args[0] == (7, {'visibility': 'personal', 'project_id': None, 'editors': 'creator'})
+  assert edit_set(dummy_app, apis, {'visibility': 'team'}).status_code == 400
 
 
 def test_who_annotated_in_a_set(apis, dummy_app):
@@ -516,7 +545,7 @@ def test_labels(apis, dummy_app):
 # ==========================================
 
 def test_an_inputs_annotations(apis, dummy_app):
-  apis.annotations.sets_on_input.return_value = [set_row(count=1, others_can_edit=True), everyones(id=8, name='old', archived_at=DATE, count=1)]
+  apis.annotations.sets_on_input.return_value = [set_row(count=1, editors='everyone'), everyones(id=8, name='old', archived_at=DATE, count=1)]
   apis.annotations.annotations_of_input.return_value = [annotation_row(), annotation_row(id=41, set_id=8)]
   data = call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a/b').get_json()
   assert apis.annotations.sets_on_input.call_args[0] == (5, ['a/b', 'a'], 2)
@@ -557,7 +586,7 @@ def find(apis, dummy_app, **body):
 
 
 def test_find_annotations(apis, dummy_app):
-  apis.annotations.sets_of.return_value = [set_row(others_can_edit=True), everyones(id=8, name='noise/hum'), everyones(id=9, name='noise/click'), everyones(id=10, name='noise/old', archived_at=DATE)]
+  apis.annotations.sets_of.return_value = [set_row(editors='everyone'), everyones(id=8, name='noise/hum'), everyones(id=9, name='noise/click'), everyones(id=10, name='noise/old', archived_at=DATE)]
   apis.annotations.find_annotations.return_value = [found_row(), found_row(id=41, set_id=8), found_row(id=42, set_id=8, input_id=6, input_path='y.png')]
   data = find(apis, dummy_app, sets=['isp/cars', 'noise/*', 'typo', 'no*'], labels='car', limit=2).get_json()
   args, kwargs = apis.annotations.find_annotations.call_args
@@ -580,7 +609,7 @@ def test_find_annotations(apis, dummy_app):
 def test_find_annotations_when_the_server_lists_a_batch(apis, dummy_app):
   """In-process, for qaboard.annotations.find(): as the current user, from the project whose batches are listed"""
   from qaboard.input_collections import CollectionError
-  apis.annotations.sets_of.return_value = [set_row(others_can_edit=True)]
+  apis.annotations.sets_of.return_value = [set_row(editors='everyone')]
   apis.annotations.find_annotations.return_value = [found_row()]
   with dummy_app.test_request_context('/'):
     ask = apis.api.in_process_finder('a')
@@ -633,13 +662,18 @@ def test_find_annotations_refusals(apis, dummy_app):
 
 def test_choose_sets():
   from backend.inputs.annotations import choose_sets
-  rows = [set_row(id=1, name='truth'), everyones(id=2, name='truth'), everyones(id=3, name='truth', archived_at=DATE), everyones(id=4, name='old', archived_at=DATE),
-          everyones(id=5, name='a[1]'), everyones(id=6, name='noise/a/hum')]
+  rows = [set_row(id=1, name='truth', public_id='uri77krxte74puod'), everyones(id=2, name='truth/2'), everyones(id=4, name='old', archived_at=DATE),
+          everyones(id=5, name='a[1]'), everyones(id=6, name='noise/a/hum'), everyones(id=7, name='backgroundlabels')]
   chosen = lambda names: ([row['id'] for row in choose_sets(rows, names)[0]], choose_sets(rows, names)[1])
-  assert chosen(None) == ([1, 2, 5, 6], []) and chosen([]) == ([], [])
-  assert chosen([' truth ']) == ([1, 2], []) and chosen(['old']) == ([4], []) and chosen(['ol*']) == ([], ['ol*'])
+  assert chosen(None) == ([1, 2, 5, 6, 7], []) and chosen([]) == ([], [])
+  assert chosen([' truth ']) == ([1], []) and chosen(['old']) == ([4], []) and chosen(['ol*']) == ([], ['ol*'])
   # a name with a pattern's characters is a name first
   assert chosen(['a[1]']) == ([5], []) and chosen(['noise/*', 'n*']) == ([6], []) and chosen(['Truth']) == ([], ['Truth'])
+  # by its id, or the name it had. A name that looks like an id is a name
+  assert chosen(['uri77krxte74puod', 'backgroundlabels']) == ([1, 7], [])
+  assert [row['id'] for row in choose_sets(rows, ['before'], old_names={'before': 6})[0]] == [6] and choose_sets(rows, ['before'], old_names={'before': 99}) == ([], ['before'])
+  # a namespace's own names before the server's
+  assert [row['id'] for row in choose_sets([everyones(id=1, name='x', scope='ns/a'), everyones(id=2, name='x')], ['x'])[0]] == [1]
 
 
 def test_batches_personal_sets_only_by_their_name():
@@ -746,6 +780,11 @@ def test_add_boxes_checks(apis, dummy_app):
   # alice's
   apis.annotations.set_by_id.return_value = set_row()
   assert add(dummy_app, apis, body).get_json()['reason'] == 'not_allowed'
+  # by its name
+  apis.annotations.set_named.side_effect = lambda name, scope: {'isp/cars': set_row()}.get(name)
+  assert add(dummy_app, apis, {**body, 'set': 'isp/cars', 'project': 'a'}).get_json()['reason'] == 'not_allowed'
+  refused = add(dummy_app, apis, {**body, 'set': 'isp/bikes', 'project': 'a'})
+  assert (refused.status_code, refused.get_json()['reason']) == (404, 'annotation_set_not_found')
   # his
   apis.annotations.set_by_id.return_value = set_row(created_by_id=2)
   apis.annotations.create_annotation.return_value = 40
@@ -763,7 +802,7 @@ def test_the_first_box_needs_no_set(apis, dummy_app):
   apis.annotations.create_annotation.return_value = 40
   apis.annotations.set_by_id.return_value = own()
   assert add(dummy_app, apis, body).status_code == 201
-  assert apis.annotations.create_set.call_args[0] == ('bob/annotations', '', 'everyone', None, False, 2) and apis.annotations.create_annotation.call_args[0][0] == 9
+  assert apis.annotations.create_set.call_args[0] == ('bob/annotations', '', 'everyone', None, 'creator', 2) and apis.annotations.create_annotation.call_args[0][0] == 9
   assert actions(apis) == ['annotation_set.create', 'annotation.create'] and [kwargs['project_id'] for _, kwargs in apis.audited] == ['a/b', 'a/b']
   # then it's there, as he left it: e.g. personal
   apis.annotations.set_named.return_value = personal(id=9, created_by_id=2)
@@ -805,10 +844,10 @@ def planned(annotations, imported=(), refused=()):
 
 
 def test_an_import_follows_its_source():
-  plan = planned([said(id=1), said(id='2', x=11), said(id=3)], [imported_row('1'), imported_row('2', id=41), imported_row('9', id=42)])
+  plan = planned([said(id=1), said(id='2', x=11), said(id=3, x=50)], [imported_row('1'), imported_row('2', id=41, region={**REGION, 'x': 12}), imported_row('9', id=42, region={**REGION, 'x': 70})])
   assert [new['external_id'] for new in plan.add] == ['3'] and plan.add[0]['input_id'] == 5
   assert [(a['id'], v['region']['x']) for a, v in plan.update] == [(41, 11)]
-  assert [a['id'] for a in plan.delete] == [42] and plan.unchanged == 1 and plan.kept == 0
+  assert [a['id'] for a in plan.delete] == [42] and plan.unchanged == 1 and not plan.kept and not plan.new_ids
   # the size of the input isn't what the source says: learning it changes nothing
   assert planned([said(id=1)], [imported_row('1', region={'type': 'bbox', 'x': 10, 'y': 20, 'w': 30, 'h': 40})]).unchanged == 1
   # every other thing it says is
@@ -818,22 +857,81 @@ def test_an_import_follows_its_source():
   plan = planned([said(id=1)], [imported_row('1', deleted_at=DATE)])
   assert [a['id'] for a, _ in plan.restore] == [40] and not plan.add and plan.grows() == {5: 1}
   assert planned([], [imported_row('1', deleted_at=DATE)]).grows() == {}
-  assert planned([said(id=2)], [imported_row('1')]).grows() == {5: 0}
+  assert planned([said(id=2, x=11)], [imported_row('1')]).grows() == {5: 0}
 
 
 def test_an_import_leaves_what_people_changed():
   moved = imported_row('1', version=2, region={**REGION, 'x': 99})
   for source in ([said(id=1)], [said(id=1, label='bus')], []):
     plan = planned(source, [moved])
-    assert plan.kept == 1 and not (plan.add or plan.update or plan.delete), source
+    assert len(plan.kept) == 1 and not (plan.add or plan.update or plan.delete), source
   # deleted by someone: it doesn't come back
   gone = imported_row('1', version=2, deleted_at=DATE)
   plan = planned([said(id=1)], [gone])
-  assert plan.kept == 1 and not (plan.add or plan.restore)
-  assert planned([], [gone]).kept == 0
+  assert len(plan.kept) == 1 and not (plan.add or plan.restore)
+  assert not planned([], [gone]).kept
   # the source now says what they said: it's followed again
   plan = planned([said(id=1)], [imported_row('1', version=3)])
-  assert [a['id'] for a in plan.follow] == [40] and (plan.unchanged, plan.kept) == (1, 0)
+  assert [a['id'] for a in plan.follow] == [40] and (plan.unchanged, plan.kept) == (1, [])
+
+
+def edited(external_id, was, **now):
+  """Someone changed what an import made: `was` is what it said"""
+  row = imported_row(external_id, version=2, **now)
+  return {**row, 'as_imported': {**{k: row[k] for k in ('region', 'labels', 'description', 'color', 'attributes')}, **was}}
+
+
+def at(x):
+  return {**REGION, 'x': x}
+
+
+def test_imports_from_tools_that_number_again():
+  """CVAT's COCO files number their boxes from 1 at each export: one more in the first image shifts all the others"""
+  imported = [imported_row('2', id=2, labels=['car'], region=at(1)), edited('3', {'labels': ['van']}, id=3, labels=['truck'], region=at(2)), imported_row('4', id=4, labels=['bus'], region=at(3))]
+  same = [said('car', x=1, id=3), said('van', x=2, id=4), said('bus', x=3, id=5)]
+  plan = planned(same, imported)
+  # nothing changes, the correction stays, and the next import knows them by their new ids
+  assert (plan.unchanged, [a['id'] for a in plan.kept], sorted(plan.new_ids)) == (2, [3], [(2, '3'), (3, '4'), (4, '5')]) and not (plan.add or plan.update or plan.delete or plan.restore)
+  # with a new one, and one that has another label: at the same place, it's the same one
+  plan = planned([*same[:2], said('tram', x=3, id=5), said('car', x=9, id=6)], imported)
+  assert [(a['id'], v['labels']) for a, v in plan.update] == [(4, ['tram'])] and [new['external_id'] for new in plan.add] == ['6'] and not plan.delete
+  # the corrected one isn't in the file anymore, and another one took its id: both are there
+  plan = planned([said('car', x=1, id=2), said('bus', x=3, id=3)], imported)
+  assert [a['id'] for a in plan.kept] == [3] and plan.unchanged == 2 and not plan.add and sorted(plan.new_ids) == [(3, 'was:3'), (4, '3')]
+  # what someone deleted doesn't come back with another id
+  plan = planned([said(id=7)], [imported_row('1', version=2, deleted_at=DATE)])
+  assert len(plan.kept) == 1 and not plan.add and plan.new_ids == [(40, '7')]
+  # ids that stay: one that moved is the same one, corrected or not
+  assert [a['id'] for a, _ in planned([said('car', x=50, id=2), said('van', x=2, id=3), said('bus', x=3, id=4)], imported).update] == [2]
+  plan = planned([said('car', x=1, id=2), said('van', x=60, id=3), said('bus', x=3, id=4)], imported)
+  assert [a['id'] for a in plan.kept] == [3] and not (plan.add or plan.delete)
+
+
+def test_an_import_with_the_correction_people_made():
+  """Someone fixed a label in QA-Board and in the file, that has no ids: it's one box, not two"""
+  first = planned([said('car'), said('car', x=50)]).add
+  rows = [edited(first[0]['external_id'], {'labels': ['car']}, id=1, labels=['person'], region=first[0]['region']), imported_row(first[1]['external_id'], id=2, region=first[1]['region'])]
+  plan = planned([said('person'), said('car', x=50)], rows)
+  assert [a['id'] for a in plan.follow] == [1] and plan.unchanged == 2 and not (plan.add or plan.delete or plan.kept)
+  # another label than theirs: theirs stays
+  plan = planned([said('bus'), said('car', x=50)], rows)
+  assert [a['id'] for a in plan.kept] == [1] and not (plan.add or plan.delete)
+
+
+def test_what_is_a_change_in_an_import():
+  assert planned([{**said(id=1), 'attributes': {'a': 1}}], [imported_row('1', attributes={'a': True})]).update
+  assert not planned([{**said(id=1), 'attributes': {'a': 1.0}}], [imported_row('1', attributes={'a': 1})]).update
+  assert not planned([{**said(id=1), 'labels': ['red', 'car']}], [imported_row('1', labels=['car', 'red'])]).update
+
+
+def test_many_identical_boxes_without_ids():
+  import time
+  start = time.monotonic()
+  first = planned([said()] * 10_000).add
+  assert len({new['external_id'] for new in first}) == 10_000
+  assert planned([said()] * 10_000, [imported_row(new['external_id'], id=i, region=new['region']) for i, new in enumerate(first)]).unchanged == 10_000
+  # it took 15 s, in proportion to their square
+  assert time.monotonic() - start < 10
 
 
 def test_imports_without_ids():
@@ -880,7 +978,7 @@ def importing(apis, monkeypatch):
   apis.annotations.inputs_seen.side_effect = lambda ids, *args: list(ids)
   apis.annotations.imported_annotations.return_value = []
   apis.annotations.live_counts.return_value = {}
-  apis.annotations.set_named.return_value = everyones(others_can_edit=True)
+  apis.annotations.set_named.return_value = apis.annotations.set_by_id.return_value = everyones(editors='everyone')
   return apis
 
 
@@ -912,18 +1010,28 @@ def test_imports_make_their_set(importing, dummy_app):
   apis.annotations.set_named.return_value = None
   apis.annotations.create_set.return_value = 9
   apis.annotations.set_by_id.return_value = personal(id=9, created_by_id=2)
-  answer = do_import(dummy_app, apis, set=' labels / cars ', kind='personal', color='Tomato', description='d', others_can_edit=True).get_json()
-  assert answer['created'] and apis.annotations.create_set.call_args == (('labels/cars', 'd', 'personal', None, False, 2), {'color': 'tomato', 'scope': ''})
+  answer = do_import(dummy_app, apis, set=' labels / cars ', visibility='personal', color='Tomato', description='d', editors='everyone').get_json()
+  assert answer['created'] and apis.annotations.create_set.call_args == (('labels/cars', 'd', 'personal', None, 'creator', 2), {'color': 'tomato', 'scope': ''})
   assert actions(apis) == ['annotation_set.create', 'annotation_set.import']
+
+
+def test_a_file_thats_all_wrong_makes_no_set(importing, dummy_app):
+  importing.annotations.set_named.return_value = None
+  answer = do_import(dummy_app, importing, inputs=[{'input': 5, 'annotations': [said(id=1, label='\ud800')]}]).get_json()
+  assert (answer['set'], answer['created'], answer['refused'][0]['error']) == (None, False, 'Labels are strings, of valid characters')
+  importing.annotations.create_set.assert_not_called()
 
 
 def test_who_imports(importing, dummy_app):
   apis = importing
   refusal = lambda **body: (lambda r: (r.status_code, r.get_json()['reason']))(do_import(dummy_app, apis, **body))
-  for row, expected in ((everyones(), (403, 'not_allowed')), (personal(), (409, 'name_taken')), (everyones(others_can_edit=True, archived_at=DATE), (409, 'archived_set'))):
-    apis.annotations.set_named.return_value = row
+  for row, expected in ((everyones(), (403, 'not_allowed')), (personal(), (409, 'name_taken')), (everyones(editors='everyone', archived_at=DATE), (409, 'archived_set'))):
+    apis.annotations.set_named.return_value = apis.annotations.set_by_id.return_value = row
     assert refusal() == expected
   assert do_import(dummy_app, apis, project='other').status_code == 403
+  # someone archived it while this import waited for another one
+  apis.annotations.set_named.return_value = everyones(editors='everyone')
+  assert refusal() == (409, 'archived_set')
   apis.annotations.inputs_seen.side_effect = lambda ids, *args: []
   assert refusal() == (404, 'input_not_found')
   apis.actor.value = SimpleNamespace(token=object(), has_scope=lambda scope: scope == 'read')

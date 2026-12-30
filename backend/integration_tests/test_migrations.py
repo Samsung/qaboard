@@ -697,7 +697,7 @@ def test_names_of_sets_are_unique(alembic, make_user):
   with pytest.raises(IntegrityError):
     sql("UPDATE annotation_sets SET name = 'x' WHERE id = 1")
   # whoever sees them, they keep it
-  sql("UPDATE annotation_sets SET kind = 'everyone', shared = true WHERE id = 1")
+  sql("UPDATE annotation_sets SET visibility = 'everyone', shared = true WHERE id = 1")
   alembic('downgrade', 'e4a6c8d0f2b5')
   assert names()[1] == 'x-3' and 'uq_annotation_sets_everyone_name' in indexes()
   # where namespaces don't share their inputs, each has its names: what a set is about says whose it is
@@ -710,6 +710,40 @@ def test_names_of_sets_are_unique(alembic, make_user):
   alembic('stamp', 'e4a6c8d0f2b5')
   alembic('upgrade', 'head')
   assert indexes() == made_by_the_app
+
+
+def test_who_sees_and_edits_sets_and_their_old_names(alembic, make_user):
+  """a9c1e3f5b7d8: kind and others_can_edit are renamed, names lead to their set, and sets are their namespace's; and it can be undone"""
+  make_user('alice')
+  shape = lambda: sorted(tuple(r) for r in sql("""
+    SELECT table_name::text, column_name::text, data_type::text, is_nullable::text, coalesce(column_default, '') FROM information_schema.columns WHERE table_name IN ('annotation_sets', 'annotation_set_names')
+    UNION ALL SELECT tablename::text, indexname::text, '', '', '' FROM pg_indexes WHERE tablename IN ('annotation_sets', 'annotation_set_names')
+    UNION ALL SELECT conrelid::regclass::text, conname::text, '', '', '' FROM pg_constraint WHERE conrelid::regclass::text IN ('annotation_sets', 'annotation_set_names') AND contype <> 'n'"""))
+  made_by_the_app = shape()
+  alembic('downgrade', 'f6b8d0e2a4c7')
+  sql("INSERT INTO projects (id) VALUES ('a')")
+  long = 'n' * 200
+  sql("""INSERT INTO annotation_sets (id, project_id, scope, name, kind, shared, others_can_edit, description, created_by, created_at, updated_at) VALUES
+         (1, NULL, '', 'x', 'everyone', true, true, '', 1, '2026-01-02', now()), (2, 'a', 'ns/a', 'x', 'project', true, false, '', 1, now(), now()),
+         (3, NULL, '', :long, 'personal', false, true, '', 1, now(), now()), (4, NULL, '', :longer, 'everyone', true, false, '', 1, now(), now()),
+         (5, NULL, '', 'none', 'everyone', true, false, '', 1, now(), now())""", long=long, longer=f'{long}-2')
+  sql("INSERT INTO test_inputs (id, scope, database, path) VALUES (900, 'repo/a/b', 'data', 'x.png'), (901, 'ns/a', '/d', 'x.png')")
+  sql("INSERT INTO annotations (set_id, input_id, labels, description, method, version, created_at, updated_at) SELECT 1, id, '{}', '', 'manual', 1, now(), now() FROM test_inputs WHERE id IN (900, 901)")
+  alembic('upgrade', 'head')
+  assert shape() == made_by_the_app
+  sets = {r[0]: tuple(r)[1:] for r in sql("SELECT id, scope, name, visibility, editors FROM annotation_sets")}
+  # about the files of a's repository and folders: a's. Its name was taken there
+  assert sets == {1: ('ns/a', 'x-2', 'everyone', 'everyone'), 2: ('ns/a', 'x', 'project', 'creator'), 3: ('', long, 'personal', 'creator'), 4: ('', f"{long[:198]}-2", 'everyone', 'creator'),
+                  5: ('', 'none', 'everyone', 'creator')}
+  assert {tuple(r) for r in sql("SELECT set_id, scope, name FROM annotation_set_names WHERE until IS NULL")} == {(id, scope, name) for id, (scope, name, *_) in sets.items()}
+  assert str(sql("SELECT since FROM annotation_set_names WHERE set_id = 1")[0][0]).startswith('2026-01-02')
+  alembic('downgrade', 'f6b8d0e2a4c7')
+  assert [tuple(r) for r in sql("SELECT id, kind, others_can_edit FROM annotation_sets ORDER BY id")] == [(1, 'everyone', True), (2, 'project', False), (3, 'personal', False), (4, 'everyone', False), (5, 'everyone', False)]
+  alembic('upgrade', 'head')
+  # nothing to do when the app made them all
+  alembic('stamp', 'f6b8d0e2a4c7')
+  alembic('upgrade', 'head')
+  assert shape() == made_by_the_app
 
 
 def test_annotations_have_their_own_names(alembic, make_user):

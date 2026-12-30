@@ -5,6 +5,9 @@ database: reading the request, and planning what changes. The SQL is in backend/
 For each input the request lists, it has all that the source says of it: what's new is added, what changed is updated, what the source doesn't
 have anymore is deleted. An import only touches what imports made, and only as they left it (`imported_version` is still the
 annotation's version): what people drew, changed or deleted since stays as it is.
+
+Which annotation is which: tools give new ids at each export (CVAT's COCO files number the boxes from 1, one more in the first image shifts all the
+next ones). So what an annotation says comes before its id: `pair`.
 """
 import hashlib
 import json
@@ -41,17 +44,36 @@ def where(region: dict) -> dict:
   return {key: value for key, value in region.items() if key not in REGION_SIZE}
 
 
-def says_the_same(annotation: dict, values: dict) -> bool:
-  return where(annotation['region'] or {}) == where(values['region']) and all(annotation[key] == values[key] for key in SAID if key != 'region')
+def canonical(value):
+  """The same number is written the same way (3.0 and 3, not True and 1)"""
+  if isinstance(value, dict):
+    return {key: canonical(item) for key, item in value.items()}
+  if isinstance(value, list):
+    return [canonical(item) for item in value]
+  return int(value) if isinstance(value, float) and value.is_integer() else value
 
 
-def id_from_what_it_says(values: dict, taken) -> str:
+def as_text(value) -> str:
+  return json.dumps(canonical(value), sort_keys=True)
+
+
+def place(values: dict) -> str:
+  return as_text(where(values['region'] or {}))
+
+
+def content(values: dict) -> str:
+  """All that an annotation says. The order of its labels doesn't mean anything"""
+  return as_text([where(values['region'] or {}), sorted(values.get('labels') or []), values.get('description') or '', values.get('color'), values.get('attributes') or None])
+
+
+def id_from_what_it_says(values: dict, given: Dict[str, int]) -> str:
   """
-  The id of an annotation the source gave none: from its region and labels, so that importing the same file twice changes nothing. One
-  that moved is another annotation then. `taken`: identical ones are numbered
+  The id of an annotation the source gave none: from its region and labels, so that importing the same file twice changes nothing.
+  `given`: how many had it already, identical ones are numbered
   """
-  digest = hashlib.sha256(json.dumps([where(values['region']), values['labels']], sort_keys=True).encode()).hexdigest()[:16]
-  return next(name for n in range(1, len(taken) + 2) if (name := f"{AUTO}{digest}{f'-{n}' if n > 1 else ''}") not in taken)
+  digest = hashlib.sha256(as_text([where(values['region']), sorted(values['labels'])]).encode()).hexdigest()[:16]
+  given[digest] = n = given.get(digest, 0) + 1
+  return f"{AUTO}{digest}{f'-{n}' if n > 1 else ''}"
 
 
 @dataclass
@@ -115,8 +137,9 @@ def clean_annotations(ref, items: list) -> Asked:
       raise AnnotationError(f"The input {ref} has two annotations with the id {external_id}: ids must be unique for an input", reason='duplicate_id')
     else:
       of_input.annotations[external_id], of_input.indexes[external_id] = values, index
+  given: Dict[str, int] = {}
   for index, values in without_id:
-    external_id = id_from_what_it_says(values, of_input.annotations)
+    external_id = id_from_what_it_says(values, given)
     of_input.annotations[external_id], of_input.indexes[external_id] = values, index
   return of_input
 
@@ -132,7 +155,9 @@ class Plan:
   follow: List[dict] = field(default_factory=list)
   unchanged: int = 0
   # people changed or deleted them since they were imported
-  kept: int = 0
+  kept: List[dict] = field(default_factory=list)
+  # (annotation id, what the source calls it now)
+  new_ids: List[Tuple[int, str]] = field(default_factory=list)
 
   def grows(self) -> Dict[int, int]:
     """{input id: how many more annotations it has}"""
@@ -142,37 +167,99 @@ class Plan:
     return more
 
 
+def is_edited(annotation: dict) -> bool:
+  """Someone changed or deleted it since the last import"""
+  return annotation['version'] != annotation['imported_version']
+
+
+def as_imported(annotation: dict) -> dict:
+  return (annotation.get('as_imported') if is_edited(annotation) else None) or annotation
+
+
+def pair(asked: Dict[str, dict], imported: List[dict]) -> List[Tuple[dict, str]]:
+  """
+  [(annotation, id)]: which annotations of an input (`imported`) are those of the source (`asked`: {id: what it says}). In this order:
+  1. what the source still says the same, whatever its id: compared with what the last import said, not with what people made of it
+  2. people already changed it to what the source says now
+  3. at the same place, with other labels...
+  4. with the same id: moved. Not when 1 to 3 found ids that went from an annotation to another: the source gives new ones at each export
+  In each, the one with the same id first, then those that aren't deleted.
+  """
+  pairs: List[Tuple[dict, str]] = []
+  left, waiting = dict(asked), sorted(imported, key=lambda a: a['deleted_at'] is not None)
+  ids = {annotation['external_id'] for annotation in imported}
+
+  def matching(of_annotation, of_values):
+    nonlocal waiting
+    keys = [(annotation, of_annotation(annotation)) for annotation in waiting]
+    key_of = {external_id: of_values(values) for external_id, values in left.items()}
+    others = []
+    for annotation, key in keys:
+      if key is not None and key_of.get(annotation['external_id']) == key:
+        del left[annotation['external_id']], key_of[annotation['external_id']]
+        pairs.append((annotation, annotation['external_id']))
+      else:
+        others.append((annotation, key))
+    by_key: Dict[str, List[str]] = {}
+    for external_id, key in reversed(key_of.items()):
+      by_key.setdefault(key, []).append(external_id)
+    waiting = []
+    # those whose id the source still has could be there, moved: of identical ones, the others first
+    for annotation, key in sorted(others, key=lambda other: other[0]['external_id'] in asked):
+      if key is not None and by_key.get(key):
+        external_id = by_key[key].pop()
+        del left[external_id]
+        pairs.append((annotation, external_id))
+      else:
+        waiting.append(annotation)
+
+  matching(lambda a: content(as_imported(a)), content)
+  matching(lambda a: content(a) if is_edited(a) and a['deleted_at'] is None else None, content)
+  matching(lambda a: place(as_imported(a)) if a['deleted_at'] is None else None, place)
+  if not any(annotation['external_id'] != external_id and (external_id in ids or annotation['external_id'] in asked) for annotation, external_id in pairs):
+    pairs.extend((annotation, annotation['external_id']) for annotation in waiting if annotation['external_id'] in left)
+  return pairs
+
+
 def plan_import(asked: Dict[int, Asked], imported: List[dict]) -> Plan:
   """
   `asked`: by input id. `imported`: what earlier imports made on these inputs in the set, deleted ones too, each with SAID, input_id,
-  external_id, version, imported_version and deleted_at
+  external_id, version, imported_version, deleted_at, and as_imported when it changed since
   """
   plan = Plan()
-  known = set()
+  of_inputs: Dict[int, List[dict]] = {input_id: [] for input_id in asked}
   for annotation in imported:
-    of_input, external_id = asked[annotation['input_id']], annotation['external_id']
-    known.add((annotation['input_id'], external_id))
-    values = of_input.annotations.get(external_id)
-    if external_id in of_input.refused_ids:
-      continue
-    deleted = annotation['deleted_at'] is not None
-    same = values is not None and not deleted and says_the_same(annotation, values)
-    if annotation['version'] != annotation['imported_version']:
-      if same:
-        plan.follow.append(annotation)
-        plan.unchanged += 1
-      elif values is not None or not deleted:
-        plan.kept += 1
-    elif values is None:
-      if not deleted:
-        plan.delete.append(annotation)
-    elif deleted:
-      plan.restore.append((annotation, values))
-    elif same:
-      plan.unchanged += 1
-    else:
-      plan.update.append((annotation, values))
+    of_inputs[annotation['input_id']].append(annotation)
   for input_id, of_input in asked.items():
+    paired = {annotation['id']: external_id for annotation, external_id in pair(of_input.annotations, of_inputs[input_id])}
+    known = set(paired.values())
+    for annotation in of_inputs[input_id]:
+      old_id, external_id = annotation['external_id'], paired.get(annotation['id'])
+      values = None if external_id is None else of_input.annotations[external_id]
+      if external_id is not None and external_id != old_id:
+        plan.new_ids.append((annotation['id'], external_id))
+      elif external_id is None and old_id in of_input.annotations:
+        # another one has its id now. We still remember it, for people's changes
+        plan.new_ids.append((annotation['id'], f"was:{annotation['id']}"))
+      if external_id is None and old_id in of_input.refused_ids:
+        continue
+      deleted = annotation['deleted_at'] is not None
+      same = values is not None and not deleted and content(annotation) == content(values)
+      if is_edited(annotation):
+        if same:
+          plan.follow.append(annotation)
+          plan.unchanged += 1
+        elif values is not None or not deleted:
+          plan.kept.append(annotation)
+      elif values is None:
+        if not deleted:
+          plan.delete.append(annotation)
+      elif deleted:
+        plan.restore.append((annotation, values))
+      elif same:
+        plan.unchanged += 1
+      else:
+        plan.update.append((annotation, values))
     plan.add.extend({'input_id': input_id, 'external_id': external_id, **values}
-                    for external_id, values in of_input.annotations.items() if (input_id, external_id) not in known)
+                    for external_id, values in of_input.annotations.items() if external_id not in known)
   return plan

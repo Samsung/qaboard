@@ -33,7 +33,7 @@ def looking_from(projects: Sequence[str], user_id: Optional[int]) -> dict:
 
 
 SET_COLUMNS = """
-  aset.id, aset.public_id, aset.project_id, aset.scope, aset.name, aset.kind, aset.shared, aset.others_can_edit, aset.description, aset.color, aset.created_at, aset.updated_at,
+  aset.id, aset.public_id, aset.project_id, aset.scope, aset.name, aset.visibility, aset.shared, aset.editors, aset.description, aset.color, aset.created_at, aset.updated_at,
   aset.archived_at, u.id AS created_by_id, u.public_id AS created_by_public_id, u.user_name AS created_by_user_name,
   u.full_name AS created_by_full_name
 """
@@ -52,9 +52,8 @@ def sets_of(projects: Sequence[str], scope: Sequence[str], user_id: Optional[int
   return catalog.rows_of(f"""
     SELECT {SET_COLUMNS} {SET_FROM}
     WHERE {VISIBLE} {'' if archived else 'AND aset.archived_at IS NULL'}
-      AND (aset.created_by = :user_id OR aset.project_id IS NOT NULL OR EXISTS (
-        SELECT 1 FROM annotations a JOIN input_projects ip ON ip.test_input_id = a.input_id AND ip.project_id = ANY(:scope)
-        WHERE a.set_id = aset.id AND a.deleted_at IS NULL
+      AND (aset.created_by = :user_id OR aset.project_id IS NOT NULL OR aset.id IN (
+        SELECT a.set_id FROM annotations a JOIN input_projects ip ON ip.test_input_id = a.input_id AND ip.project_id = ANY(:scope) WHERE a.deleted_at IS NULL
       ))
     ORDER BY aset.name, aset.id
   """, {**looking_from(projects, user_id), "scope": list(scope)})
@@ -80,14 +79,26 @@ def annotated_inputs(projects: Sequence[str], scope: Sequence[str], user_id: Opt
   """, {**looking_from(projects, user_id), "scope": list(scope), "limit": limit})]
 
 
-def annotators(set_id: int) -> List[dict]:
-  """Who made the set's annotations, and how many each, the most first"""
-  return catalog.rows_of("""
+def is_used_by(set_id: int, scope: Sequence[str]) -> bool:
+  """Whether the set has annotations about the inputs of `scope` (a project and its subprojects)"""
+  return catalog.one_of("""
+    SELECT 1 AS found FROM annotations a JOIN input_projects ip ON ip.test_input_id = a.input_id AND ip.project_id = ANY(:scope)
+    WHERE a.set_id = :id AND a.deleted_at IS NULL LIMIT 1
+  """, {"id": set_id, "scope": list(scope)}) is not None
+
+
+# on the inputs of :scope only
+IN_SCOPE = "AND EXISTS (SELECT 1 FROM input_projects ip WHERE ip.test_input_id = a.input_id AND ip.project_id = ANY(:scope))"
+
+
+def annotators(set_id: int, scope: Optional[Sequence[str]] = None) -> List[dict]:
+  """Who made the set's annotations, and how many each, the most first. `scope`: only on the inputs of these projects"""
+  return catalog.rows_of(f"""
     SELECT count(*) AS count, u.id AS created_by_id, u.public_id AS created_by_public_id, u.user_name AS created_by_user_name,
            u.full_name AS created_by_full_name
     FROM annotations a LEFT JOIN users u ON u.id = a.created_by
-    WHERE a.set_id = :id AND a.deleted_at IS NULL GROUP BY u.id ORDER BY count(*) DESC, u.id
-  """, {"id": set_id})
+    WHERE a.set_id = :id AND a.deleted_at IS NULL {'' if scope is None else IN_SCOPE} GROUP BY u.id ORDER BY count(*) DESC, u.id
+  """, {"id": set_id, "scope": list(scope or [])})
 
 
 def counts_of_sets(set_ids: Sequence[int], scope: Sequence[str]) -> Dict[int, dict]:
@@ -116,30 +127,59 @@ def set_by_id(set_id: int, for_update: bool = False) -> Optional[dict]:
 
 
 def set_named(name: str, scope: str, except_id: Optional[int] = None) -> Optional[dict]:
-  """The set that has this name, whoever sees it, archived or not"""
-  return catalog.one_of(f"SELECT {SET_COLUMNS} {SET_FROM} WHERE aset.scope = :scope AND aset.name = :name AND aset.id IS DISTINCT FROM CAST(:except_id AS integer)",
+  """
+  The set that this name leads to, whoever sees it, archived or not: the one that has it, or had it before it was renamed. In a namespace
+  with its own names (`scope`), theirs come before those of the whole server
+  """
+  return catalog.one_of(f"""SELECT {SET_COLUMNS} {SET_FROM} JOIN annotation_set_names n ON n.set_id = aset.id AND n.until IS NULL
+    WHERE n.scope IN ('', :scope) AND n.name = :name AND aset.id IS DISTINCT FROM CAST(:except_id AS integer) ORDER BY n.scope DESC LIMIT 1""",
                         {"scope": scope, "name": name, "except_id": except_id})
 
 
-def create_set(name: str, description: str, kind: str, project_id: Optional[str], others_can_edit: bool, user_id: Optional[int],
+def names_of_before(names: Sequence[str], scope: str) -> Dict[str, int]:
+  """{name: set id} of the names that sets had before they were renamed"""
+  if not names:
+    return {}
+  return {row['name']: row['set_id'] for row in catalog.rows_of("""
+    SELECT n.name, n.set_id FROM annotation_set_names n JOIN annotation_sets aset ON aset.id = n.set_id
+    WHERE n.until IS NULL AND n.scope IN ('', :scope) AND n.name = ANY(CAST(:names AS text[])) AND aset.name <> n.name ORDER BY n.scope
+  """, {"names": list(names), "scope": scope})}
+
+
+def give_name(set_id: int, scope: str, name: str, now: datetime.datetime):
+  """The name leads to this set from now on: one of its own of before, a new one, or one that another set doesn't have anymore"""
+  params = {"id": set_id, "scope": scope, "name": name, "now": now}
+  catalog.execute("""
+    UPDATE annotation_set_names n SET until = :now FROM annotation_sets aset
+    WHERE aset.id = n.set_id AND n.scope = :scope AND n.name = :name AND n.until IS NULL AND n.set_id <> :id AND aset.name <> n.name
+  """, params)
+  # a name that another set has is refused by the index
+  catalog.execute("""
+    INSERT INTO annotation_set_names (set_id, scope, name, since)
+    SELECT :id, :scope, :name, :now WHERE NOT EXISTS (SELECT 1 FROM annotation_set_names WHERE set_id = :id AND scope = :scope AND name = :name AND until IS NULL)
+  """, params)
+
+
+def create_set(name: str, description: str, visibility: str, project_id: Optional[str], editors: str, user_id: Optional[int],
                now: Optional[datetime.datetime] = None, color: Optional[str] = None, scope: str = '') -> int:
-  """`project_id`: for the kind `project` only, what the set is restricted to"""
+  """`project_id`: for the visibility `project` only, what the set is restricted to"""
   now = now or utcnow()
   row = catalog.inserted("""
-    INSERT INTO annotation_sets (public_id, project_id, scope, name, kind, shared, others_can_edit, description, color, created_by, created_at, updated_at)
-    VALUES (:public_id, :project, :scope, :name, :kind, :shared, :others_can_edit, :description, :color, CAST(:user_id AS integer), :now, :now) RETURNING id
-  """, {"public_id": new_public_id(), "project": project_id if kind == 'project' else None, "scope": scope, "name": name, "kind": kind,
-        "shared": kind != 'personal', "others_can_edit": others_can_edit, "description": description, "color": color, "user_id": user_id, "now": now})
+    INSERT INTO annotation_sets (public_id, project_id, scope, name, visibility, shared, editors, description, color, created_by, created_at, updated_at)
+    VALUES (:public_id, :project, :scope, :name, :visibility, :shared, :editors, :description, :color, CAST(:user_id AS integer), :now, :now) RETURNING id
+  """, {"public_id": new_public_id(), "project": project_id if visibility == 'project' else None, "scope": scope, "name": name, "visibility": visibility,
+        "shared": visibility != 'personal', "editors": editors, "description": description, "color": color, "user_id": user_id, "now": now})
+  give_name(row['id'], scope, name, now)
   return row['id']
 
 
-def update_set(set_id: int, fields: dict, now: Optional[datetime.datetime] = None):
-  """`fields`: name, description, color (None: automatic), others_can_edit, archived (True/False), kind with project_id (None unless it's `project`)"""
+def update_set(set_id: int, fields: dict, now: Optional[datetime.datetime] = None, scope: str = ''):
+  """`fields`: name (in `scope`), description, color (None: automatic), editors, archived (True/False), visibility with project_id (None unless it's `project`)"""
   sets: List[str] = []
   params: Dict[str, Any] = {"id": set_id, "now": now or utcnow()}
-  if 'kind' in fields:
-    fields = {**fields, 'shared': fields['kind'] != 'personal'}
-  for column in ('name', 'description', 'color', 'others_can_edit', 'kind', 'project_id', 'shared'):
+  if 'visibility' in fields:
+    fields = {**fields, 'shared': fields['visibility'] != 'personal'}
+  for column in ('name', 'description', 'color', 'editors', 'visibility', 'project_id', 'shared'):
     if column in fields:
       sets.append(f"{column} = :{column}")
       params[column] = fields[column]
@@ -148,6 +188,9 @@ def update_set(set_id: int, fields: dict, now: Optional[datetime.datetime] = Non
     params['archived'] = bool(fields['archived'])
   if not sets:
     return
+  if 'name' in fields:
+    # the name of before still leads to it
+    give_name(set_id, scope, fields['name'], params['now'])
   catalog.execute(f"UPDATE annotation_sets SET {', '.join(sets)}, updated_at = :now WHERE id = :id", params)
 
 
@@ -252,9 +295,13 @@ def find_annotations(set_ids: Sequence[int], scope: Sequence[str], projects: Seq
   with_label = "AND a.labels && CAST(:labels AS text[])" if labels else ""
   return catalog.rows_of(f"""
     SELECT {ANNOTATION_COLUMNS}, ti.database AS input_database, ti.path AS input_path, ti.meta AS input_metadata {ANNOTATION_FROM}
-    WHERE {asked} AND a.deleted_at IS NULL {with_label} {next_page}
+    WHERE a.id = ANY(ARRAY(
+      -- the page first: with the joins below, PostgreSQL can choose to read all of the sets for each page
+      SELECT a.id FROM annotations a JOIN test_inputs ti ON ti.id = a.input_id
+      WHERE {asked} AND a.deleted_at IS NULL {with_label} {next_page}
+      ORDER BY ti.full_path COLLATE "C", a.input_id, a.id LIMIT :limit
+    ))
     ORDER BY ti.full_path COLLATE "C", a.input_id, a.id
-    LIMIT :limit
   """, params)
 
 
@@ -360,12 +407,30 @@ def lock_set(set_id: int):
 
 
 def imported_annotations(set_id: int, input_ids: Sequence[int]) -> List[dict]:
-  """What imports made on these inputs, deleted ones too, locked: a change someone makes meanwhile comes before or after"""
+  """
+  What imports made on these inputs, deleted ones too, locked: a change someone makes meanwhile comes before or after. `as_imported`: what the
+  last import said of those that changed since ({region, labels, description, color, attributes, method})
+  """
   return catalog.rows_of("""
-    SELECT id, input_id, external_id, imported_version, version, deleted_at, region, labels, description, color, attributes, method
-    FROM annotations WHERE set_id = :set_id AND input_id = ANY(CAST(:input_ids AS integer[])) AND external_id IS NOT NULL
-    ORDER BY id FOR UPDATE
+    SELECT a.id, a.public_id, a.input_id, a.external_id, a.imported_version, a.version, a.deleted_at, a.region, a.labels, a.description, a.color, a.attributes, a.method,
+           c.after AS as_imported
+    FROM annotations a LEFT JOIN annotation_changes c ON c.annotation_id = a.id AND c.version = a.imported_version AND a.version <> a.imported_version
+    WHERE a.set_id = :set_id AND a.input_id = ANY(CAST(:input_ids AS integer[])) AND a.external_id IS NOT NULL
+    ORDER BY a.id FOR UPDATE OF a
   """, {"set_id": set_id, "input_ids": list(input_ids)})
+
+
+def renumber_imported(new_ids: List[Tuple[int, str]]):
+  """[(annotation id, what the source calls it now)]. Not a change of the annotation"""
+  if not new_ids:
+    return
+  params = {"ids": [annotation_id for annotation_id, _ in new_ids], "external_ids": [external_id for _, external_id in new_ids]}
+  # in two steps: they can take each other's
+  catalog.execute("UPDATE annotations SET external_id = NULL WHERE id = ANY(CAST(:ids AS bigint[]))", params)
+  catalog.execute("""
+    UPDATE annotations a SET external_id = new.external_id
+    FROM unnest(CAST(:ids AS bigint[]), CAST(:external_ids AS text[])) AS new(id, external_id) WHERE a.id = new.id
+  """, params)
 
 
 def live_counts(set_id: int, input_ids: Sequence[int]) -> Dict[int, int]:
@@ -395,28 +460,35 @@ def add_imported(set_id: int, new: List[dict], method: str, user_id: Optional[in
   """, {"rows": jsonb(rows), "set_id": set_id, "method": method, "user_id": user_id, "now": now or utcnow()})
 
 
-def change_imported(action: str, changes: List[Tuple[dict, dict]], user_id: Optional[int], now: Optional[datetime.datetime] = None):
+# rows per request: they have each description and attributes three times, and PostgreSQL's JSON has at most 256 MB
+MAX_CHANGED = 1000
+
+
+def change_imported(action: str, changes: List[Tuple[dict, dict]], method: str, user_id: Optional[int], now: Optional[datetime.datetime] = None):
   """Update, delete or restore: [(the annotation as it is, locked, its new values)], with their history. They stay as the import left them"""
-  if not changes:
-    return
+  for start in range(0, len(changes), MAX_CHANGED):
+    change_some_imported(action, changes[start:start + MAX_CHANGED], method, user_id, now or utcnow())
+
+
+def change_some_imported(action: str, changes: List[Tuple[dict, dict]], method: str, user_id: Optional[int], now: datetime.datetime):
   rows = []
   for current, values in changes:
     before = {key: current[key] for key in SNAPSHOT}
-    after = {**before, **{key: values[key] for key in EDITABLE if key in values}}
-    rows.append({"id": current['id'], **{key: after[key] for key in EDITABLE}, "before": before, "after": after})
+    after = {**before, **{key: values[key] for key in EDITABLE if key in values}, **({'method': method} if values else {})}
+    rows.append({"id": current['id'], **{key: after[key] for key in (*EDITABLE, 'method')}, "before": before, "after": after})
   catalog.execute(f"""
     WITH changed AS (
       SELECT * FROM jsonb_to_recordset(CAST(:rows AS jsonb)) AS r(
-        id bigint, region jsonb, labels text[], description text, color text, attributes jsonb, before jsonb, after jsonb)
+        id bigint, region jsonb, labels text[], description text, color text, attributes jsonb, method text, before jsonb, after jsonb)
     ), done AS (
-      UPDATE annotations a SET region = c.region, labels = c.labels, description = c.description, color = c.color, attributes = c.attributes,
+      UPDATE annotations a SET region = c.region, labels = c.labels, description = c.description, color = c.color, attributes = c.attributes, method = c.method,
         deleted_at = {':now' if action == 'delete' else 'NULL'}, updated_by = CAST(:user_id AS integer), updated_at = :now,
         version = a.version + 1, imported_version = a.version + 1
       FROM changed c WHERE a.id = c.id RETURNING a.id, a.version
     )
     INSERT INTO annotation_changes (annotation_id, version, action, changed_by, changed_at, before, after)
     SELECT done.id, done.version, :action, CAST(:user_id AS integer), :now, c.before, c.after FROM done JOIN changed c ON c.id = done.id
-  """, {"rows": jsonb(rows), "action": action, "user_id": user_id, "now": now or utcnow()})
+  """, {"rows": jsonb(rows), "action": action, "user_id": user_id, "now": now})
 
 
 def follow_source(annotation_ids: Sequence[int]):
@@ -444,15 +516,16 @@ def has_label_sql(param: str, alias: str = 'a') -> str:
   return f"CAST(:{param} AS text) = ANY({alias}.labels)"
 
 
-def labels_of_set(set_id: int, q: str = '', limit: int = 20) -> List[dict]:
-  """[{label, count}] of the set's annotations, for autocomplete: those that contain `q`, those that start with it first, then the most used"""
-  params = {"set_id": set_id, "limit": limit, "contains": f"%{escape_like(q)}%", "prefix": f"{escape_like(q)}%"}
+def labels_of_set(set_id: int, q: str = '', limit: int = 20, scope: Optional[Sequence[str]] = None) -> List[dict]:
+  """[{label, count}] of the set's annotations, for autocomplete: those that contain `q`, those that start with it first, then the most used.
+  `scope`: only on the inputs of these projects"""
+  params = {"scope": list(scope or []), "set_id": set_id, "limit": limit, "contains": f"%{escape_like(q)}%", "prefix": f"{escape_like(q)}%"}
   search = "AND l.label ILIKE :contains ESCAPE '\\'" if q else ""
   prefix_first = "(l.label ILIKE :prefix ESCAPE '\\') DESC, " if q else ""
   rows = catalog.rows_of(f"""
     SELECT l.label, count(*) AS count
     FROM annotations a {LABELS_OF}
-    WHERE a.set_id = :set_id AND a.deleted_at IS NULL {search}
+    WHERE a.set_id = :set_id AND a.deleted_at IS NULL {'' if scope is None else IN_SCOPE} {search}
     GROUP BY l.label
     ORDER BY {prefix_first}count(*) DESC, l.label
     LIMIT :limit

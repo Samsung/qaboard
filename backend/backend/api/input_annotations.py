@@ -35,23 +35,25 @@ from backend.database import db_session
 from ..inputs import catalog, annotation_catalog
 from ..inputs.scopes import is_relative, scope_of
 from ..inputs.collections import CollectionError, clean_project, clean_text, flag, iso, user_of
-from ..inputs.annotation_imports import clean_import, plan_import
+from ..inputs.annotation_imports import clean_import, plan_import, AUTO
 from ..inputs.annotations import (
   AnnotationError, clean_strings, clean_asked_inputs, choose_sets, names_of_file, MAX_SETS_ASKED, MAX_LABELS_ASKED, MAX_ANNOTATIONS_FOUND,
   normalize_set_name, clean_ref, clean_refs, clean_region, with_input_size, clean_said, clean_method,
-  clean_version, clean_label_query, clean_kind, clean_color, sees, is_owner, can_edit, can_share, own_set_name, serialize_set, serialize_annotation,
+  clean_version, clean_label_query, clean_visibility, clean_editors, refuse_renamed, clean_path, clean_color, sees, is_owner, can_edit, can_share, own_set_name, serialize_set, serialize_annotation,
   serialize_change, stale_error, snapshot, scope_of as scope_of_sets, MAX_ANNOTATIONS, MAX_DESCRIPTION, DEFAULT_LABELS, MAX_LABELS_LISTED, REGION_COORDINATES,
 )
 from ..access import can, current_actor
 from ..access.policy import prefixes
 from ..audit import audit, capped, diff
-from ..public_ids import resolves, id_of, ids_of, MISSING
+from ..public_ids import resolves, id_of, ids_of, is_public_id, MISSING
 from ..models import AnnotationSet, Annotation, TestInput
 from .auth import login_required, reads_only, require_project_access, hidden_refusal
 from .inputs import error_response, current_user_info, readable_scope, input_seen_from, known_image_size, probe_image_size, record_image_size, size_for
 
 # more annotated inputs than that in a project: the viewers ask for each input's annotations
 MAX_ANNOTATED_INPUTS = 10_000
+# annotations an import says it left as people changed them
+MAX_KEPT_LISTED = 100
 
 
 def not_found(message="This set doesn't exist.", reason='annotation_set_not_found'):
@@ -124,10 +126,20 @@ def archived_error(annotation_set):
   return jsonify({"error": f"{annotation_set['name']} is archived: unarchive it to add annotations.", "reason": "archived_set"}), 409
 
 
-def get_annotation_set(set_id: int, viewer: Viewer, project_id: Optional[str] = None):
+def is_known(annotation_set, project_id: str, viewer: Viewer) -> bool:
+  """
+  Whether who looks from the project learns about a set it sees (annotations.sees). A set that everyone sees is shown by its annotations: without any on
+  the project's inputs, only its creator, and people it invites to write in it, know its name and its labels. They can be another project's, private
+  """
+  return (viewer.can_edit(annotation_set) or annotation_set['visibility'] != 'everyone'
+          or annotation_catalog.is_used_by(annotation_set['id'], readable_scope(project_id)))
+
+
+def get_annotation_set(set_id: int, viewer: Viewer, project_id: Optional[str] = None, of_an_input: bool = False):
   """
   (set, the project it's seen from, None) or (None, None, an error response): a set the user sees from `project_id`, by
   default the project it's restricted to. Who can't read the project looked from gets the answer of sets that don't exist.
+  `of_an_input`: the caller checks that the project sees the input it's asked about.
   """
   if project_id and (refused := hidden_refusal(project_id, not_found())):
     return None, None, refused
@@ -142,6 +154,8 @@ def get_annotation_set(set_id: int, viewer: Viewer, project_id: Optional[str] = 
     return None, None, not_found()
   if refused := hidden_refusal(project_id, not_found()):
     return None, None, refused
+  if not of_an_input and not is_known(annotation_set, project_id, viewer):
+    return None, None, not_found()
   return annotation_set, project_id, None
 
 
@@ -155,9 +169,12 @@ def name_taken_response(name: str, taken: Optional[dict], viewer: Viewer, projec
   """409, with the set that has the name (`set`) when who asks sees it: names are unique whoever sees the sets"""
   if taken is None:
     return jsonify({"error": "Try again.", "reason": "conflict"}), 409
-  if not sees(taken, project_id, viewer.user_id):
+  if not sees(taken, project_id, viewer.user_id) or not is_known(taken, project_id, viewer):
     return jsonify({"error": f"A set that you don't see is already named {name}: pick another name.", "reason": "name_taken"}), 409
   answer = viewer.set(taken, project_id)
+  if taken['name'] != name:
+    return jsonify({"error": f"{name} was the name of {taken['name']}, {'your set' if answer['mine'] else f'a set of {creator(taken)}'}: batches that name it still use that one. Pick another name.",
+                    "reason": "name_taken", "set": answer}), 409
   archived = " (archived)" if answer['archived'] else ""
   if answer['mine']:
     error = f"You already have a set named {name}{archived}."
@@ -201,10 +218,22 @@ def list_annotation_sets():
   })
 
 
-def save_new_set(viewer: Viewer, project_id: str, name: str, description: str = '', kind: str = 'everyone', others_can_edit: bool = False, color: Optional[str] = None) -> int:
+def who_asks(body: dict) -> tuple:
+  """(visibility, editors) of a new set, as the request says"""
+  refuse_renamed(body)
+  visibility, editors = clean_visibility(body.get('visibility', 'everyone')), clean_editors(body.get('editors', 'creator'))
+  return visibility, 'creator' if visibility == 'personal' else editors
+
+
+def is_taken(taken: Optional[dict], name: str, viewer: Viewer) -> bool:
+  """Whether another set has the name, or had it: who made that one gives its old name to another"""
+  return taken is not None and not (taken['name'] != name and can_share(taken, viewer.user_id, viewer.is_admin))
+
+
+def save_new_set(viewer: Viewer, project_id: str, name: str, description: str = '', visibility: str = 'everyone', editors: str = 'creator', color: Optional[str] = None) -> int:
   """Raises IntegrityError when someone just took the name"""
-  set_id = annotation_catalog.create_set(name, description, kind, project_id if kind == 'project' else None, others_can_edit, viewer.user_id, color=color, scope=scope_of_sets(project_id))
-  audit('annotation_set.create', 'annotation_set', set_id, name, project_id=project_id, meta={"kind": kind, "others_can_edit": others_can_edit})
+  set_id = annotation_catalog.create_set(name, description, visibility, project_id if visibility == 'project' else None, editors, viewer.user_id, color=color, scope=scope_of_sets(project_id))
+  audit('annotation_set.create', 'annotation_set', set_id, name, project_id=project_id, meta={"visibility": visibility, "editors": editors})
   db_session.commit()
   return set_id
 
@@ -214,9 +243,10 @@ def save_new_set(viewer: Viewer, project_id: str, name: str, description: str = 
 @login_required
 def create_annotation_set():
   """
-  {project, name, description?, color?, kind?, others_can_edit?} => the Set, 201. 409 if the name is taken, whoever sees the set that has
-  it, with this `set` when the caller sees it. `kind`: who sees it, `everyone` (default), `project` (`project` and those under it) or `personal`.
-  `others_can_edit` (default false): everyone who sees it. Made by anyone signed in who reads the project.
+  {project, name, description?, color?, visibility?, editors?} => the Set, 201. 409 if the name is taken, whoever sees the set that has
+  it, with this `set` when the caller sees it. A name that a set had before it was renamed is taken too, but for who made that set.
+  `visibility`: who sees it, `everyone` (default), `project` (`project` and those under it) or `personal`.
+  `editors`: who writes annotations in it, its `creator` (default) or `everyone` who sees it. Made by anyone signed in who reads the project.
   """
   viewer = Viewer()
   if not viewer.user_id:
@@ -229,18 +259,17 @@ def create_annotation_set():
     name = normalize_set_name(body.get('name'))
     description = clean_text(body.get('description'), MAX_DESCRIPTION, 'description')
     color = clean_color(body.get('color'))
-    kind = clean_kind(body.get('kind', 'everyone'))
-    others_can_edit = clean_flag(body.get('others_can_edit', False), 'others_can_edit') and kind != 'personal'
+    visibility, editors = who_asks(body)
   except CollectionError as e:
     return error_response(e)
   if forbidden := require_project_access(None, project_id, 'project.read'):
     return forbidden
   if not catalog.project_exists(project_id):
     return jsonify({"error": f"The project {project_id} doesn't exist.", "reason": "project_not_found"}), 404
-  if (taken := annotation_catalog.set_named(name, scope_of_sets(project_id))) is not None:
+  if is_taken(taken := annotation_catalog.set_named(name, scope_of_sets(project_id)), name, viewer):
     return name_taken_response(name, taken, viewer, project_id)
   try:
-    set_id = save_new_set(viewer, project_id, name, description, kind, others_can_edit, color)
+    set_id = save_new_set(viewer, project_id, name, description, visibility, editors, color)
   except IntegrityError:
     db_session.rollback()
     return name_taken_response(name, annotation_catalog.set_named(name, scope_of_sets(project_id)), viewer, project_id)
@@ -280,7 +309,12 @@ def get_one_annotation_set(set_id):
   if error:
     return error
   return jsonify({**viewer.set(annotation_set, project_id),
-                  "annotators": [{"user": user_of(row), "count": int(row['count'])} for row in annotation_catalog.annotators(set_id)]})
+                  "annotators": [{"user": user_of(row), "count": int(row['count'])} for row in annotation_catalog.annotators(set_id, shown_scope(annotation_set, project_id, viewer))]})
+
+
+def shown_scope(annotation_set, project_id: str, viewer: Viewer):
+  """The projects whose inputs we count a set's annotations on: all of them (None) for who writes in it, else only those looked from"""
+  return None if viewer.can_edit(annotation_set) else readable_scope(project_id)
 
 
 @app.route("/api/v1/annotation-sets/<ref:set_id>", methods=['PATCH', 'POST'])
@@ -289,9 +323,9 @@ def get_one_annotation_set(set_id):
 @resolves(AnnotationSet, 'set_id')
 def edit_annotation_set(set_id):
   """
-  {name?, description?, color?, archived?, kind?, others_can_edit?, project?} => the Set. By its creator, or a server admin.
-  `kind`: who sees it (`project`: the one looked from and those under it). `others_can_edit`: everyone who sees it edits
-  its annotations, not the set.
+  {name?, description?, color?, archived?, visibility?, editors?, project?} => the Set. By its creator, or a server admin.
+  `name`: the one it had still leads to it. `visibility`: who sees it (`project`: the one looked from and those under it).
+  `editors`: who writes annotations in it, its `creator` or `everyone` who sees it. The set itself stays its creator's.
   """
   viewer = Viewer()
   if not viewer.user_id:
@@ -322,24 +356,24 @@ def edit_annotation_set(set_id):
       fields['color'] = clean_color(body['color'])
     if 'archived' in body:
       fields['archived'] = clean_flag(body['archived'], 'archived')
-    if 'kind' in body and clean_kind(body['kind']) != annotation_set['kind']:
-      fields['kind'] = body['kind']
-      fields['project_id'] = project_id if body['kind'] == 'project' else None
-    if 'others_can_edit' in body and clean_flag(body['others_can_edit'], 'others_can_edit') != annotation_set['others_can_edit']:
-      fields['others_can_edit'] = body['others_can_edit']
+    refuse_renamed(body)
+    if 'visibility' in body and clean_visibility(body['visibility']) != annotation_set['visibility']:
+      fields['visibility'] = body['visibility']
+      fields['project_id'] = project_id if body['visibility'] == 'project' else None
+    if 'editors' in body and clean_editors(body['editors']) != annotation_set['editors']:
+      fields['editors'] = body['editors']
   except CollectionError as e:
     return error_response(e)
-  if fields.get('kind') == 'personal' and not is_owner(annotation_set, viewer.user_id):
+  if fields.get('visibility') == 'personal' and not is_owner(annotation_set, viewer.user_id):
     return jsonify({"error": f"Only {creator(annotation_set)}, who created this set, makes it personal: nobody else would see it.", "reason": "not_the_owner"}), 403
-  kind = fields.get('kind', annotation_set['kind'])
-  if kind == 'personal' and (annotation_set['others_can_edit'] or fields.get('others_can_edit')):
+  if fields.get('visibility', annotation_set['visibility']) == 'personal' and 'everyone' in (annotation_set['editors'], fields.get('editors')):
     # others don't see it: sharing it again asks again
-    fields['others_can_edit'] = False
+    fields['editors'] = 'creator'
   name = fields.get('name', annotation_set['name'])
-  if 'name' in fields and (taken := annotation_catalog.set_named(name, annotation_set['scope'], except_id=set_id)) is not None:
+  if 'name' in fields and is_taken(taken := annotation_catalog.set_named(name, annotation_set['scope'], except_id=set_id), name, viewer):
     return name_taken_response(name, taken, viewer, project_id)
   try:
-    annotation_catalog.update_set(set_id, fields)
+    annotation_catalog.update_set(set_id, fields, scope=annotation_set['scope'])
     before = {k: annotation_set.get('archived_at') is not None if k == 'archived' else annotation_set.get(k) for k in fields}
     if changes := capped(diff(before, fields)):
       audit('annotation_set.update', 'annotation_set', set_id, name, project_id=annotation_set['project_id'] or project_id, changes=changes)
@@ -347,7 +381,7 @@ def edit_annotation_set(set_id):
   except IntegrityError:
     db_session.rollback()
     return name_taken_response(name, annotation_catalog.set_named(name, annotation_set['scope'], except_id=set_id), viewer, project_id)
-  if 'kind' in fields or 'archived' in fields:
+  if 'visibility' in fields or 'archived' in fields:
     # who sees its annotations changed: the Inputs page's counts by set
     catalog.annotations_changed()
   return jsonify(viewer.set(annotation_catalog.set_by_id(set_id), project_id))
@@ -356,7 +390,10 @@ def edit_annotation_set(set_id):
 @app.route("/api/v1/annotation-sets/<ref:set_id>/labels", methods=['GET'])
 @resolves(AnnotationSet, 'set_id')
 def annotation_set_labels(set_id):
-  """{labels: [{label, count}]}: the set's labels containing ?q= (those starting with it first), the most used first"""
+  """
+  {labels: [{label, count}]}: the set's labels containing ?q= (those starting with it first), the most used first. On all inputs for who writes in the
+  set, else only on the project's
+  """
   viewer = Viewer()
   try:
     project_id = looked_from()
@@ -368,7 +405,7 @@ def annotation_set_labels(set_id):
   annotation_set, project_id, error = get_annotation_set(set_id, viewer, project_id)
   if error:
     return error
-  labels = annotation_catalog.labels_of_set(set_id, clean_label_query(request.args.get('q')), max(1, min(limit, MAX_LABELS_LISTED)))
+  labels = annotation_catalog.labels_of_set(set_id, clean_label_query(request.args.get('q')), max(1, min(limit, MAX_LABELS_LISTED)), scope=shown_scope(annotation_set, project_id, viewer))
   return jsonify({"labels": labels})
 
 
@@ -447,9 +484,9 @@ def find_annotations():
   """
   {project, sets?, labels?, inputs?, after?, limit?} => {annotations: [Annotation], sets: [Set], inputs: [{id, database, path, metadata}], missing, next}
   The annotations seen from the project, by input. It only reads: a POST because `inputs` can be long. As open as an input's annotations (GET).
-  `sets`: names or patterns like `noise/*`, by default all but the archived. `labels`: the annotations with one of them. `inputs`:
+  `sets`: names (also those that sets had before they were renamed), public ids, or patterns like `noise/*`, by default all but the archived. `labels`: the annotations with one of them. `inputs`:
   [{database, path}], as runs name them, by default all those the project sees. In the answer, `sets` and `inputs` are those of the
-  page's annotations, `missing` the `sets` asked that don't exist, and `next` what to send as `after` for the next page.
+  page's annotations, `missing` the `sets` asked that don't exist, `at` the server's time (UTC) of the answer, and `next` what to send as `after` for the next page.
   """
   try:
     found, error = annotations_found(json_body())
@@ -492,13 +529,13 @@ def annotations_found(body: dict):
     raise AnnotationError("`personal_sets` is all or named")
   if forbidden := require_project_access(None, project_id, 'project.read'):
     return None, forbidden
-  viewer, scope = Viewer(), readable_scope(project_id)
+  viewer, scope, at = Viewer(), readable_scope(project_id), annotation_catalog.utcnow()
   input_ids = None if asked is None else asked_input_ids(asked, project_id, scope, viewer)
   known = {} if input_ids is None else {row['id']: row for row in annotation_catalog.sets_on_inputs(input_ids, prefixes(project_id), viewer.user_id)}
   if input_ids is None or names is not None:
     # a set the project lists exists, even without annotations on these inputs
     known.update((row['id'], row) for row in annotation_catalog.sets_of(prefixes(project_id), scope, viewer.user_id, archived=True))
-  chosen, missing = choose_sets(list(known.values()), names, personal_sets)
+  chosen, missing = choose_sets(list(known.values()), names, personal_sets, annotation_catalog.names_of_before([clean_path(name) for name in names or []], scope_of_sets(project_id)))
   # an empty list of labels asks for none
   found = [] if labels == [] else annotation_catalog.find_annotations(
     [row['id'] for row in chosen], scope, prefixes(project_id), viewer.user_id, input_ids=input_ids, labels=labels,
@@ -513,6 +550,7 @@ def annotations_found(body: dict):
     "inputs": list({f['input_id']: {"id": f['input_id'], "public_id": f['input_public_id'], "database": f['input_database'], "path": f['input_path'],
                                     "metadata": f['input_metadata']} for f in page}.values()),
     "missing": missing,
+    "at": iso(at),
     "next": (page[-1]['public_id'] or page[-1]['id']) if len(found) > limit else None,
   }, None
 
@@ -520,18 +558,21 @@ def annotations_found(body: dict):
 def set_to_import_in(body: dict, viewer: Viewer, project_id: str):
   """(set, whether it was made, None) or (None, False, an error response): the set the request names (`set`), made if there's none"""
   name = normalize_set_name(body.get('set'))
+  annotation_set, made = annotation_catalog.set_named(name, scope_of_sets(project_id)) or set_with_id(name), False
   description, color = clean_text(body.get('description'), MAX_DESCRIPTION, 'description'), clean_color(body.get('color'))
-  kind = clean_kind(body.get('kind', 'everyone'))
-  others_can_edit = clean_flag(body.get('others_can_edit', False), 'others_can_edit') and kind != 'personal'
-  annotation_set, made = annotation_catalog.set_named(name, scope_of_sets(project_id)), False
+  visibility, editors = who_asks(body)
   if annotation_set is None:
     try:
-      annotation_set, made = annotation_catalog.set_by_id(save_new_set(viewer, project_id, name, description, kind, others_can_edit, color)), True
+      annotation_set, made = annotation_catalog.set_by_id(save_new_set(viewer, project_id, name, description, visibility, editors, color)), True
     except IntegrityError:
       # made meanwhile, e.g. by another import
       db_session.rollback()
       annotation_set = annotation_catalog.set_named(name, scope_of_sets(project_id))
-  if annotation_set is None or not sees(annotation_set, project_id, viewer.user_id):
+  if annotation_set is not None:
+    # one import at a time. As it is once the others are done: someone could have archived it meanwhile
+    annotation_catalog.lock_set(annotation_set['id'])
+    annotation_set = annotation_catalog.set_by_id(annotation_set['id'])
+  if annotation_set is None or not sees(annotation_set, project_id, viewer.user_id) or not is_known(annotation_set, project_id, viewer):
     return None, False, name_taken_response(name, annotation_set, viewer, project_id)
   if not viewer.can_edit(annotation_set):
     return None, False, not_yours(annotation_set)
@@ -540,17 +581,24 @@ def set_to_import_in(body: dict, viewer: Viewer, project_id: str):
   return annotation_set, made, None
 
 
+def set_with_id(ref: str) -> Optional[dict]:
+  """The set with this public id. Names come first: some look like one"""
+  set_id = id_of(AnnotationSet, ref) if is_public_id(ref) else None
+  return None if set_id is None or set_id == MISSING else annotation_catalog.set_by_id(set_id)
+
+
 @app.route("/api/v1/annotations/import", methods=['POST'])
 @app.route("/api/v1/annotations/import/", methods=['POST'])
 @login_required
 def import_annotations():
   """
   {project, set, inputs: [{input, annotations: [{id?, region, labels?, description?, color?, attributes?}]}], method?,
-  description?, color?, kind?, others_can_edit?} => {set, created, added, updated, deleted, unchanged, kept, refused}
-  `set`: its name. Made if there's none, with this description, color, kind and others_can_edit: those of an existing set don't change.
+  description?, color?, visibility?, editors?} => {set, created, added, updated, deleted, unchanged, kept, kept_annotations, refused}
+  `set`: its name, one it had, or its public id. Made if there's none, with this description, color, visibility and editors: those of an existing set don't change.
   `input`: an id (POST /inputs registers files, and answers their ids). Each comes with all its annotations: those that earlier imports made
-  and that aren't there anymore are deleted. `id`: what the file or tool calls the annotation, unique for its input.
-  What people drew, changed or deleted stays as it is (`kept`). `refused`: [{input, id, index, error}], those that aren't valid; the others are saved.
+  and that aren't there anymore are deleted. `id`: what the file or tool calls the annotation, unique for its input. It can give new ones at each export:
+  an annotation that says the same is the same (annotation_imports.pair).
+  What people drew, changed or deleted stays as it is: `kept`, how many, and `kept_annotations`, the first 100: [{input, id, annotation: its public id}]. `refused`: [{input, id, index, error}], those that aren't valid; the others are saved.
   """
   viewer = Viewer()
   if not viewer.user_id:
@@ -575,13 +623,17 @@ def import_annotations():
       raise AnnotationError("An input is there twice: send all its annotations together", reason='invalid_inputs')
     # before the locks: reading a video's size again ends the transaction (size_for)
     fit_inputs(by_id)
+    if not any(of_input.annotations for of_input in asked) and any(of_input.refused for of_input in asked) and annotation_catalog.set_named(normalize_set_name(body.get('set')), scope_of_sets(project_id)) is None:
+      # not an empty set for a file that's all wrong
+      return jsonify({"set": None, "created": False, "added": 0, "updated": 0, "deleted": 0, "unchanged": 0, "kept": 0, "kept_annotations": [], "refused": all_refused(asked)})
     annotation_set, created, error = set_to_import_in(body, viewer, project_id)
   except CollectionError as e:
     return error_response(e)
   if error:
+    # the set was locked
+    db_session.rollback()
     return error
   set_id = annotation_set['id']
-  annotation_catalog.lock_set(set_id)
   plan = plan_import(by_id, annotation_catalog.imported_annotations(set_id, list(by_id)))
   if grows := {input_id: n for input_id, n in plan.grows().items() if n > 0}:
     counts = annotation_catalog.live_counts(set_id, list(grows))
@@ -589,15 +641,16 @@ def import_annotations():
       db_session.rollback()
       return jsonify({"error": f"An input has at most {MAX_ANNOTATIONS:,} annotations per set: too many for {', '.join(map(str, full[:5]))}. Nothing was imported.", "reason": "too_many_annotations"}), 413
   try:
+    annotation_catalog.renumber_imported(plan.new_ids)
     annotation_catalog.add_imported(set_id, plan.add, method, viewer.user_id)
-    annotation_catalog.change_imported('update', plan.update, viewer.user_id)
-    annotation_catalog.change_imported('restore', plan.restore, viewer.user_id)
-    annotation_catalog.change_imported('delete', [(annotation, {}) for annotation in plan.delete], viewer.user_id)
+    annotation_catalog.change_imported('update', plan.update, method, viewer.user_id)
+    annotation_catalog.change_imported('restore', plan.restore, method, viewer.user_id)
+    annotation_catalog.change_imported('delete', [(annotation, {}) for annotation in plan.delete], method, viewer.user_id)
     annotation_catalog.follow_source([annotation['id'] for annotation in plan.follow])
     done = {"added": len(plan.add) + len(plan.restore), "updated": len(plan.update), "deleted": len(plan.delete)}
     if any(done.values()):
       audit('annotation_set.import', 'annotation_set', set_id, annotation_set['name'], project_id=annotation_set['project_id'] or project_id,
-            meta={**done, "kept": plan.kept, "inputs": len(asked), "method": method})
+            meta={**done, "kept": len(plan.kept), "inputs": len(asked), "method": method})
     db_session.commit()
   except IntegrityError:
     # an input was deleted meanwhile
@@ -605,8 +658,14 @@ def import_annotations():
     return jsonify({"error": "The project's inputs changed meanwhile: nothing was imported. Try again.", "reason": "conflict"}), 409
   if any(done.values()):
     catalog.annotations_changed()
-  return jsonify({"set": viewer.set(annotation_set, project_id), "created": created, **done, "unchanged": plan.unchanged, "kept": plan.kept,
-                  "refused": [refused for of_input in asked for refused in of_input.refused]})
+  return jsonify({"set": viewer.set(annotation_set, project_id), "created": created, **done, "unchanged": plan.unchanged, "kept": len(plan.kept),
+                  "kept_annotations": [{"input": by_id[a['input_id']].input_ref, "id": None if a['external_id'].startswith(AUTO) else a['external_id'], "annotation": a['public_id'] or a['id']}
+                                       for a in plan.kept[:MAX_KEPT_LISTED]],
+                  "refused": all_refused(asked)})
+
+
+def all_refused(asked) -> list:
+  return [refused for of_input in asked for refused in of_input.refused]
 
 
 def fit_inputs(by_id: dict):
@@ -646,6 +705,18 @@ def inputs_with_annotations():
   return jsonify({"inputs": found if len(found) <= MAX_ANNOTATED_INPUTS else None})
 
 
+def set_to_draw_in(value, project_id: Optional[str]):
+  """The id of the set, from its name or an id"""
+  if isinstance(value, str) and project_id and (named := annotation_catalog.set_named(clean_path(value), scope_of_sets(project_id))) is not None:
+    return named['id']
+  try:
+    return clean_ref(value, 'set')
+  except AnnotationError:
+    if not isinstance(value, str):
+      raise
+    raise AnnotationError("`set` is the id of a set, or its name with the `project` it's seen from: there's none with this one", reason='annotation_set_not_found', status=404)
+
+
 @app.route("/api/v1/inputs/<ref:input_id>/annotations", methods=['POST'])
 @app.route("/api/v1/inputs/<ref:input_id>/annotations/", methods=['POST'])
 @login_required
@@ -653,7 +724,7 @@ def inputs_with_annotations():
 def create_annotation(input_id):
   """
   {set?, region: {x, y, w, h, image_width?, image_height?}, labels?, description?, color?, attributes?, method?, project?} => the
-  Annotation, 201. The main label first. In the input's pixels; inside the image
+  Annotation, 201. `set`: its id, or its name (`project` is then required). In the input's pixels; inside the image
   when its size is known (sent, or recorded by the server: then they must be the same).
   Of a sound or a video, `region` can be {type: 'interval', start, end} in seconds, with a box or not (annotations.clean_region).
   Without `set` (`project` is then required), it goes to the user's own set (own_set), made if it's their first box.
@@ -666,7 +737,7 @@ def create_annotation(input_id):
   try:
     body = json_body()
     project_id = looked_from(body)
-    set_ref = None if body.get('set') is None else clean_ref(body['set'], 'set')
+    set_ref = None if body.get('set') is None else set_to_draw_in(body['set'], project_id)
   except CollectionError as e:
     return error_response(e)
   annotation_set = None
@@ -713,7 +784,7 @@ def get_annotation(annotation_id: int, viewer: Viewer, project_id: Optional[str]
   annotation = annotation_catalog.annotation_by_id(annotation_id, for_update=for_update) if annotation_id != MISSING else None
   if annotation is None:
     return None, None, annotation_not_found(project_id)
-  annotation_set, seen_from, error = get_annotation_set(annotation['set_id'], viewer, project_id)
+  annotation_set, seen_from, error = get_annotation_set(annotation['set_id'], viewer, project_id, of_an_input=True)
   if error:
     status = error[1] if isinstance(error, tuple) else 404
     return None, None, (annotation_not_found(project_id) if status == 404 else error)

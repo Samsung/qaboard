@@ -210,12 +210,12 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   };
   // A set they archived, whose name they want again
   const bringBack = async group => drawInto(await group_info.update(group, { archived: false }));
-  // Who sees a set and who edits it (`fields`: {kind} or {others_can_edit}). Told first when others annotated in it, and
+  // Who sees a set and who edits it (`fields`: {visibility} or {editors}). Told first when others annotated in it, and
   // wouldn't see it anymore. The set that isn't made yet is made, as asked.
   const queryClient = useQueryClient();
   const share = async (group, fields, { told = false } = {}) => {
     if (group.id === OWN_GROUP) {
-      const made = await group_info.create({ name: group.name, kind: 'everyone', ...fields });
+      const made = await group_info.create({ name: group.name, visibility: 'everyone', ...fields });
       return pickGroup(made.id);
     }
     const narrow = told ? null : await group_info.hides_from_others(group, fields);

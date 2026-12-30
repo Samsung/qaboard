@@ -22,8 +22,8 @@ def labelled(*labels, description=''):
   return box(labels=labels, description=description)
 
 
-def make_set(name, kind='everyone', project_id=None, user_id=1, others_can_edit=False, description=''):
-  return annotations.create_set(name, description, kind, project_id, others_can_edit, user_id, NOW)
+def make_set(name, visibility='everyone', project_id=None, user_id=1, editors='creator', description=''):
+  return annotations.create_set(name, description, visibility, project_id, editors, user_id, NOW)
 
 
 @pytest.fixture
@@ -57,7 +57,7 @@ def test_sets_listed_in_a_project(db, inputs, sets):
   annotations.change_annotation(annotations.annotation_by_id(first), 'delete', {}, 2, NOW)
   assert 'noise/flat' not in names(annotations.sets_of(['a'], scope, user_id=1))
   bobs = annotations.set_by_id(sets.bobs, for_update=True)
-  assert (bobs['kind'], bobs['shared'], bobs['project_id'], bobs['others_can_edit']) == ('personal', False, None, False)
+  assert (bobs['visibility'], bobs['shared'], bobs['project_id'], bobs['editors']) == ('personal', False, None, 'creator')
   assert annotations.set_by_id(999) is None
 
 
@@ -65,11 +65,11 @@ def test_who_sees_a_set_in_sql_and_in_python(db, inputs, people):
   """annotation_catalog.VISIBLE and annotations.sees are the same rule"""
   from backend.access.policy import prefixes
   from backend.inputs.annotations import sees
-  for kind, project in (('everyone', None), ('project', 'a'), ('project', 'a/b'), ('project', 'ab'), ('personal', None)):
-    set_id = make_set(f"{kind}-{project}".replace('/', '-'), kind, project, user_id=2)
+  for visibility, project in (('everyone', None), ('project', 'a'), ('project', 'a/b'), ('project', 'ab'), ('personal', None)):
+    set_id = make_set(f"{visibility}-{project}".replace('/', '-'), visibility, project, user_id=2)
     annotations.create_annotation(set_id, inputs.street, box(), 2, NOW)
   # made before sets were seen from everywhere: personal, from a project
-  db.cursor.execute("UPDATE annotation_sets SET project_id = 'a' WHERE kind = 'personal'")
+  db.cursor.execute("UPDATE annotation_sets SET project_id = 'a' WHERE visibility = 'personal'")
   every = [annotations.set_by_id(row['id']) for row in catalog.rows_of("SELECT id FROM annotation_sets", {})]
   for project in ('a', 'a/b', 'ab', 'c'):
     for user_id in (None, 1, 2):
@@ -101,25 +101,25 @@ def test_rename_restrict_archive_and_names(db, sets):
   assert annotations.set_by_id(sets.night)['archived_at'] == later
   annotations.update_set(sets.night, {'archived': False}, NOW)
   assert annotations.set_by_id(sets.night)['archived_at'] is None
-  # who sees it: `shared` and the project follow the kind
+  # who sees it: `shared` and the project follow the visibility
   def shape(set_id):
     row = annotations.set_by_id(set_id)
-    return row['kind'], row['shared'], row['project_id'], row['others_can_edit']
-  annotations.update_set(sets.bobs, {'kind': 'project', 'project_id': 'a', 'others_can_edit': True}, NOW)
-  assert shape(sets.bobs) == ('project', True, 'a', True)
-  annotations.update_set(sets.bobs, {'kind': 'everyone', 'project_id': None}, NOW)
-  assert shape(sets.bobs) == ('everyone', True, None, True)
-  annotations.update_set(sets.bobs, {'kind': 'personal', 'project_id': None, 'others_can_edit': False}, NOW)
-  assert shape(sets.bobs) == ('personal', False, None, False)
+    return row['visibility'], row['shared'], row['project_id'], row['editors']
+  annotations.update_set(sets.bobs, {'visibility': 'project', 'project_id': 'a', 'editors': 'everyone'}, NOW)
+  assert shape(sets.bobs) == ('project', True, 'a', 'everyone')
+  annotations.update_set(sets.bobs, {'visibility': 'everyone', 'project_id': None}, NOW)
+  assert shape(sets.bobs) == ('everyone', True, None, 'everyone')
+  annotations.update_set(sets.bobs, {'visibility': 'personal', 'project_id': None, 'editors': 'creator'}, NOW)
+  assert shape(sets.bobs) == ('personal', False, None, 'creator')
   annotations.update_set(sets.night, {'color': '#e5484d'})
   assert annotations.set_by_id(sets.night)['color'] == '#e5484d'
   annotations.update_set(sets.night, {'color': None})
   assert annotations.set_by_id(sets.night)['color'] is None
   annotations.update_set(sets.night, {})
-  # a kind that doesn't follow the others: refused
-  for wrong in ("kind = 'personal'", "kind = 'everyone'", "project_id = NULL"):
+  # a visibility that doesn't follow the others: refused
+  for wrong in ("visibility = 'personal'", "visibility = 'everyone'", "project_id = NULL"):
     db.cursor.execute("SAVEPOINT s")
-    with pytest.raises(Exception, match='ck_annotation_sets_kind'):
+    with pytest.raises(Exception, match='ck_annotation_sets_visibility'):
       db.cursor.execute(f"UPDATE annotation_sets SET {wrong} WHERE id = %s", (sets.night,))
     db.cursor.execute("ROLLBACK TO SAVEPOINT s")
 
@@ -494,12 +494,12 @@ def test_import_in_bulk(db, inputs, sets, people):
   assert one_of_them['version'] == one_of_them['imported_version'] == 1 and made[inputs.rain1, '1']['labels'] == [] and made[inputs.rain1, '1']['color'] == 'red'
   assert annotations.annotation_by_id(one_of_them['id'])['public_id'] and annotations.live_counts(sets.cars, [inputs.street, inputs.rain1]) == {inputs.street: 3, inputs.rain1: 1}
 
-  annotations.change_imported('update', [(one_of_them, {**one_of_them, 'labels': ['bus'], 'attributes': None})], 2, NOW)
-  annotations.change_imported('delete', [(made[inputs.street, '2'], {})], 2, NOW)
+  annotations.change_imported('update', [(one_of_them, {**one_of_them, 'labels': ['bus'], 'attributes': None})], 'import', 2, NOW)
+  annotations.change_imported('delete', [(made[inputs.street, '2'], {})], 'import', 2, NOW)
   changed, gone = imported()[inputs.street, '1'], imported()[inputs.street, '2']
   assert (changed['labels'], changed['attributes'], changed['version'], changed['imported_version']) == (['bus'], None, 2, 2)
   assert gone['deleted_at'] == NOW and gone['labels'] == ['car', 'red'] and gone['version'] == gone['imported_version'] == 2
-  annotations.change_imported('restore', [(gone, {**gone, 'labels': ['van']})], 2, NOW)
+  annotations.change_imported('restore', [(gone, {**gone, 'labels': ['van']})], 'import', 2, NOW)
   history = annotations.history(gone['id'])
   assert [(c['action'], c['version'], c['before'] and c['before']['labels'], c['after']['labels']) for c in history] == [
     ('restore', 3, ['car', 'red'], ['van']), ('delete', 2, ['car', 'red'], ['car', 'red']), ('create', 1, None, ['car', 'red'])]
@@ -510,6 +510,12 @@ def test_import_in_bulk(db, inputs, sets, people):
   annotations.change_annotation(annotations.annotation_by_id(changed['id']), 'update', {'labels': ['tram']}, 2, NOW)
   after = imported()[inputs.street, '1']
   assert (after['version'], after['imported_version']) == (3, 2)
+  # what the import said, to recognize it whatever its id; those that nobody changed are as they are
+  assert (after['labels'], after['as_imported']['labels'], after['as_imported']['method']) == (['tram'], ['bus'], 'import') and imported()[inputs.rain1, '1']['as_imported'] is None
+  # the source numbered them again
+  annotations.renumber_imported([(changed['id'], '2'), (gone['id'], '1')])
+  assert (imported()[inputs.street, '2']['id'], imported()[inputs.street, '1']['id'], imported()[inputs.street, '2']['version']) == (changed['id'], gone['id'], 3)
+  annotations.renumber_imported([(changed['id'], '1'), (gone['id'], '2')])
   annotations.lock_set(sets.cars)
   annotations.follow_source([changed['id']])
   assert imported()[inputs.street, '1']['imported_version'] == 3
@@ -526,3 +532,40 @@ def test_counts_of_sets(db, inputs, sets, people):
   counts = annotations.counts_of_sets([sets.cars, sets.night, sets.sub], ['a', 'a/b'])
   assert counts == {sets.cars: {'count': 3, 'inputs': 2, 'elsewhere': 1, 'changed_at': later}, sets.night: {'count': 0, 'inputs': 0, 'elsewhere': 0, 'changed_at': later}}
   assert annotations.counts_of_sets([], ['a']) == {}
+
+
+def test_names_lead_to_their_set(db, inputs, sets):
+  """A renamed set still has its name of before, until who made it gives it to another"""
+  named = lambda name, scope='': (annotations.set_named(name, scope) or {}).get('id')
+  annotations.update_set(sets.cars, {'name': 'labels/cars'}, NOW)
+  annotations.update_set(sets.cars, {'name': 'labels/vehicles'}, NOW)
+  assert named('isp/cars') == named('labels/cars') == named('labels/vehicles') == sets.cars
+  assert annotations.names_of_before(['isp/cars', 'labels/vehicles', 'night', 'nope'], '') == {'isp/cars': sets.cars}
+  # back to one it had
+  annotations.update_set(sets.cars, {'name': 'isp/cars'}, NOW)
+  assert named('labels/vehicles') == sets.cars and annotations.names_of_before(['isp/cars', 'labels/vehicles'], '') == {'labels/vehicles': sets.cars}
+  # nobody takes the name a set has
+  db.cursor.execute("SAVEPOINT s")
+  with pytest.raises(Exception, match='annotation_set'):
+    make_set('isp/cars', user_id=2)
+  db.cursor.execute("ROLLBACK TO SAVEPOINT s")
+  other = make_set('labels/cars')
+  assert named('labels/cars') == other
+  db.cursor.execute("SELECT until IS NULL AS current FROM annotation_set_names WHERE name = 'labels/cars' ORDER BY id")
+  assert [row['current'] for row in db.cursor.fetchall()] == [False, True]
+  # a namespace's own names come first, then the server's
+  ours = annotations.create_set('night', '', 'everyone', None, 'creator', 1, NOW, scope='ns/a')
+  assert (named('night', 'ns/a'), named('night', 'ns/b'), named('isp/cars', 'ns/a')) == (ours, sets.night, sets.cars)
+
+
+def test_what_a_project_learns_of_a_set(db, inputs, sets):
+  """Counted on its inputs only"""
+  shared = make_set('noise/flat', user_id=2)
+  assert not annotations.is_used_by(shared, ['a'])
+  outside = add_input(db.cursor, 'nobody-ran-it.png')
+  annotations.create_annotation(shared, outside, labelled('secret'), 2, NOW)
+  assert not annotations.is_used_by(shared, ['a']) and annotations.labels_of_set(shared, scope=['a']) == [] and annotations.annotators(shared, ['a']) == []
+  annotations.create_annotation(shared, inputs.street, labelled('flat'), 1, NOW)
+  assert annotations.is_used_by(shared, ['a'])
+  assert [row['label'] for row in annotations.labels_of_set(shared, scope=['a'])] == ['flat'] and len(annotations.labels_of_set(shared)) == 2
+  assert [row['created_by_id'] for row in annotations.annotators(shared, ['a'])] == [1] and len(annotations.annotators(shared)) == 2

@@ -1113,9 +1113,12 @@ export type Input = {
 
 /**
  * Who sees the set: `everyone` who can open the input, from any project; `project`, only from its project and those
- * under it; `personal`, only its creator. (`base`: sets the project's runs write, later.)
+ * under it; `personal`, only its creator.
  */
-export type AnnotationSetKind = "everyone" | "project" | "personal" | "base";
+export type AnnotationSetVisibility = "everyone" | "project" | "personal";
+
+/** Who edits its annotations: its `creator`, or `everyone` who sees it. Always `creator` for personal sets. */
+export type AnnotationSetEditors = "creator" | "everyone";
 
 /**
  * A set of annotations of inputs. Shared like the inputs: seen from every project, by who can open the input,
@@ -1129,11 +1132,8 @@ export type AnnotationSet = {
   /** The project it's restricted to: seen from it and its subprojects. Null: seen from every project. */
   project?: string | null;
   name?: string;
-  kind?: AnnotationSetKind;
-  /** False: personal. */
-  shared?: boolean;
-  /** Everyone who sees it edits its annotations, not only who created it. */
-  others_can_edit?: boolean;
+  visibility?: AnnotationSetVisibility;
+  editors?: AnnotationSetEditors;
   /** You created it. */
   mine?: boolean;
   description?: string;

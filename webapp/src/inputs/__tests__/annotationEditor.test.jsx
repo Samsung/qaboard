@@ -16,7 +16,7 @@ import { suggest } from '../labelKeys';
 import { pending_annotations } from '../pendingAnnotations';
 
 const alice = { is_logged: true, user_id: 1, user_name: 'alice', full_name: 'Alice A' };
-const mine = { id: 2, name: 'review', description: '', kind: 'everyone', project: null, shared: true, others_can_edit: false, mine: true, can_edit: true, can_share: true, created_by: { id: 1, full_name: 'Alice A' }, archived: false, inherited: false };
+const mine = { id: 2, name: 'review', description: '', visibility: 'everyone', project: null, editors: 'creator', mine: true, can_edit: true, can_share: true, created_by: { id: 1, full_name: 'Alice A' }, archived: false, inherited: false };
 const photo = (id, fields) => ({ id, database: '/data', path: `night/${id}.png`, name: `${id}.png`, image_width: 1000, image_height: 500, runs: 1, ...fields });
 const annotation = (id, fields = {}) => ({ id, set_id: 2, input_id: 5, region: { type: 'bbox', x: 10, y: 20, w: 30, h: 40, image_width: 1000, image_height: 500 }, labels: ['day'], method: 'manual', version: 1, can_edit: true, created_by: { id: 1, full_name: 'Alice A' }, ...fields });
 

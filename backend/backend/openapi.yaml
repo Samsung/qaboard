@@ -2471,7 +2471,7 @@ paths:
               type: object
               required: [region]
               properties:
-                set: {description: "The set's integer or public id. Default: your own set.", oneOf: [{type: integer}, {type: string}]}
+                set: {description: "The set's name, or its id. Default: your own set.", oneOf: [{type: integer}, {type: string}]}
                 project: {type: string, description: "The project you look from. Required without `set`, and for sets seen from every project."}
                 region: {$ref: "#/components/schemas/AnnotationRegion"}
                 labels: {$ref: "#/components/schemas/AnnotationLabels"}
@@ -2548,7 +2548,7 @@ paths:
         Anyone who reads the project makes them. By default everyone who can open an input sees its boxes, from any
         project, and only you edit them. Names are like paths (`noise/flat-areas`), and unique on the server, whoever sees the set (in your
         namespace, on servers whose namespaces don't share their inputs): who sees it can change, and a name is always the same set.
-        `409` (`name_taken`) has the `set` that has it when you see it: also an archived one, to bring back (`PATCH` it with `archived: false`).
+        A renamed set keeps its names of before: they still lead to it, and only its creator can give them to another set. `409` (`name_taken`) has the `set` that has it, when it's yours, you may edit it, or it has annotations on the project's inputs: also an archived one, to bring back (`PATCH` it with `archived: false`).
       requestBody:
         required: true
         content:
@@ -2561,8 +2561,8 @@ paths:
                 name: {type: string, maxLength: 200}
                 description: {type: string, maxLength: 20000}
                 color: {$ref: "#/components/schemas/AnnotationColor"}
-                kind: {$ref: "#/components/schemas/AnnotationSetKind"}
-                others_can_edit: {type: boolean, default: false, description: "Everyone who sees it edits its annotations."}
+                visibility: {$ref: "#/components/schemas/AnnotationSetVisibility"}
+                editors: {$ref: "#/components/schemas/AnnotationSetEditors"}
       responses:
         "201":
           description: The set.
@@ -2607,7 +2607,7 @@ paths:
       operationId: editAnnotationSet
       summary: Rename, describe or archive a set, say who sees it and who edits its annotations
       description: >-
-        By its creator, or a server admin (`not_the_owner` for the others who edit its annotations): `others_can_edit` is about the
+        By its creator, or a server admin (`not_the_owner` for the others who edit its annotations): `editors` is about the
         annotations, not the set. Only its creator makes it personal. Runs and
         collections that used its annotations keep their copy, whoever sees it. Archived sets are hidden from lists and pickers;
         their annotations stay readable. `POST` does the same, for proxies that drop the body of `PATCH`.
@@ -2623,10 +2623,10 @@ paths:
                 name: {type: string, maxLength: 200}
                 description: {type: string, maxLength: 20000}
                 color: {$ref: "#/components/schemas/AnnotationColor"}
-                kind: {$ref: "#/components/schemas/AnnotationSetKind"}
-                others_can_edit: {type: boolean, description: "Everyone who sees it edits its annotations. Always false for personal sets."}
+                visibility: {$ref: "#/components/schemas/AnnotationSetVisibility"}
+                editors: {$ref: "#/components/schemas/AnnotationSetEditors"}
                 archived: {type: boolean}
-                project: {type: string, description: "The project you look from: the one `kind: project` restricts it to. Required for sets seen from every project."}
+                project: {type: string, description: "The project you look from: the one `visibility: project` restricts it to. Required for sets seen from every project."}
       responses:
         "200":
           description: The set.
@@ -2672,8 +2672,8 @@ paths:
       summary: Save the annotations of many inputs in a set
       description: >-
         From a file, a model or a script, and again each time they change. For each input you list, send all its annotations: new ones are added, those that
-        changed are updated, those that an earlier import made and that aren't there anymore are deleted. What people drew, changed or deleted
-        stays as it is. Inputs you don't list stay as they are. In Python: `qaboard.annotations.save()`, which also registers the files.
+        changed are updated, those that an earlier import made and that aren't there anymore are deleted. Those that say the same are the same, even when your tool
+        gave them other ids. What people drew, changed or deleted stays as it is. Inputs you don't list stay as they are. In Python: `qaboard.annotations.save()`, which also registers the files.
       requestBody:
         required: true
         content:
@@ -2683,11 +2683,11 @@ paths:
               required: [project, set, inputs]
               properties:
                 project: {type: string, description: "The project you look from: it must see the inputs."}
-                set: {type: string, maxLength: 200, example: labels/road-users, description: "The set's name. Made if there's none, with the `description`, `color`, `kind` and `others_can_edit` below: an existing set's don't change."}
+                set: {type: string, maxLength: 200, example: labels/road-users, description: "The set's name, one it had, or its public id. Made if there's none, with the `description`, `color`, `visibility` and `editors` below: an existing set's don't change."}
                 description: {type: string, maxLength: 20000}
                 color: {$ref: "#/components/schemas/AnnotationColor"}
-                kind: {$ref: "#/components/schemas/AnnotationSetKind"}
-                others_can_edit: {type: boolean, default: false}
+                visibility: {$ref: "#/components/schemas/AnnotationSetVisibility"}
+                editors: {$ref: "#/components/schemas/AnnotationSetEditors"}
                 method: {type: string, default: import, description: "How they were made: `import`, `script` or `model:<name>`."}
                 inputs:
                   type: array
@@ -2704,7 +2704,7 @@ paths:
                           type: object
                           required: [region]
                           properties:
-                            id: {type: [string, integer, "null"], description: "What your file or tool calls it, unique for its input. Without it, one that moves or is relabeled is another one."}
+                            id: {type: [string, integer, "null"], description: "What your file or tool calls it, unique for its input. Without it, one that moves is another one."}
                             region: {$ref: "#/components/schemas/AnnotationRegion"}
                             labels: {$ref: "#/components/schemas/AnnotationLabels"}
                             description: {$ref: "#/components/schemas/AnnotationDescription"}
@@ -2718,13 +2718,22 @@ paths:
               schema:
                 type: object
                 properties:
-                  set: {$ref: "#/components/schemas/AnnotationSet"}
+                  set: {description: "Null when there's no set of this name, and every annotation is refused: none is made.", oneOf: [{type: "null"}, {$ref: "#/components/schemas/AnnotationSet"}]}
                   created: {type: boolean, description: The set was made.}
                   added: {type: integer}
                   updated: {type: integer}
                   deleted: {type: integer}
                   unchanged: {type: integer}
                   kept: {type: integer, description: "Changed or deleted by people since they were imported: left as they are."}
+                  kept_annotations:
+                    type: array
+                    description: The first 100 of them.
+                    items:
+                      type: object
+                      properties:
+                        input: {type: [integer, string], description: As you sent it.}
+                        id: {type: [string, "null"], description: "What your file calls it. Null when you sent none."}
+                        annotation: {type: [string, integer], description: "The annotation's id."}
                   refused:
                     type: array
                     description: Those that aren't valid, e.g. boxes that go out of their image. The others are saved.
@@ -2768,7 +2777,7 @@ paths:
                   type: array
                   maxItems: 200
                   items: {type: string}
-                  description: "Names, or patterns like `noise/*`. By default all the sets you see, but the archived: those only answer to their exact name."
+                  description: "Names, public ids, or patterns like `noise/*`. A renamed set also answers to its names of before. By default all the sets you see, but the archived: those only answer to their exact name or id."
                 labels: {type: array, maxItems: 200, items: {type: string}, description: "Only the annotations with at least one of these labels."}
                 personal_sets:
                   type: string
@@ -2811,6 +2820,7 @@ paths:
                         path: {type: string}
                         metadata: {type: [object, "null"], additionalProperties: true}
                   missing: {type: array, items: {type: string}, description: "Those of `sets` that you see no set for, from this project."}
+                  at: {type: string, format: date-time, description: "The server's time: when these annotations were so."}
                   next: {type: [string, integer, "null"], description: "Send it as `after` to get the next page. Null: it was the last."}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -10702,13 +10712,19 @@ components:
           description: "In a collection's inputs: the region of the input the member is about (a crop), absent for a whole input."
           allOf: [{$ref: "#/components/schemas/Region"}]
 
-    AnnotationSetKind:
+    AnnotationSetVisibility:
       type: string
-      enum: [everyone, project, personal, base]
+      enum: [everyone, project, personal]
       default: everyone
       description: >-
         Who sees the set: `everyone` who can open the input, from any project; `project`, only from its project and those
-        under it; `personal`, only its creator. (`base`: sets the project's runs write, later.)
+        under it; `personal`, only its creator.
+
+    AnnotationSetEditors:
+      type: string
+      enum: [creator, everyone]
+      default: creator
+      description: "Who edits its annotations: its `creator`, or `everyone` who sees it. Always `creator` for personal sets."
 
     AnnotationSet:
       type: object
@@ -10720,9 +10736,8 @@ components:
         public_id: {type: [string, "null"], description: What links and clients use to name it. Endpoints take either.}
         project: {type: [string, "null"], description: "The project it's restricted to: seen from it and its subprojects. Null: seen from every project."}
         name: {type: string, example: review/flare}
-        kind: {$ref: "#/components/schemas/AnnotationSetKind"}
-        shared: {type: boolean, description: "False: personal."}
-        others_can_edit: {type: boolean, description: "Everyone who sees it edits its annotations, not only who created it."}
+        visibility: {$ref: "#/components/schemas/AnnotationSetVisibility"}
+        editors: {$ref: "#/components/schemas/AnnotationSetEditors"}
         mine: {type: boolean, description: You created it.}
         description: {type: string}
         color: {$ref: "#/components/schemas/AnnotationColor"}

@@ -65,7 +65,7 @@ def normalize_name(name) -> str:
   if len(normalized) > MAX_NAME:
     raise CollectionError(f"The name is too long (at most {MAX_NAME} characters)", reason='invalid_name')
   for part in segments:
-    if not NAME_SEGMENT.match(part) or part in ('.', '..'):
+    if not NAME_SEGMENT.fullmatch(part) or part in ('.', '..'):
       raise CollectionError(
         f"Invalid name: \"{part}\". Use letters, digits, spaces, dots, dashes and underscores, with / for groups.",
         reason='invalid_name')
@@ -318,7 +318,7 @@ def clean_version(value, name: str = 'version') -> Optional[int]:
 
 
 def clean_project(value) -> str:
-  if not isinstance(value, str) or not value.strip('/') or not is_valid_project_id(value):
+  if not isinstance(value, str) or not value.isprintable() or not value.strip('/') or not is_valid_project_id(value):
     raise CollectionError("Which project? Send ?project=group/repo", reason='invalid_project')
   return value.strip('/')
 

@@ -16,11 +16,11 @@ import AnnotationSetsPage from '../AnnotationSetsPage';
 const alice = { is_logged: true, user_id: 1, user_name: 'alice', full_name: 'Alice A' };
 const bob = { id: 2, user_name: 'bob', full_name: 'Bob B' };
 const set = (id, fields = {}) => ({
-  id, name: `s${id}`, description: '', kind: 'everyone', project: null, shared: true, others_can_edit: false, mine: true, can_edit: true, can_share: true,
+  id, name: `s${id}`, description: '', visibility: 'everyone', project: null, editors: 'creator', mine: true, can_edit: true, can_share: true,
   created_by: { id: 1, user_name: 'alice', full_name: 'Alice A' }, archived: false, inherited: false, count: 0, inputs: 0, elsewhere: 0, changed_at: null, ...fields,
 });
 const truth = set(1, { name: 'labels/road-users', description: 'Every car and cyclist', count: 1200, inputs: 300, elsewhere: 40 });
-const of_bob = set(2, { name: 'review/missed', mine: false, can_edit: false, can_share: false, created_by: bob, kind: 'project', project: 'p', count: 2, inputs: 1 });
+const of_bob = set(2, { name: 'review/missed', mine: false, can_edit: false, can_share: false, created_by: bob, visibility: 'project', project: 'p', count: 2, inputs: 1 });
 
 const answers = (overrides = {}) => ({
   'GET /api/v1/annotation-sets': { sets: [truth, of_bob], can_create: true, own_set_name: 'alice/annotations' },
@@ -90,7 +90,7 @@ test('who sees a set changes from the list', async () => {
   const calls = renderPage();
   fireEvent.click(await screen.findByRole('button', { name: /Everyone · only you edit it/ }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Who sees it: Only me' }));
-  await waitFor(() => expect(sent(calls, 'PATCH').map(c => c.body)).toEqual([{ kind: 'personal', project: 'p' }]));
+  await waitFor(() => expect(sent(calls, 'PATCH').map(c => c.body)).toEqual([{ visibility: 'personal', project: 'p' }]));
 });
 
 test("people are told first when others won't see their regions anymore", async () => {
