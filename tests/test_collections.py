@@ -533,7 +533,7 @@ class TestShow(FakeServerTestCase):
 
   def test_outside_a_project(self):
     """The collection says its project: no qaboard.yaml is needed"""
-    env = {**os.environ, 'PYTHONPATH': str(ROOT), 'QABOARD_URL': 'http://127.0.0.1:9', 'QABOARD_IGNORE_SITE': '1'}
+    env = {**os.environ, 'PYTHONPATH': str(ROOT), 'QABOARD_URL': 'http://127.0.0.1:9', 'QABOARD_IGNORE_SITE': '1', 'QA_NO_CHECK_FOR_UPDATES': '1'}
     with tempfile.TemporaryDirectory() as tmp:
       show = lambda ref: subprocess.run([sys.executable, '-m', 'qaboard', 'collections', 'show', ref], cwd=tmp, env=env, capture_output=True, text=True).stderr
       # it asks the server, which is away here

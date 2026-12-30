@@ -676,7 +676,7 @@ class TestQa(unittest.TestCase):
 
   def qa(self, *args, **env):
     environ = {k: v for k, v in os.environ.items() if not k.startswith(('QA_', 'QABOARD_', 'CI', 'GITHUB_', 'GITLAB_'))}
-    environ.update({'QA_OFFLINE': '1', 'QA_TESTING': '1', 'QABOARD_IGNORE_SITE': '1', 'XDG_CACHE_HOME': str(self.tmp / 'cache'), **env})
+    environ.update({'QA_OFFLINE': '1', 'QA_TESTING': '1', 'QABOARD_IGNORE_SITE': '1', 'QA_NO_CHECK_FOR_UPDATES': '1', 'XDG_CACHE_HOME': str(self.tmp / 'cache'), **env})
     out = subprocess.run([sys.executable, '-m', 'qaboard', *args], cwd=self.project, env=environ,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8', timeout=120)
     self.assertEqual(out.returncode, 0, out.stdout)
