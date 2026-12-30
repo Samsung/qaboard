@@ -1082,6 +1082,89 @@ test("compares with the reference's other files, instead of the same file or nex
   for (const card of [first, second]) await expect.poll(() => labelsOf(card)).toEqual(['new', 'ref']);
 });
 
+// The picture copied last: its size, and its colors at places given as shares of its width and height
+const copiedPicture = (page, places) => page.evaluate(async places => {
+  const bitmap = await createImageBitmap(await window.copied_picture);
+  const canvas = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height });
+  const context = canvas.getContext('2d');
+  context.drawImage(bitmap, 0, 0);
+  return {
+    width: bitmap.width, height: bitmap.height,
+    colors: places.map(([x, y]) => [...context.getImageData(Math.floor(x * bitmap.width), Math.floor(y * bitmap.height), 1, 1).data].slice(0, 3)),
+  };
+}, places);
+
+test('copies any of three images, their differences, or all of them as shown', async ({ page }) => {
+  // what browsers let pages read from the clipboard differs: we keep what's written
+  await page.addInitScript(() => {
+    window.ClipboardItem = class { constructor(items) { this.items = items; } };
+    Object.defineProperty(navigator, 'clipboard', { value: { write: async ([item]) => { window.copied_picture = item.items['image/png']; await window.copied_picture; } } });
+  });
+  const files = { 'image.png': { st_size: 1000, md5: 'a' }, 'stages/denoise.png': { st_size: 1000, md5: 'b' } };
+  await setup(page, { runs: ['A'], manifests: { new: files, ref: { ...files, 'image.png': { st_size: 1000, md5: 'd' } } } });
+  const card = page.locator('.output-card[data-output-id="100"]');
+  await expect.poll(() => labelsOf(card)).toEqual(['new', 'ref']);
+  await card.getByRole('button', { name: /vs ref/ }).click();
+  await card.getByRole('radio', { name: 'new', exact: true }).click();
+  await card.getByRole('option', { name: /denoise/ }).click();
+  // it closes once a file is picked
+  await card.getByRole('button', { name: /vs new · stages/ }).click();
+  await card.getByRole('radio', { name: 'Next to it' }).click();
+  await page.keyboard.press('Escape');
+  await expect(card.locator('.qiv-tile')).toHaveCount(2);
+  await expect(card.locator('.qiv-tile-note')).toHaveCount(2);
+
+  const menu = card.getByRole('group', { name: 'Copy or save the images' });
+  const copy = async (role, name) => {
+    await card.getByRole('button', { name: 'Copy or save the images' }).click();
+    await menu.getByRole(role, { name }).click();
+    await expect(menu).toHaveCount(0);
+    await expect(card.locator('.qiv-toast')).toContainText('Copied the');
+  };
+  const near = (color, expected) => color.forEach((value, i) => expect(Math.abs(value - expected[i])).toBeLessThan(12));
+  // the square of the new image is at 120, 120 (images, above)
+  const square_at = [120 / size.width, 120 / size.height];
+  await copy('button', /^Copy the ref.* image$/);
+  near((await copiedPicture(page, [square_at])).colors[0], [60, 60, 128]);
+  // the third image: the new one, inverted
+  await copy('button', /^Copy the .*denoise.* image$/);
+  const third = await copiedPicture(page, [square_at]);
+  near(third.colors[0], [235, 235, 235]);
+
+  // all: as large as what shows, each image in its place
+  const stage = await card.locator('.qiv-stage').boundingBox();
+  const places = await card.locator('.qiv-stage').evaluate((element, [x, y]) => {
+    const all = element.getBoundingClientRect();
+    return [element.querySelector('.qiv-pane'), ...element.querySelectorAll('.qiv-tile')].map(tile => {
+      const box = tile.getBoundingClientRect();
+      return [(box.left - all.left + x * box.width) / all.width, (box.top - all.top + y * box.height) / all.height];
+    });
+  }, square_at);
+  await copy('menuitem', 'Copy all, as shown');
+  const all = await copiedPicture(page, places);
+  expect(Math.abs(all.width / all.height - stage.width / stage.height)).toBeLessThan(0.02);
+  near(all.colors[0], [20, 20, 20]);
+  near(all.colors[1], [60, 60, 128]);
+  near(all.colors[2], [235, 235, 235]);
+
+  // the differences have their own
+  await card.getByRole('radio', { name: 'Difference' }).click();
+  await expect(card.locator('.qiv-tile canvas.qiv-diff')).toHaveCount(2);
+  await copy('button', /^Copy the difference .*ref/);
+  expect((await copiedPicture(page, [square_at])).width).toBe(third.width);
+  // and all of them come with the legend of their colors: the two ends of its bar
+  const bar = await card.locator('.qiv-legend-bar').evaluate(element => {
+    const all = element.closest('.qiv-stage').getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    const colors = getComputedStyle(element).backgroundImage.match(/rgb\([^)]*\)/g).map(color => color.match(/\d+/g).map(Number));
+    const y = (box.top - all.top + box.height / 2) / all.height;
+    return { places: [box.left + 1.5, box.right - 1.5].map(x => [(x - all.left) / all.width, y]), colors: [colors[0], colors.at(-1)] };
+  });
+  await copy('menuitem', 'Copy all, as shown');
+  const with_legend = await copiedPicture(page, bar.places);
+  with_legend.colors.forEach((color, i) => color.forEach((value, c) => expect(Math.abs(value - bar.colors[i][c])).toBeLessThan(40)));
+});
+
 test("compares with each run's input", async ({ page }) => {
   const inputs = new Set();
   page.on('request', request => {
