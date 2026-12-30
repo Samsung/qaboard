@@ -591,6 +591,7 @@ html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim .qiv-fields dd { border-right
    (Nothing in it is positioned but itself: what the tools open, and their names, aren't cut by its scrolling) */
 .qa-sim-side.qa-sim-side { --tool: 32px; --between: 4px; --groups: 24px; position: relative; z-index: 10; flex: none; width: 70px; }
 .qa-sim-side > .qa-sim-panel { flex: 1; width: 100%; overflow: visible; border: 0; box-shadow: none; }
+.qa-sim-side > .qa-sim-panel > h3 { justify-content: center; }
 .qa-sim-side .qa-sim-tools { position: static; flex: 1; min-height: 0; padding: 10px 4px 6px; overflow: hidden auto; scrollbar-width: none; }
 .qa-sim.qa-sim-side .qiv-tool-groups { position: static; container-type: normal; flex-flow: column nowrap; gap: var(--groups); }
 .qa-sim-side .qiv-tool-group { flex: none; }
