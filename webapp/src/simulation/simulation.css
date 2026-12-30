@@ -234,8 +234,8 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 @media (hover: none) { .qa-sim-switch { opacity: 0.35; } }
 /* sub-chains: a click on their row opens and closes them, and their blocks are numbered 2.1, 2.2... */
 .qa-sim-blocks tr[data-group] { position: relative; cursor: pointer; }
-/* what people changed has a star */
-.qa-sim-edited { display: inline-flex; margin-left: 7px; color: var(--sim-edited); }
+/* what people changed has a star, one under the other at the column's end */
+.qa-sim-edited { display: inline-flex; margin-left: auto; padding-left: 7px; color: var(--sim-edited); }
 .qa-sim-blocks tr[data-selected] .qa-sim-edited { color: inherit; }
 .qa-sim-stream { display: inline-block; padding: 0 3px; margin-right: 3px; font: var(--sim-size)/15px var(--sim-font); color: inherit; border: 1px solid transparent; }
 .qa-sim-blocks .qa-sim-stream { position: relative; background: none; border-radius: var(--sim-round-mark); cursor: pointer; }
@@ -256,7 +256,7 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 .qa-sim-param { display: grid; grid-template-columns: minmax(90px, 34%) minmax(0, 1fr) 22px; align-items: center; gap: 0 8px; min-height: 26px; padding: 1px 6px 1px 10px; }
 .qa-sim-param > label { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .qa-sim-param > label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.qa-sim-param > label > svg { flex: none; color: var(--sim-edited); }
+.qa-sim-param > label > svg { flex: none; margin-left: auto; color: var(--sim-edited); }
 .qa-sim-param .error { grid-column: 2 / -1; padding-bottom: 2px; color: var(--sim-error); }
 .qa-sim-param .bp6-button { min-width: 20px; min-height: 20px; padding: 0; border-radius: var(--sim-round); }
 .qa-sim-control { display: flex; align-items: center; gap: 8px; min-width: 0; }
