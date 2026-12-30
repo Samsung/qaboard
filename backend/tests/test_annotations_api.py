@@ -270,13 +270,19 @@ def test_what_a_run_says_of_all_its_annotations():
   from backend.inputs.annotations import annotations_used_of_run
   used = {'version': 1, 'digest': '0123456789abcdef', 'count': 300}
   assert annotations_used_of_run({**used, 'more': 1}) == used
+  # which sets they come from, and when the server gave them
+  told = {**used, 'sets': ['uri77krxte74puod'], 'at': '2026-12-30T20:44:18.601954Z'}
+  assert annotations_used_of_run(told) == told
+  assert len(annotations_used_of_run({**used, 'sets': ['uri77krxte74puod'] * 30})['sets']) == 20
+  for wrong in ({'sets': 'uri77krxte74puod'}, {'sets': []}, {'sets': [1]}, {'sets': ['<b>']}, {'at': 'yesterday'}, {'at': 5}, {'at': '2026-12-30T20:44:18Z<b>'}):
+    assert annotations_used_of_run({**used, **wrong}) == used
   for wrong in (None, 'x', {}, {**used, 'digest': '<b>'}, {**used, 'count': -1}, {**used, 'count': True}, {**used, 'version': '1'}, {'digest': used['digest'], 'count': 300}):
     assert annotations_used_of_run(wrong) is None
 
 
 def test_labels_descriptions_methods():
   from backend.inputs.annotations import clean_said, clean_method, AnnotationError
-  # the main label first, each once
+  # each once
   assert clean_said({'labels': [' car ', 'car', '', 'red  car', '\x00x'], 'description': ' Zoé '}) == {'labels': ['car', 'red car', 'x'], 'description': 'Zoé'}
   # only what's sent: an edit keeps the rest
   assert clean_said({}) == {} and clean_said({'labels': None, 'description': None, 'color': None}) == {'labels': [], 'description': '', 'color': None}

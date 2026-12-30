@@ -229,6 +229,8 @@ def test_a_renamed_set(world):
   assert alice.patch(f"/api/v1/annotation-sets/{made['id']}", json={**project, "name": "labels/vehicles"}).get_json()['name'] == 'labels/vehicles'
   find = lambda *sets: (lambda a: ([s['name'] for s in a['sets']], a['missing']))(alice.post('/api/v1/annotations/find', json={**project, "sets": list(sets)}).get_json())
   assert find('labels/cars') == find('labels/vehicles') == find(made['public_id']) == (['labels/vehicles'], [])
+  answer = alice.post('/api/v1/annotations/find', json={**project, "sets": ['labels/cars', 'labels/vehicles']}).get_json()
+  assert answer['renamed'] == {'labels/cars': 'labels/vehicles'} and answer['at'].endswith('Z')
   assert send(alice, 'optics/denoise', 'labels/cars', 'car').get_json()['unchanged'] == 1
   assert send(alice, 'optics/denoise', made['public_id'], 'car').get_json()['unchanged'] == 1
   refused = send(bob, 'mobile/night', 'labels/cars', 'other')

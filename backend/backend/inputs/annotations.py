@@ -357,7 +357,7 @@ def annotations_used_of_run(value) -> Optional[dict]:
     return None
   sets, at = value.get('sets'), value.get('at')
   return {'version': version, 'digest': digest, 'count': count,
-          **({'sets': sets[:MAX_SETS_USED]} if isinstance(sets, list) and sets and all(is_id(s) for s in sets) else {}),
+          **({'sets': sets[:MAX_SETS_USED]} if isinstance(sets, list) and sets and all(isinstance(s, str) and is_id(s) for s in sets) else {}),
           **({'at': at} if isinstance(at, str) and re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z', at) else {})}
 
 
