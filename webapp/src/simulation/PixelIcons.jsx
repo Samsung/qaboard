@@ -558,18 +558,6 @@ export const small = {
     '.ddddddddd.',
     '...ddddd...',
   ],
-  // what people changed
-  star: [
-    '....d....',
-    '....d....',
-    '...ddd...',
-    'ddddddddd',
-    '.ddddddd.',
-    '..ddddd..',
-    '..ddddd..',
-    '.ddd.ddd.',
-    '.d.....d.',
-  ],
   // to open and close a sub-chain, like the folders of old file managers
   plus: [
     '.ddddddddd.',
@@ -1040,6 +1028,11 @@ export const PixelSign = ({ name }) => <svg
 >
   {Object.entries(sign_colors).filter(([color]) => small[name].some(row => row.includes(color))).map(([color, fill]) =>
     <path key={color} fill={fill} d={small[name].flatMap((row, y) => [...row.matchAll(new RegExp(`${color}+`, 'g'))].map(({ 0: { length }, index }) => `M${index} ${y}h${length}v1h-${length}z`)).join('')}/>)}
+</svg>;
+
+// What people changed: a star, the only sign that isn't in pixels
+export const Star = () => <svg width={11} height={11} viewBox="0 0 12 12" fill="currentColor" stroke="currentColor" strokeWidth={1} strokeLinejoin="round" aria-hidden>
+  <path d="M6.00 1.30L7.38 4.40L10.76 4.75L8.23 7.03L8.94 10.35L6.00 8.65L3.06 10.35L3.77 7.03L1.24 4.75L4.62 4.40z"/>
 </svg>;
 
 const menu = 'html[data-sim-palette]:not(.bp6-dark) #qa-sider';
