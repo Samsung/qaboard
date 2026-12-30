@@ -7,7 +7,7 @@
 // sub-chains. The rows of those that don't run are shaded.
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { PixelSign } from "./PixelIcons";
+import { PixelSign, Star } from "./PixelIcons";
 import { connections, end_key, rows_from, stream_ends } from "./chain";
 
 // (a button, over the one that covers the row: it takes the pointer, and a click selects the block too)
@@ -99,7 +99,7 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
         {/* it covers the row (simulation.css): a click anywhere selects the block, or opens and closes the sub-chain */}
         <button type="button" className="qa-sim-name" title={off || undefined} onClick={on.onClick} onKeyDown={onKeyDown} {...on.button}>{name}</button>
         {/* (its room is always there: the columns don't move when people change something) */}
-        <span className="qa-sim-star">{edited && <span role="img" aria-label="Changed" title="You changed its parameters"><PixelSign name="star"/></span>}</span>
+        <span className="qa-sim-star">{edited && <span role="img" aria-label="Changed" title="You changed its parameters"><Star/></span>}</span>
       </div></td>
       {has_streams && <>
         <td>{streams_of(index, 'in', inputs)}</td>

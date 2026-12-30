@@ -29,8 +29,8 @@ const usePerLine = (ref, list) => {
   const enabled = list.length > most_on_a_line;
   useEffect(() => {
     if (!enabled || !globalThis.ResizeObserver) return;
-    // (the row of the parameter: the table itself is as wide as its lines)
-    const row = ref.current.closest('.qa-sim-param');
+    // (the room for the table: the table itself is as wide as its lines)
+    const row = ref.current.closest('.qa-sim-control');
     if (!row) return;
     const observer = new ResizeObserver(([{ contentRect }]) => setRoom(contentRect.width));
     observer.observe(row);
