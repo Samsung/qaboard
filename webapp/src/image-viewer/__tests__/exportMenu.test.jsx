@@ -4,7 +4,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { ExportMenu } from '../exportMenu';
-import { insetOf } from '../viewPicture';
+import { cssGradient } from '../colormaps';
+import { gradientColors, insetOf, shortened } from '../viewPicture';
 
 // a viewer whose panes have an image, or not
 const viewer = (id, status = 'ready') => {
@@ -94,4 +95,17 @@ it('reads the clip of a wipe, however the browser writes it', () => {
   expect(insetOf('inset(0px 0px 0px 120.5px)')).toEqual({ top: 0, right: 0, bottom: 0, left: 120.5 });
   expect(insetOf('inset(0px 4px)')).toEqual({ top: 0, right: 4, bottom: 0, left: 4 });
   expect(insetOf('none')).toBe(null);
+});
+
+it("reads the colors of a legend's bar", () => {
+  const colors = gradientColors(cssGradient('viridis', { stops: 4 }));
+  expect(colors).toHaveLength(5);
+  expect(new Set(colors).size).toBe(5);
+  expect(gradientColors('none')).toEqual([]);
+});
+
+it("shortens the text that doesn't fit", () => {
+  const measure = text => 10 * text.length;
+  expect(shortened('Perceptual', 100, measure)).toBe('Perceptual');
+  expect(shortened('Perceptual', 60, measure)).toBe('Perce…');
 });

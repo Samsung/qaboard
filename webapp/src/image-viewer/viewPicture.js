@@ -6,9 +6,9 @@
 import { pixelDensityRatio } from './comparison';
 
 // What we skip, with all it contains: tools, and what follows the pointer
-const SKIPPED = '.qiv-crosshair, .qiv-minimap, .qiv-picks, .qiv-chrome, .qiv-guide, .qiv-editor, .qiv-outlines-hovered, .qiv-outline-tip, .qiv-message, .qiv-stage-notes';
+const SKIPPED = '.qiv-crosshair, .qiv-minimap, .qiv-picks, .qiv-chrome, .qiv-guide, .qiv-editor, .qiv-outlines-hovered, .qiv-outline-tip, .qiv-message, .qiv-values-badge, .qiv-spinner';
 // Boxes of text: drawn with what they contain
-const TEXTS = '.qiv-label, .qiv-outline-label, .qiv-tile-note';
+const TEXTS = '.qiv-label, .qiv-outline-label, .qiv-tile-note, .qiv-legend';
 
 const newCanvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
 
@@ -43,15 +43,31 @@ const clipTo = (context, x, y, w, h) => {
   context.clip();
 };
 
+// The colors of a legend's bar: linear-gradient(to right, rgb(...), ...), evenly spaced (cssGradient in colormaps.js)
+export const gradientColors = background_image => background_image?.startsWith('linear-gradient(to right,') ? background_image.match(/rgba?\([^)]*\)/g) ?? [] : [];
+
 const paintBox = (context, box, style) => {
-  context.fillStyle = style.backgroundColor;
+  const colors = gradientColors(style.backgroundImage);
+  if (colors.length > 1) {
+    const gradient = context.createLinearGradient(box.x, 0, box.x + box.w, 0);
+    colors.forEach((color, i) => gradient.addColorStop(i / (colors.length - 1), color));
+    context.fillStyle = gradient;
+  } else context.fillStyle = style.backgroundColor;
   context.beginPath();
   if (context.roundRect) context.roundRect(box.x, box.y, box.w, box.h, px(style.borderTopLeftRadius));
   else context.rect(box.x, box.y, box.w, box.h);
   context.fill();
 };
 
-// A name, with its icon: each piece of text where the browser put it, cut where its box ends
+// Text that doesn't fit ends with "…", like CSS's text-overflow
+export const shortened = (text, width, measure) => {
+  if (measure(text) <= width) return text;
+  let end = text.length;
+  while (end > 0 && measure(`${text.slice(0, end)}…`) > width) end -= 1;
+  return `${text.slice(0, end)}…`;
+};
+
+// A name with its icon, or the legend of the differences: each piece of text where the browser put it, cut where its box ends
 const paintText = (context, element, boxOf) => {
   const style = getComputedStyle(element);
   const box = boxOf(element);
@@ -65,6 +81,7 @@ const paintText = (context, element, boxOf) => {
     context.fillRect(box.x, box.y, border, box.h);
   }
   for (const child of element.childNodes) {
+    if (child.matches?.(SKIPPED)) continue;
     if (child.nodeType === Node.TEXT_NODE) {
       if (!child.data.trim()) continue;
       const range = document.createRange();
@@ -73,7 +90,11 @@ const paintText = (context, element, boxOf) => {
       context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
       context.fillStyle = style.color;
       context.textBaseline = 'middle';
-      context.fillText(child.data.replace(/\s+/g, ' ').trimStart(), at.x, at.y + at.h / 2 + 0.5);
+      const spaced = child.data.replace(/\s+/g, ' ');
+      // browsers drop the space at the start of a line, not between two elements: its box says
+      const text = context.measureText(spaced).width <= at.w + 0.5 ? spaced : spaced.trimStart();
+      const cut = style.textOverflow === 'ellipsis' && element.scrollWidth > element.clientWidth;
+      context.fillText(cut ? shortened(text, box.x + box.w - at.x, value => context.measureText(value).width) : text, at.x, at.y + at.h / 2 + 0.5);
     } else if (child.matches?.('svg')) {
       const at = boxOf(child);
       context.save();

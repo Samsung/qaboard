@@ -1152,6 +1152,17 @@ test('copies any of three images, their differences, or all of them as shown', a
   await expect(card.locator('.qiv-tile canvas.qiv-diff')).toHaveCount(2);
   await copy('button', /^Copy the difference .*ref/);
   expect((await copiedPicture(page, [square_at])).width).toBe(third.width);
+  // and all of them come with the legend of their colors: the two ends of its bar
+  const bar = await card.locator('.qiv-legend-bar').evaluate(element => {
+    const all = element.closest('.qiv-stage').getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    const colors = getComputedStyle(element).backgroundImage.match(/rgb\([^)]*\)/g).map(color => color.match(/\d+/g).map(Number));
+    const y = (box.top - all.top + box.height / 2) / all.height;
+    return { places: [box.left + 1.5, box.right - 1.5].map(x => [(x - all.left) / all.width, y]), colors: [colors[0], colors.at(-1)] };
+  });
+  await copy('menuitem', 'Copy all, as shown');
+  const with_legend = await copiedPicture(page, bar.places);
+  with_legend.colors.forEach((color, i) => color.forEach((value, c) => expect(Math.abs(value - bar.colors[i][c])).toBeLessThan(40)));
 });
 
 test("compares with each run's input", async ({ page }) => {
