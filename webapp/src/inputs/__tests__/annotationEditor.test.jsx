@@ -4,7 +4,7 @@
  * Run with: cd webapp && npm test -- annotationEditor
  */
 import { useEffect } from 'react';
-import { screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within, act, cleanup } from '@testing-library/react';
 
 import { renderWithProviders } from '../../test-utils';
 import { toaster } from '../../toaster';
@@ -13,6 +13,7 @@ import { useAnnotationEditor } from '../useAnnotationEditor';
 import { AnnotationsPanel } from '../AnnotationsPanel';
 import { RegionLabel } from '../RegionLabel';
 import { suggest } from '../labelKeys';
+import { pending_annotations } from '../pendingAnnotations';
 
 const alice = { is_logged: true, user_id: 1, user_name: 'alice', full_name: 'Alice A' };
 const mine = { id: 2, name: 'review', description: '', kind: 'everyone', project: null, shared: true, others_can_edit: false, mine: true, can_edit: true, can_share: true, created_by: { id: 1, full_name: 'Alice A' }, archived: false, inherited: false };
@@ -62,6 +63,8 @@ const serve = (facts, { labels = [] } = {}) => {
 };
 
 const editor = { current: null };
+// what the test's pages have to save
+let pending = null;
 const Harness = ({ input, media }) => {
   const state = useAnnotationEditor({ project: 'p', input, media });
   useEffect(() => { editor.current = state; });
@@ -70,6 +73,7 @@ const Harness = ({ input, media }) => {
 };
 const open = async (server, { input = photo(5), media } = {}) => {
   const view = renderWithProviders(<Harness input={input} media={media}/>, { user: alice, siteConfig: {} });
+  pending = pending_annotations(view.queryClient, 'p');
   await waitFor(() => expect(editor.current.can_draw && !editor.current.isPending).toBe(true));
   return { ...server, ...view, show: other => view.rerender(<Harness input={other} media={media}/>) };
 };
@@ -85,9 +89,16 @@ const type = (text, key = 'Enter') => {
   if (key) fireEvent.keyDown(field(), { key });
 };
 const saved = () => waitFor(() => expect(editor.current.saving).toBe(false));
+// also once the page is closed
+const all_sent = () => waitFor(() => expect(pending?.store.getState().saving ?? 0).toBe(0));
 const labels_of = facts => facts.map(f => [f.key, ...(f.value?.labels ?? [])].join());
 
-afterEach(() => {
+afterEach(async () => {
+  // Closing saves what's still typed: on this test's server. Later it would fail, and be sent again (keepTrying.js) to the next tests'
+  // servers, whose regions have the same ids: their own changes were then refused, as made on an older version
+  cleanup();
+  await all_sent();
+  pending = null;
   vi.unstubAllGlobals();
   vi.mocked(toaster.show).mockClear();
   editor.current = null;
@@ -356,7 +367,7 @@ describe('the keys 1-9', () => {
   });
 
   test("a label used takes the next free key, and they don't move; people choose them", async () => {
-    await open(serve({}, { labels: ['car', 'truck'] }));
+    const { facts } = await open(serve({}, { labels: ['car', 'truck'] }));
     await screen.findByRole('button', { name: /1\s*car/ });
     draw(1);
     type('bus');
@@ -364,7 +375,10 @@ describe('the keys 1-9', () => {
     draw(50);
     // on an empty field, a key is its label
     fireEvent.keyDown(field(), { key: '2' });
+    // at once, without waiting for other digits
+    fireEvent.keyDown(field(), { key: 'Enter' });
     await saved();
+    expect(labels_of(facts[5])).toEqual(['bus', 'truck']);
     expect(editor.current.label_keys.keys).toEqual(['car', 'truck', 'bus']);
     expect(usePrefsStore.getState().annotationLabels).toEqual({ 2: ['car', 'truck', 'bus'] });
     fireEvent.click(screen.getByRole('button', { name: 'Choose the labels on the keys 1 to 9' }));
