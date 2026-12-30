@@ -74,6 +74,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
 
   // The values changed from the run's. A link to a simulation starts with its values.
   const [edits, setEdits] = useState(opened?.changes ?? no_edits);
+  // the first block until people choose; false: they chose none
   const [selected_id, setSelectedId] = useState(null);
   // the simulation just started, until its run is there: {parameters, finished_at (of the same run before), at}
   const [waiting, setWaiting] = useState(null);
@@ -102,7 +103,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
   }, [catalog, structural, own, edits]);
   // which blocks run with the values on screen, and which did in the run shown
   const blocks = useMemo(() => blocks_of_run(chain, values), [chain, values]);
-  const selected = Math.max(0, blocks.findIndex(block => block.id === selected_id));
+  const selected = selected_id === false ? -1 : Math.max(0, blocks.findIndex(block => block.id === selected_id));
   const block = blocks[selected];
 
   const reset = key => setEdits(edits => Object.fromEntries(Object.entries(edits).filter(([name]) => name !== key)));
@@ -169,7 +170,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
   const [picks, setPicks] = useState(no_picks);
   const onPick = pick => setPicks(picks => ({ ...picks, ...pick }));
   const view = { output: shown, original: opened ? run : null, label: name, block, inputs: input_streams(shown_blocks, selected), picks,
-    not_run: stopped_after ? `${opened ? name : 'The original run'} stopped after ${stopped_after}: ${block.name} didn't run.` : null };
+    not_run: stopped_after ? `${opened ? name : 'The original run'} stopped after ${stopped_after}: ${block.name} didn't run.` : !block && blocks.length > 0 ? 'Select a block to see its images.' : null };
   const { image_mode, image_diff, diff } = controls;
   const images_window = useImagesWindow({
     view: { ...view, controls: { image_mode, image_diff, diff } },
@@ -237,7 +238,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
         <div className="qa-sim-panel">
           <h3>Blocks</h3>
           <ListScroll>
-            {blocks.length > 0 ? <BlockList blocks={blocks} has_streams={has_streams} selected={selected} onSelect={index => setSelectedId(blocks[index].id)} edited_blocks={edited_blocks}
+            {blocks.length > 0 ? <BlockList blocks={blocks} has_streams={has_streams} selected={selected} onSelect={index => setSelectedId(blocks[index]?.id ?? false)} edited_blocks={edited_blocks}
               onStop={stop && (block => edit(stop, block?.id ?? ''))}
               onBypass={(skipped, on) => skipped.forEach(block => edit(block.bypass, on))}
             />
@@ -248,6 +249,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
           <h3>Parameters {block && <small>{block.name}</small>}</h3>
           <div className="qa-sim-scroll">
             {block && <BlockParams key={block.id} block={block} values={values} originals={originals} edits={edits} onEdit={edit} onReset={reset}/>}
+            {!block && blocks.length > 0 && <p className="qa-sim-note">Select a block to see its parameters.</p>}
           </div>
         </div>
         {images_window.is_open ? <button type="button" className="qa-sim-panel qa-sim-images-out" title="Close the images' window and put them back here" onClick={images_window.close}>

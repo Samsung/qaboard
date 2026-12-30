@@ -234,9 +234,11 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 @media (hover: none) { .qa-sim-switch { opacity: 0.35; } }
 /* sub-chains: a click on their row opens and closes them, and their blocks are numbered 2.1, 2.2... */
 .qa-sim-blocks tr[data-group] { position: relative; cursor: pointer; }
-/* what people changed has a star, one under the other at the column's end */
-.qa-sim-edited { display: inline-flex; margin-left: auto; padding-left: 7px; color: var(--sim-edited); }
-.qa-sim-blocks tr[data-selected] .qa-sim-edited { color: inherit; }
+/* what people changed has a star: in the list, one under the other at the column's end */
+.qa-sim-star { flex: none; display: flex; width: 9px; color: var(--sim-edited); }
+.qa-sim-star > span { display: flex; }
+.qa-sim-block .qa-sim-star { margin-left: auto; padding-left: 7px; box-sizing: content-box; }
+.qa-sim-blocks tr[data-selected] .qa-sim-star { color: inherit; }
 .qa-sim-stream { display: inline-block; padding: 0 3px; margin-right: 3px; font: var(--sim-size)/15px var(--sim-font); color: inherit; border: 1px solid transparent; }
 .qa-sim-blocks .qa-sim-stream { position: relative; background: none; border-radius: var(--sim-round-mark); cursor: pointer; }
 /* The block selected: outputs are full, inputs framed, in the palette's color, or white on its row. "from": where its
@@ -256,7 +258,7 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 .qa-sim-param { display: grid; grid-template-columns: minmax(90px, 34%) minmax(0, 1fr) 22px; align-items: center; gap: 0 8px; min-height: 26px; padding: 1px 6px 1px 10px; }
 .qa-sim-param > label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the star is right after the field, before the slider */
-.qa-sim-star { order: 1; flex: none; display: flex; width: 9px; margin-left: -5px; color: var(--sim-edited); }
+.qa-sim-control .qa-sim-star { order: 1; margin-left: -5px; }
 .qa-sim-slider { order: 2; }
 .qa-sim-param .error { grid-column: 2 / -1; padding-bottom: 2px; color: var(--sim-error); }
 .qa-sim-param .bp6-button { min-width: 20px; min-height: 20px; padding: 0; border-radius: var(--sim-round); }
@@ -306,6 +308,8 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 
 /* the images, on a white sheet. Streams are tabs: the one shown is in front */
 .qa-sim-panel:last-child .qa-sim-scroll { background: var(--sim-field); box-shadow: inset 1px 1px var(--sim-shade); }
+/* (no sheet without images, only words) */
+.qa-sim-panel:last-child .qa-sim-scroll:has(> .qa-sim-note:only-child) { background: none; box-shadow: none; }
 .qa-sim-image h4 { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 2px; margin: 0; padding: 4px 8px 0; font: 700 var(--sim-size)/20px var(--sim-font); background: var(--sim-face); border-bottom: 1px solid var(--sim-shade); }
 .qa-sim-image h4 > :first-child { margin-left: 8px; }
 .qa-sim-image h4 button { margin-bottom: -1px; padding: 1px 9px; font: var(--sim-size)/17px var(--sim-font); color: var(--sim-muted); background: var(--sim-face); border: 1px solid var(--sim-shade); border-radius: var(--sim-round) var(--sim-round) 0 0; box-shadow: inset 1px 1px var(--sim-light); cursor: pointer; }

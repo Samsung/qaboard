@@ -108,11 +108,12 @@ your way when you do: it goes away once the new one does everything you need.
 ## Change one run and run it again {/* #simulation */}
 **Tweak**, on a run's card, opens the simulation of that run:
 - **Blocks**: the blocks of the pipeline in the order they run, with the streams each one reads and writes. Select a
-  block, with a click or the arrow keys: the outputs that feed it are marked. Point at a stream to see where it comes from or goes.
+  block, with a click or the arrow keys: the outputs that feed it are marked.
+  Click it again, or press **Esc**, to leave no block selected. Point at a stream to see where it comes from or goes.
   Left of a block's number, click under the dot to stop the run after it, like a breakpoint, and under the other sign to bypass
   it: the run skips it. Click again to undo. The blocks that won't run are in the shade.
   Next to those signs, a sub-chain has a **+** or **−**: click it to show or hide its blocks, numbered like `2.1`. Its signs stop after it or bypass all of it.
-- **Parameters**: the values of the selected block, as the run had them. A star marks those you changed, and their blocks; the
+- **Parameters**: the values of the selected block, as the run had them. A star next to the field marks those you changed, and another one their blocks; the
   arrow next to one brings back the run's. When a whole number has few values, the slider has a line for each.
   Matrices are small spreadsheets: click a cell and type, then **Tab** goes to the next one and **Enter** to the one below.
   Select with **Shift** and the arrows, a column with **Ctrl+Space** or its letter, a row with **Shift+Space** or its number: what
