@@ -103,8 +103,11 @@ def _chunks(items: List[Dict[str, Any]]) -> Iterator[List[Dict[str, Any]]]:
     yield chunk
 
 
-def _databases_of(project: str, server: Optional[str], token: Optional[str]) -> List[Path]:
-  """Where the project's inputs are: the databases of those QA-Board has, the most used first, then the one of the qaboard.yaml here"""
+def _databases_of(project: str, server: Optional[str], token: Optional[str]) -> List[Tuple[str, Path]]:
+  """
+  Where the project's inputs are, [(as QA-Board names it, its folder here)]: the databases of those QA-Board has, the most used first, then the one of
+  the qaboard.yaml here. Relative ones (`database: data`) are folders of the repository: known here only for its project
+  """
   from .input_collections import _call
   databases = []
   try:
@@ -114,11 +117,29 @@ def _databases_of(project: str, server: Optional[str], token: Optional[str]) -> 
     if e.status is None:
       raise
     # adding them says why it's refused
+  root = None
   if project == current_project():
-    from .config import config, default_input_type, get_default_database
+    from .config import config, default_input_type, get_default_database, root_qatools
     from .conventions import get_settings
-    databases.append(str(get_default_database(get_settings(default_input_type, config))))
-  return [Path(d) for d in databases if d != '/' and Path(d).is_absolute()]
+    root = root_qatools
+    databases.append(get_default_database(get_settings(default_input_type, config)).as_posix())
+  found = []
+  for d in dict.fromkeys(databases):
+    if Path(d).is_absolute():
+      found += [(d, Path(d))] if d != '/' else []
+    elif root and '://' not in d:
+      found.append((d, (Path(root) / d).resolve()))
+  return found
+
+
+def _named_in(databases: List[Tuple[str, Path]], path: Path) -> Optional[Tuple[str, str]]:
+  """(database, path) of an absolute path as the project's runs name it, None when it's in none of its databases"""
+  # as given, or as it is once the links to its folder are followed
+  for name, folder in databases:
+    for p in (path, path.parent.resolve() / path.name):
+      if p.is_relative_to(folder):
+        return name, p.relative_to(folder).as_posix()
+  return None
 
 
 def _in_their_databases(items: List[Dict[str, Any]], project: str, server: Optional[str], token: Optional[str]) -> None:
@@ -129,12 +150,8 @@ def _in_their_databases(items: List[Dict[str, Any]], project: str, server: Optio
   databases = _databases_of(project, server, token)
   counts: Dict[str, int] = {}
   for item in items:
-    path = Path('/') / item['path']
-    # as given, or as it is once the links to its folder are followed
-    found = next((d for d in databases for p in (path, path.parent.resolve() / path.name) if p.is_relative_to(d)), None)
-    if found is not None:
-      inside = path if path.is_relative_to(found) else path.parent.resolve() / path.name
-      item.update(database=found.as_posix(), path=inside.relative_to(found).as_posix())
+    if named := _named_in(databases, Path('/') / item['path']):
+      item['database'], item['path'] = named
     counts[item['database']] = counts.get(item['database'], 0) + 1
   for database, count in counts.items():
     inputs = f"{count} input{'s' if count != 1 else ''}"

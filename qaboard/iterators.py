@@ -451,6 +451,21 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
     raise ValueError(f'No inputs of the collection "{entry.ref}" were found.')
 
 
+def pixels(value) -> int | float:
+  """A coordinate, written like the server does (clean_pixels in backend/inputs/collections.py): to 1/100th of a pixel, 12 and not 12.0"""
+  if isinstance(value, (bool, str)):
+    raise TypeError("a coordinate is a number")
+  number = round(float(value), 2)
+  return int(number) if number % 1 == 0 else number
+
+
+def _box(region: dict) -> dict:
+  box = {key: pixels(region[key]) for key in ('x', 'y', 'w', 'h')}
+  if not (box['x'] >= 0 and box['y'] >= 0 and box['w'] > 0 and box['h'] > 0):  # nor NaN
+    raise ValueError("a box is in the picture, and isn't empty")
+  return box
+
+
 def region_of(region) -> dict | None:
   """
   The region of a collection's member as runs get it, None for a whole input: {type: 'bbox', x, y, w, h} (the input's pixels), or
@@ -462,14 +477,14 @@ def region_of(region) -> dict | None:
   kind = region.get('type') or ('interval' if region.get('start') is not None or region.get('end') is not None else 'bbox')
   try:
     if kind != 'interval':
-      return {'type': kind, **{k: int(region[k]) for k in ('x', 'y', 'w', 'h')}}
+      return {'type': kind, **_box(region)}
     if any(isinstance(region[k], (bool, str)) for k in ('start', 'end')):
       return None
     start, end = (round(float(region[k]), 6) for k in ('start', 'end'))
     if not (0 <= start < end <= MAX_TIME):
       return None
     has_box = any(region.get(k) is not None for k in ('x', 'y', 'w', 'h'))
-    return {'type': kind, 'start': start, 'end': end, **({k: int(region[k]) for k in ('x', 'y', 'w', 'h')} if has_box else {})}
+    return {'type': kind, 'start': start, 'end': end, **(_box(region) if has_box else {})}
   except (KeyError, TypeError, ValueError, OverflowError):
     return None
 

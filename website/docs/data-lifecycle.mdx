@@ -106,14 +106,14 @@ crop to train on, or compare with what your code finds:
 
 ```python
 import qaboard
-from PIL import Image
+from PIL import Image, ImageOps
 
 cyclists = list(qaboard.annotations.find("review/missed", labels="cyclist"))
 qaboard.collections.create("street/cyclists", cyclists)
 
 for item in cyclists:
-    x, y, w, h = (item.region[key] for key in "xywh")    # in the input's pixels
-    crop = Image.open(item.absolute_path).crop((x, y, x + w, y + h))
+    x, y, w, h = (item.region[key] for key in "xywh")    # in the pixels of the photo as shown: turn it upright first
+    crop = ImageOps.exif_transpose(Image.open(item.absolute_path)).crop((x, y, x + w, y + h))
     print(crop.size, item.region["annotation"]["labels"], item.region["annotation"].get("description"))
 ```
 
@@ -201,7 +201,8 @@ use the tool your team likes (CVAT, Label Studio, FiftyOne...), on the same file
 
 ## Import labels {/* #import-labels */}
 Labels you already have, e.g. in a COCO file, become a set of [annotations](/docs/user-guide/annotations): the ground truth under your detector's
-boxes. Save the script below, change `PROJECT`, `SET` and `IMAGES`, then run it next to *labels.json*. The project must have had a run:
+boxes. Save the script below, change `PROJECT`, `SET` and `IMAGES`, then run it next to *labels.json*, in the project's repository: it knows from
+*qaboard.yaml* how your runs name these images. The project must have had a run:
 
 ```bash
 export QABOARD_URL=https://qaboard.example.com QABOARD_TOKEN=$(qa auth token)
@@ -242,8 +243,8 @@ coco = json.load(open("labels.json"))
 names = {category["id"]: category["name"] for category in coco["categories"]}
 labels = defaultdict(dict)    # {image id: {box id: [x, y, w, h, label]}}
 for box in coco["annotations"]:
-    x, y, w, h = (int(value) for value in box["bbox"])    # whole pixels
-    labels[box["image_id"]][box["id"]] = [x, y, w, h, names[box["category_id"]]]
+    # QA-Board keeps 1/100th of a pixel
+    labels[box["image_id"]][box["id"]] = [*(round(v, 2) for v in box["bbox"]), names[box["category_id"]]]
 
 made = call("POST", "fact-sets", ok=(201, 409),
             json={"project": PROJECT, "name": SET, "color": "#32a467"})

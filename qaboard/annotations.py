@@ -56,7 +56,7 @@ def find(sets: Names = None, *, labels: Names = None, inputs: "Optional[Iterable
   if inputs is None:
     yield from _pages(query, project, server, token, _keeps_set)
     return
-  files = [_file(item, database) for item in inputs]
+  files = _files(inputs, database, project, server, token)
   # two names of a file can be in two requests
   seen: Set[Any] = set()
   for start in range(0, len(files), CHUNK):
@@ -68,6 +68,24 @@ def find(sets: Names = None, *, labels: Names = None, inputs: "Optional[Iterable
 
 def _names(names: Union[str, Sequence[str]]) -> List[str]:
   return [names] if isinstance(names, str) else list(names)
+
+
+def _files(inputs: "Iterable[Union[InputLike, CollectionInput]]", database: Union[str, Path, None], project: str, server: Optional[str], token: Optional[str]) -> List[Dict[str, str]]:
+  """
+  The files asked about. The server finds an absolute path in any absolute database. Runs of a project with a relative one (`database: data`) name its
+  files in it: absolute paths in the repository, like context.input_path, are asked by that name too
+  """
+  files = [_file(item, database) for item in inputs]
+  from .config import root_qatools
+  if project != current_project() or not root_qatools:
+    return files
+  root = Path(root_qatools).resolve()
+  ours = [path for file in files if file['database'].startswith('/') and (path := Path(file['database']) / file['path']).parent.resolve().is_relative_to(root)]
+  if ours:
+    from .inputs import _databases_of, _named_in
+    databases = [(name, folder) for name, folder in _databases_of(project, server, token) if not Path(name).is_absolute()]
+    files += [{"database": named[0], "path": named[1]} for path in ours if (named := _named_in(databases, path))]
+  return files
 
 
 def _file(item: "Union[InputLike, CollectionInput]", database: Union[str, Path, None]) -> Dict[str, str]:

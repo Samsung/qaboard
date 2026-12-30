@@ -2454,8 +2454,8 @@ paths:
       operationId: createFact
       summary: Add an annotation to an input
       description: >-
-        A box: a `region` in the input's pixels, as the image is shown (EXIF orientation applied): integers, `w` and
-        `h` above 0, inside the image. When the server knows the input's size (`image_width` of `Input`), a region sent
+        A box: a `region` in the input's pixels, as the image is shown (EXIF orientation applied), kept to 1/100th of a pixel: `w`
+        and `h` above 0, inside the image. When the server knows the input's size (`image_width` of `Input`), a region sent
         with another size is refused (`image_size_mismatch`: send the input's pixels, not a preview's), and one sent
         without a size gets the input's. Of a sound or a video, `region` can also be some time of it, in seconds
         (`IntervalRegion`), with a box or not. Its labels: the main one in `key` (`""` without labels), the others,
@@ -2750,7 +2750,7 @@ paths:
               properties:
                 version: {type: integer}
                 project: {type: string, description: "The project you look from. Required for sets seen from every project."}
-                region: {type: object, description: "Some of `x`, `y`, `w`, `h`, and of `start`, `end` for an interval: the others stay. An interval's `x`, `y`, `w`, `h` all null take its box off. The `type` can't change.", properties: {type: {type: string, enum: [bbox, interval]}, x: {type: [integer, "null"], minimum: 0}, y: {type: [integer, "null"], minimum: 0}, w: {type: [integer, "null"], minimum: 1}, h: {type: [integer, "null"], minimum: 1}, image_width: {type: integer, minimum: 1}, image_height: {type: integer, minimum: 1}, start: {type: number, minimum: 0}, end: {type: number, minimum: 0}}}
+                region: {type: object, description: "Some of `x`, `y`, `w`, `h`, and of `start`, `end` for an interval: the others stay. An interval's `x`, `y`, `w`, `h` all null take its box off. The `type` can't change.", properties: {type: {type: string, enum: [bbox, interval]}, x: {type: [number, "null"], minimum: 0}, y: {type: [number, "null"], minimum: 0}, w: {type: [number, "null"], exclusiveMinimum: 0}, h: {type: [number, "null"], exclusiveMinimum: 0}, image_width: {type: integer, minimum: 1}, image_height: {type: integer, minimum: 1}, start: {type: number, minimum: 0}, end: {type: number, minimum: 0}}}
                 key: {$ref: "#/components/schemas/FactKey"}
                 value: {$ref: "#/components/schemas/FactValue"}
       responses:
@@ -10682,14 +10682,14 @@ components:
 
     BoxRegion:
       type: object
-      description: "A box in the input's pixels, as the image or the video is shown (EXIF orientation, or rotation, applied): integers. On a video, it's about all of it."
+      description: "A box in the input's pixels, as the image or the video is shown (EXIF orientation, or rotation, applied), kept to 1/100th of a pixel. On a video, it's about all of it."
       required: [x, y, w, h]
       properties:
         type: {type: string, enum: [bbox], default: bbox, description: "What the region is: always in answers."}
-        x: {type: integer, minimum: 0}
-        y: {type: integer, minimum: 0}
-        w: {type: integer, minimum: 1}
-        h: {type: integer, minimum: 1}
+        x: {type: number, minimum: 0}
+        y: {type: number, minimum: 0}
+        w: {type: number, exclusiveMinimum: 0}
+        h: {type: number, exclusiveMinimum: 0}
         image_width: {type: integer, minimum: 1, description: "The input's size it's in: to scale it on images of other sizes."}
         image_height: {type: integer, minimum: 1}
 
@@ -10703,10 +10703,10 @@ components:
         type: {type: string, enum: [interval]}
         start: {type: number, minimum: 0, maximum: 10000000, description: "In seconds from the start of the file, kept to the microsecond."}
         end: {type: number, minimum: 0, maximum: 10000000, description: "In seconds, excluded: one frame of a video ends when the next one starts."}
-        x: {type: integer, minimum: 0}
-        y: {type: integer, minimum: 0}
-        w: {type: integer, minimum: 1}
-        h: {type: integer, minimum: 1}
+        x: {type: number, minimum: 0}
+        y: {type: number, minimum: 0}
+        w: {type: number, exclusiveMinimum: 0}
+        h: {type: number, exclusiveMinimum: 0}
         image_width: {type: integer, minimum: 1, description: "With a box: the size of the video it's in."}
         image_height: {type: integer, minimum: 1}
 

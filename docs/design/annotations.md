@@ -29,7 +29,7 @@ FiftyOne, next to QA-Board (data plan, "Annotation tools: host them, don't rebui
 
 ## What ships
 - **Rectangles on inputs**, drawn and labelled in the Inputs viewer, saved in QA-Board's database, in **the input's own
-  pixels, as the image is shown (EXIF orientation applied)**: `x, y, w, h`, integers, `w, h > 0`, inside the image.
+  pixels, as the image is shown (EXIF orientation applied)**: `x, y, w, h`, kept to 1/100th of a pixel (datasets' boxes and models' aren't on whole pixels; those drawn are), `w, h > 0`, inside the image.
   Regions are typed (`type: bbox`, the only one for now): others, for sounds, videos or texts, need no migration.
   They show on the input and on every image made from it (runs' outputs), scaled from the input's size.
 - **Sets**: every box is in one set, named like a path (`noise/flat-areas`). By default everyone who can open the input
@@ -129,8 +129,8 @@ facts
   id bigserial, public_id varchar(32) unique
   set_id        int FK fact_sets.id ON DELETE CASCADE
   input_id      int FK test_inputs.id ON DELETE CASCADE
-  region        jsonb null      null: the whole input; a box: {type: bbox, x, y, w, h, image_width?, image_height?}, integers in
-                                the input's pixels as shown (the API checks them)
+  region        jsonb null      null: the whole input; a box: {type: bbox, x, y, w, h, image_width?, image_height?}, in the
+                                input's pixels as shown, to 1/100th (the API checks them)
   key           text            a box's main label, '' without labels
   value         jsonb null      a box: {labels: [the others], description, color}, null without any
   method str, output_id FK outputs ON DELETE SET NULL (script/model)

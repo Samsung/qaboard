@@ -1197,8 +1197,8 @@ export type Fact = {
 export type FactRegion = BoxRegion | IntervalRegion;
 
 /**
- * A box in the input's pixels, as the image or the video is shown (EXIF orientation, or rotation, applied):
- * integers. On a video, it's about all of it.
+ * A box in the input's pixels, as the image or the video is shown (EXIF orientation, or rotation, applied), kept to
+ * 1/100th of a pixel. On a video, it's about all of it.
  */
 export type BoxRegion = {
   /** What the region is: always in answers. */

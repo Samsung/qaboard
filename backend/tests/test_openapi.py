@@ -34,7 +34,7 @@ def test_the_document_is_valid_openapi():
 # What describes a value, in the document. Not: `{description: A path, relative to its folder}`, where the comma ends the
 # description, and starts the key "relative to its folder"
 KEYWORDS = set("""type format description properties items additionalProperties enum const allOf oneOf anyOf not $ref required default example
-examples deprecated minimum maximum minLength maxLength minItems maxItems uniqueItems minProperties maxProperties pattern title readOnly writeOnly""".split())
+examples deprecated minimum maximum exclusiveMinimum minLength maxLength minItems maxItems uniqueItems minProperties maxProperties pattern title readOnly writeOnly""".split())
 
 
 def schemas_in(node, where=''):

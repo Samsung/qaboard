@@ -355,6 +355,10 @@ class TestBatches(FakeServerTestCase):
     self.assertIsInstance(runs[0].annotation['region']['end'], float)
     self.assertEqual(runs[0].annotation, {'id': 'abcdefghijklmnop', 'labels': ['horn'], 'version': 3, 'region': time})
     self.assertEqual(len({run_dir_in_commit('b', r.platform, r.configurations, r.extra_parameters, r.rel_input_path, r.database, {}) for r in runs}), 4)
+    # boxes of datasets aren't on whole pixels: to 1/100th, like the server keeps them
+    self.assertEqual(region_of({'x': 1.004, 'y': 2.0, 'w': 3.456, 'h': 4}), {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3.46, 'h': 4})
+    for bad in ({**box, 'x': -5.7}, {**box, 'w': 0}, {**box, 'h': '4'}, {**box, 'y': True}, {**box, 'w': float('nan')}):
+      self.assertIsNone(region_of(bad), bad)
     # what isn't a region
     for bad in ({'start': 2, 'end': 1}, {'start': 1}, {'start': -1, 'end': 1}, {'start': True, 'end': 2}, {'start': '1', 'end': 2}, {**time, 'x': 1},
                 # later than the server takes: comparisons with such a run failed

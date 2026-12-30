@@ -6,9 +6,10 @@ POST /api/v1/collections, POST /api/v1/collections/<id>/versions and GET /api/v1
 import json
 import json as json_module
 import os
+import tempfile
 import unittest
 from fnmatch import fnmatch
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 from unittest import mock
 
 import requests
@@ -303,6 +304,19 @@ class TestAnnotations(DataTestCase):
     self.assertEqual(found(inputs=[INPUTS[2]['path']], database=INPUTS[2]['database'], labels="car"), ['fact4'])
     self.server.requests.clear()
     self.assertEqual((found(inputs=[]), self.server.requests), ([], []))
+
+  def test_files_of_a_relative_database(self):
+    """`database: data` in qaboard.yaml: runs name their inputs in it, and context.input_path is absolute"""
+    import qaboard
+    with tempfile.TemporaryDirectory() as tmp:
+      root = Path(tmp).resolve()
+      with mock.patch('qaboard.annotations.current_project', return_value=PROJECT), mock.patch('qaboard.config.root_qatools', root), \
+           mock.patch('qaboard.inputs._databases_of', return_value=[('data', root / 'data'), ('/mnt/data', Path('/mnt/data'))]):
+        list(qaboard.annotations.find(inputs=[root / 'data/street/1.png', '/mnt/data/2.png'], project=PROJECT))
+      self.assertEqual(self.server.requests[-1]['json']['inputs'], [
+        {'database': '/', 'path': (root / 'data/street/1.png').relative_to('/').as_posix()}, {'database': '/', 'path': 'mnt/data/2.png'},
+        {'database': 'data', 'path': 'street/1.png'},
+      ])
 
   def test_no_such_set(self):
     import qaboard
