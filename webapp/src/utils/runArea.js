@@ -29,11 +29,11 @@ const box_key = region => [
   ...(is_interval(region) ? ['interval', region.start, region.end] : [region.type ?? 'bbox']),
   ...(is_box(region) ? [region.x, region.y, region.w, region.h] : []),
 ].join();
-// The annotation whose region is the run's: a crop's run has one
+// The annotation whose region is the run's: a crop's run has one, and maybe the others that its batch gave it, after it
 /** @type {(annotations: unknown, region: Region) => RunAnnotation | null} */
 const annotation_of = (annotations, region) => {
   const found = Array.isArray(annotations) ? annotations.filter(is_object) : [];
-  return /** @type {RunAnnotation | undefined} */ (found.length > 1 ? found.find(a => is_region(a.region) && box_key(a.region) === box_key(region)) : found[0]) ?? null;
+  return /** @type {RunAnnotation | undefined} */ (found.length > 1 || is_region(found[0]?.region) ? found.find(a => is_region(a.region) && box_key(a.region) === box_key(region)) : found[0]) ?? null;
 };
 // null for a run on the whole input
 /** @type {(run: Partial<Pick<Run, "extra_parameters" | "data">> | null | undefined) => Area | null} */

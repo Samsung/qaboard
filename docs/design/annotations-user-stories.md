@@ -69,7 +69,7 @@ def run(context):
 
 **What she sees.** One result per area, named after its label and compared with the same area on the reference branch. If someone moved the box since, QA-Board says so instead of comparing two different areas.
 
-**What works today.** She ticks boxes in the viewer and saves them as a collection of crops. A batch on that collection runs once per crop, and the run receives `context.input_region`. The run records which annotation it came from, with its labels, set and version when the collection was saved. It's compared with the same annotation on the reference, and QA-Board says when the box was redrawn since.
+**What works today.** She ticks boxes in the viewer and saves them as a collection of crops. A batch on that collection runs once per crop, and the run receives `context.annotation`, with the `region`. The run records which annotation it came from, with its labels, set and version when the collection was saved. It's compared with the same annotation on the reference, and QA-Board says when the box was redrawn since.
 
 ## Story 4: the areas become a training set
 

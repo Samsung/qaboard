@@ -145,7 +145,7 @@ describe('compute_batches', () => {
     const runs = Object.values(new_batch.outputs);
     expect(distinctSettings(runs[0], null)).toEqual(['gain=1', 'base']);
     expect(varying_params(runs)).toEqual(['gain']);
-    // the hash and context.input_region need it
+    // the hash and context.annotation need it
     expect(runs[0].extra_parameters.input_region).toMatchObject({ x: 0 });
   });
 

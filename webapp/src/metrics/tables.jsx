@@ -10,7 +10,7 @@ import {
 } from "@blueprintjs/core";
 
 import { VirtualTbody } from "../components/VirtualTbody";
-import { PlatformTag, ConfigurationsTags, RunBadges, RunBadge, MismatchTags } from '../components/tags'
+import { PlatformTag, ConfigurationsTags, RunBadges, RunBadge, MismatchTags, AnnotationsChangedTag } from '../components/tags'
 import { RunName, RunOriginsContext, runLabel, runNameShown } from '../components/runNames'
 import { metric_formatter, percent_formatter, format_metric, from_text, delta_text, tolerance_text } from "./metricFormat";
 import { BaselineDelta } from "./summary/MetricSummary";
@@ -61,7 +61,7 @@ const ranker = values => {
 const EmptyCell = () => <td aria-label="No value"><span className="empty" aria-hidden>–</span></td>;
 
 // opens: whether the row opens the run (useOpenRuns)
-const RowHeaderCell = ({ output, metrics, opens }) => {
+const RowHeaderCell = ({ output, output_ref, metrics, opens }) => {
   if (output === undefined || output === null)
     return <th scope="row"><span className="qa-sr-only">No run</span></th>
   return (
@@ -75,6 +75,7 @@ const RowHeaderCell = ({ output, metrics, opens }) => {
       <PlatformTag platform={output.platform}/>
       <ConfigurationsTags configurations={output.configurations} tuning={output.extra_parameters} mismatch={output.reference_mismatch}/>
       <MismatchTags mismatch={output.reference_mismatch} configurations={output.configurations} tuning={output.extra_parameters}/>
+      <AnnotationsChangedTag output={output} output_ref={output_ref}/>
       </span>
       {opens && <OpenRunButton output={output}/>}
     </div></th>
@@ -263,7 +264,7 @@ const ColumnGroup = ({ metrics, spans, sorted_key }) => <colgroup>
 
 const CompareRow = memo(({ output, output_ref, metrics, index, measure, labels, opens }) =>
   <tr data-index={index} ref={measure} data-failed={output.is_failed ? '' : undefined} {...useRunRow(output, opens)}>
-    <RowHeaderCell output={output} metrics={metrics} opens={opens} />
+    <RowHeaderCell output={output} output_ref={output_ref} metrics={metrics} opens={opens} />
     {metrics.map(m => (
       <ColumnsMetricImprovement
         key={m.key}
@@ -412,7 +413,7 @@ const TableCompare = ({
 
 const KpiRow = memo(({ output, output_ref, metrics, metrics_with_refs, rankers, decimals, index, measure, label_new, opens }) =>
   <tr data-index={index} ref={measure} data-failed={output.is_failed ? '' : undefined} {...useRunRow(output, opens)}>
-    <RowHeaderCell output={output} metrics={metrics} opens={opens} />
+    <RowHeaderCell output={output} output_ref={output_ref} metrics={metrics} opens={opens} />
     {metrics.map(m => (
       <Fragment key={m.key}>
         <QualityCell metric_info={m} metric={output.metrics[m.key]} rank={rankers[m.key]} added={output.added_metrics?.[m.key]} decimals={decimals[m.key]}/>
@@ -437,9 +438,9 @@ const SideCell = ({ cell, side, index, metric, decimals, baseline_label }) => {
   </td>;
 };
 
-const SidesRow = memo(({ output, runs, metrics, decimals, baseline_label, index, measure, opens }) =>
+const SidesRow = memo(({ output, output_ref, runs, metrics, decimals, baseline_label, index, measure, opens }) =>
   <tr data-index={index} ref={measure} data-failed={output.is_failed ? '' : undefined} {...useRunRow(output, opens)}>
-    <RowHeaderCell output={output} metrics={metrics} opens={opens} />
+    <RowHeaderCell output={output} output_ref={output_ref} metrics={metrics} opens={opens} />
     {metrics.map(m => {
       const cells = metric_cells(runs, m);
       return runs.map((run, i) => <SideCell key={`${m.key} ${run.key}`} cell={cells[i]} side={run} index={i} metric={m} decimals={decimals[m.key]} baseline_label={baseline_label}/>);

@@ -308,7 +308,7 @@ class TestBatches(FakeServerTestCase):
     self.assertEqual(server.requests[0]['params'], {"project": "group/repo/sub", "ref": "night/hard@2"})
 
   def test_regions_of_members_are_given_to_their_runs(self):
-    """A member about a region of its input (a crop) is a run of its own, that gets the region as RunContext.input_region"""
+    """A member about a region of its input (a crop) is a run of its own, that gets it as RunContext.annotation"""
     from qaboard.run import RunContext
     answer = resolved(inputs=self.inputs('a.txt', 'a.txt', 'b.txt'))
     answer['inputs'][0]['region'] = {'x': 1, 'y': 2, 'w': 3, 'h': 4, 'image_width': 10, 'image_height': 10,
@@ -316,24 +316,29 @@ class TestBatches(FakeServerTestCase):
     answer['inputs'][1]['region'] = {'x': 5, 'y': 5, 'w': 5, 'h': 5}
     self.serve({('group/repo/sub', 'crops'): (200, answer)})
     runs = self.runs('my-batch:\n  collections: crops\n')
-    self.assertEqual([(r.rel_input_path.as_posix(), r.input_region) for r in runs], [
-      ('a.txt', {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4}), ('a.txt', {'type': 'bbox', 'x': 5, 'y': 5, 'w': 5, 'h': 5}), ('b.txt', None)])
+    self.assertEqual([(r.rel_input_path.as_posix(), (r.annotation or {}).get('region')) for r in runs], [
+      ('a.txt', {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4, 'image_width': 10, 'image_height': 10}), ('a.txt', {'type': 'bbox', 'x': 5, 'y': 5, 'w': 5, 'h': 5}), ('b.txt', None)])
     # in the run's parameters: another run folder than the whole input's, or another region's
     self.assertEqual(runs[0].extra_parameters, {'input_region': {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4}})
     self.assertEqual(runs[0].params['input_region'], {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4})
     self.assertEqual(runs[2].extra_parameters, {})
     from qaboard.conventions import run_dir_in_commit
-    # which box it was: for QA-Board, not for run(), whose folder's hash doesn't have it
+    # which box it was, with its labels. Not in its parameters: when a label is corrected, the run is done again in its place (run_annotations.py)
     region = {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4, 'image_width': 10, 'image_height': 10}
-    self.assertEqual([r.annotations for r in runs], [[{'id': 'abcdefghijklmnop', 'labels': ['flat-dark', 'sky'], 'set': 'noise/flat', 'project': 'group/repo', 'version': 3, 'region': region}], None, None])
+    self.assertEqual([r.annotation for r in runs], [
+      {'id': 'abcdefghijklmnop', 'labels': ['flat-dark', 'sky'], 'set': 'noise/flat', 'project': 'group/repo', 'version': 3, 'region': region},
+      # one that a script made
+      {'labels': [], 'region': {'type': 'bbox', 'x': 5, 'y': 5, 'w': 5, 'h': 5}}, None])
+    # the batch didn't ask for those of its inputs
+    self.assertEqual([r.annotations for r in runs], [None] * 3)
     self.assertNotIn('sky', json.dumps(runs[0].params))
     # collections saved before servers kept the labels
     answer['inputs'][0]['region'].pop('annotation')
-    self.assertEqual(self.runs('my-batch:\n  collections: crops\n')[0].annotations, [{'id': 'abcdefghijklmnop', 'region': region}])
+    self.assertEqual(self.runs('my-batch:\n  collections: crops\n')[0].annotation, {'id': 'abcdefghijklmnop', 'labels': [], 'region': region})
     dirs = {run_dir_in_commit('b', r.platform, r.configurations, r.extra_parameters, r.rel_input_path, r.database, {}) for r in runs}
     self.assertEqual(len(dirs), 3)
     # runs without a collection have none
-    self.assertIsNone(RunContext(type='t', input_path=self.database / 'c.txt', database=self.database, platform='linux', configurations=[]).input_region)
+    self.assertIsNone(RunContext(type='t', input_path=self.database / 'c.txt', database=self.database, platform='linux', configurations=[]).annotation)
 
   def test_intervals_are_given_to_their_runs(self):
     """Some time of a sound or a video, with a box or not. Two times of an input are two runs"""
@@ -346,9 +351,9 @@ class TestBatches(FakeServerTestCase):
       item['region'] = region
     self.serve({('group/repo/sub', 'horns'): (200, answer)})
     runs = self.runs('my-batch:\n  collections: horns\n')
-    self.assertEqual([r.input_region for r in runs], [{**time, 'end': 15.0}, {**time, 'end': 16.5}, {**time, **box}, None])
-    self.assertIsInstance(runs[0].input_region['end'], float)
-    self.assertEqual(runs[0].annotations, [{'id': 'abcdefghijklmnop', 'labels': ['horn'], 'version': 3, 'region': time}])
+    self.assertEqual([(r.annotation or {}).get('region') for r in runs], [{**time, 'end': 15.0}, {**time, 'end': 16.5}, {**time, **box}, None])
+    self.assertIsInstance(runs[0].annotation['region']['end'], float)
+    self.assertEqual(runs[0].annotation, {'id': 'abcdefghijklmnop', 'labels': ['horn'], 'version': 3, 'region': time})
     self.assertEqual(len({run_dir_in_commit('b', r.platform, r.configurations, r.extra_parameters, r.rel_input_path, r.database, {}) for r in runs}), 4)
     # what isn't a region
     for bad in ({'start': 2, 'end': 1}, {'start': 1}, {'start': -1, 'end': 1}, {'start': True, 'end': 2}, {'start': '1', 'end': 2}, {**time, 'x': 1},

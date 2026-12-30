@@ -1774,6 +1774,8 @@ PROJECT_CHECKS = {
   "manifest_output", "readable_output", "hidden_refusal",
   # who creates projects (backend/projects.py)
   "check_create",
+  # what POST /facts/find answers (api/input_facts.py): require_project_access on the request's project
+  "facts_found",
   # a project's buckets (api/project_storage.py): project.access for a project's, admins for groups' and everyone's
   "scope_param",
   # people's pages (api/people.py): can('project.read') on each project of what they list, memoized

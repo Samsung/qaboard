@@ -20,6 +20,7 @@ from ..filters import filter_runs
 from ..metric_directions import undeclared_definition
 from ..matching import area_label, area_of, is_other_area, is_redrawn
 from ..metrics import DEFAULT_AGGREGATION, aggregate, aggregation_of
+from ..run_annotations import annotations_change, change_words
 from ..results import HIDDEN_RUN_TYPES, ResultsError, Run
 from ..targets import describe as describe_missed
 from ..tolerance import within_tolerance
@@ -211,6 +212,7 @@ def run_details(api: Api, run_id: RunRef, reference_run_id: Optional[RunRef] = N
     'reference_run_id': reference_run_id if ref_run else None,
     'reference': {'commit': ref_run.get('commit_id'), 'batch': ref_run.get('batch_label'), 'status': status_of(ref_run), 'seconds': seconds_of(ref_run),
                   'other_area': is_redrawn(area_of(run), area_of(ref_run)),
+                  'annotations_changed': annotations_change(run, ref_run),
                   'test': test_name({**ref_run, 'label': (ref_run.get('test_input_metadata') or {}).get('label')})} if ref_run else None,
     'metrics': compared_metrics(run, ref_run, definitions, project_data),
     'texts': {k: v for k, v in (run.get('metrics') or {}).items() if isinstance(v, (str, bool)) and k != 'is_failed' and len(str(v)) <= 500},
@@ -248,6 +250,8 @@ def look_at_run(api: Api, run_id: RunRef, reference_run_id: Optional[RunRef] = N
                  + (f", {format_seconds(ref['seconds'])}" if ref['seconds'] is not None else '') + '.')
     if ref['other_area']:
       lines.append("The run and its reference aren't about the same area (the annotation was redrawn since, or one of the two never read its region and ran on the whole input): their numbers aren't compared.")
+    if ref['annotations_changed'] is not None:
+      lines.append(f"They didn't get the same annotations, someone changed them since ({change_words(ref['annotations_changed'])}): what differs may come from there, not from the code.")
   else:
     lines.append("No reference run of the same test: give `reference_run_id` or `reference` to compare with one.")
   metrics = data['metrics']

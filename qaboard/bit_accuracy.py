@@ -284,7 +284,7 @@ def run_settings(run) -> dict:
 def area_of_run(run) -> Area | None:
   """The region of its input a run is about, from a RunContext, a run from QA-Board or a run.json (that doesn't say which annotation)"""
   if isinstance(run, RunContext):
-    return area_of({'extra_parameters': run.extra_parameters, 'data': {'annotations': run.annotations}})
+    return area_of({'extra_parameters': run.extra_parameters, 'data': {'annotations': [run.annotation] if run.annotation else None}})
   return area_of(run)
 
 def on_closest_area(run_context: RunContext, runs: list, area_of_item) -> list:

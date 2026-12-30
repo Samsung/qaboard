@@ -65,6 +65,22 @@ describe('TableCompare', () => {
     expect(row_b).toHaveTextContent('failed');
   });
 
+  it('says when the reference run got other annotations: scores may differ because of them', () => {
+    const used = label => ({ data: { annotations: [{ id: 'a', labels: [label] }], annotations_used: { digest: label, count: 1 } } });
+    const { new_batch, ref_batch } = photos();
+    const batches = (now, then) => ({
+      new_batch: { ...new_batch, outputs: { 1: { ...new_batch.outputs[1], ...used(now) } } }, ref_batch: { outputs: { 2: { ...ref_batch.outputs[2], ...used(then) } } },
+    });
+    for (const Table of [TableCompare, TableKpi]) {
+      renderWithProviders(<Table {...batches('van', 'car')} metrics={['psnr']} available_metrics={kpi_metrics}/>);
+      expect(screen.getByText('Annotations changed')).toBeInTheDocument();
+      cleanup();
+      renderWithProviders(<Table {...batches('van', 'van')} metrics={['psnr']} available_metrics={kpi_metrics}/>);
+      expect(screen.queryByText('Annotations changed')).not.toBeInTheDocument();
+      cleanup();
+    }
+  });
+
   it('shows small changes with enough precision, and colors them', () => {
     const { new_batch, ref_batch } = photos();
     renderWithProviders(<TableCompare new_batch={new_batch} ref_batch={{ outputs: { 2: { ...ref_batch.outputs[2], metrics: { psnr: 26.8 } } } }} metrics={['psnr']} available_metrics={kpi_metrics}/>);

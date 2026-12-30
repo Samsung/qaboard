@@ -425,7 +425,7 @@ def resolved(ref_text, project_id, with_metadata=False):
     "project": row['project_id'],
     "inputs": [
       {"id": r['id'], "public_id": r.get('public_id'), "database": r['database'], "path": r['path'],
-       # a member about a region of its input (a crop): `qa batch` gives it to the run (RunContext.input_region)
+       # a member about a region of its input (a crop): `qa batch` gives it to the run (RunContext.annotation)
        **({"region": r['region']} if r.get('region') is not None else {}),
        **({"metadata": r.get('metadata') or {}} if with_metadata else {})}
       for r in (catalog.member_refs(version['id'], with_metadata=True) if with_metadata else catalog.member_refs(version['id']))

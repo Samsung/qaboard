@@ -121,6 +121,7 @@ for item in cyclists:
 - **Several labels**: `labels=["cyclist", "pedestrian"]` gives the regions that have one of them.
 - **Some files**: `inputs=paths` gives the regions of these files only, e.g. the ground truth of a run's input:
   `qaboard.annotations.find("labels/road-users", inputs=[context.input_path])`. Ask for all your files at once in a script: thousands take one request.
+  In a batch, let `qa` do it: with [`annotations`](/docs/batches-running-on-multiple-inputs#annotations), `run()` finds them in `context.annotations`.
 
 Regions of [sounds and videos](/docs/user-guide/annotations#time) have a `start` and an `end`, in seconds, and no box unless it was drawn in a video:
 `{"type": "interval", "start": 12.4, "end": 15.0}`.

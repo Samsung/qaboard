@@ -454,19 +454,43 @@ def find_facts():
   page's facts, `missing` the `sets` asked that don't exist, and `next` what to send as `after` for the next page.
   """
   try:
-    body = json_body()
-    project_id = clean_project(body.get('project'))
-    names = clean_strings(body.get('sets'), 'sets', MAX_SETS_ASKED)
-    labels = clean_strings(body.get('labels'), 'labels', MAX_LABELS_ASKED)
-    asked = clean_asked_inputs(body.get('inputs'))
-    after = clean_ref(body['after'], 'after') if body.get('after') is not None else None
-    limit = body.get('limit', MAX_FACTS_FOUND)
-    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_FACTS_FOUND:
-      raise FactError(f"`limit` must be between 1 and {MAX_FACTS_FOUND:,}")
+    found, error = facts_found(json_body())
   except CollectionError as e:
     return error_response(e)
+  return error if error else jsonify(found)
+
+
+def in_process_finder(project_id: str):
+  """
+  For qaboard.run_annotations.asking_annotations_with, when the server lists a batch's runs itself (api/tuning.py): answers what
+  qaboard.annotations.find() asks, as the current user, instead of a request to our own API.
+  From `project_id`, the project whose batches are listed, whatever its qaboard.yaml says
+  """
+  def ask(body: dict) -> dict:
+    from qaboard.input_collections import CollectionError as ClientError
+    try:
+      found, error = facts_found({**body, 'project': project_id})
+    except CollectionError as e:
+      raise ClientError(str(e))
+    if error:
+      response, status = error
+      raise ClientError((response.get_json(silent=True) or {}).get('error') or f"HTTP {status}", status=status)
+    return found
+  return ask
+
+
+def facts_found(body: dict):
+  """What find_facts answers, as (body, None), or (None, an error response)"""
+  project_id = clean_project(body.get('project'))
+  names = clean_strings(body.get('sets'), 'sets', MAX_SETS_ASKED)
+  labels = clean_strings(body.get('labels'), 'labels', MAX_LABELS_ASKED)
+  asked = clean_asked_inputs(body.get('inputs'))
+  after = clean_ref(body['after'], 'after') if body.get('after') is not None else None
+  limit = body.get('limit', MAX_FACTS_FOUND)
+  if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_FACTS_FOUND:
+    raise FactError(f"`limit` must be between 1 and {MAX_FACTS_FOUND:,}")
   if forbidden := require_project_access(None, project_id, 'project.read'):
-    return forbidden
+    return None, forbidden
   viewer, scope = Viewer(), readable_scope(project_id)
   input_ids = None if asked is None else asked_input_ids(asked, project_id, scope, viewer)
   known = {} if input_ids is None else {row['id']: row for row in facts.sets_on_inputs(input_ids, prefixes(project_id), viewer.user_id)}
@@ -479,17 +503,17 @@ def find_facts():
     [row['id'] for row in chosen], scope, prefixes(project_id), viewer.user_id, input_ids=input_ids, labels=labels,
     after=None if after is None else id_of(Fact, after) or MISSING, limit=limit + 1)
   if found is None:
-    return jsonify({"error": "`after` must be the `next` of the page before, for the same request: start again from the first page.", "reason": "invalid_after"}), 400
+    return None, (jsonify({"error": "`after` must be the `next` of the page before, for the same request: start again from the first page.", "reason": "invalid_after"}), 400)
   page = found[:limit]
   editable, on_page = {row['id']: viewer.can_edit(row) for row in chosen}, {f['set_id'] for f in page}
-  return jsonify({
+  return {
     "facts": [serialize_fact(f, editable[f['set_id']]) for f in page],
     "sets": [viewer.set(row, project_id) for row in chosen if row['id'] in on_page],
     "inputs": list({f['input_id']: {"id": f['input_id'], "public_id": f['input_public_id'], "database": f['input_database'], "path": f['input_path'],
                                     "metadata": f['input_metadata']} for f in page}.values()),
     "missing": missing,
     "next": (page[-1]['public_id'] or page[-1]['id']) if len(found) > limit else None,
-  })
+  }, None
 
 
 @app.route("/api/v1/inputs/annotated", methods=['GET'])

@@ -399,6 +399,12 @@ class TestRuns(FakeServer):
     self.assertIn('| `psnr` | higher | 28 dB | 25 dB | - | - |', answer.text.replace('.00', ''))
     self.assertIn("aren't about the same area", answer.text)
 
+  def test_annotations_that_changed_since_the_reference(self):
+    used = lambda label: {'data': {'annotations': [{'id': 'a', 'labels': [label]}], 'annotations_used': {'digest': label, 'count': 1}}}
+    with mock.patch.dict(fake.NEW_OUTPUTS, {2: {**fake.NEW_OUTPUTS[2], **used('van')}}), mock.patch.dict(fake.REF_OUTPUTS, {12: {**fake.REF_OUTPUTS[12], **used('car')}}):
+      answer = evidence_runs.look_at_run(self.api, 2, 12)
+    self.assertIn("didn't get the same annotations, someone changed them since (1 changed)", answer.text)
+
   def test_why_a_run_failed(self):
     answer = evidence_runs.look_at_run(self.api, 5)
     self.assertIn('It **failed**, after 2 attempts', answer.text)

@@ -261,6 +261,14 @@ def test_what_is_kept_of_a_box():
   assert annotations_of_run([{**run, 'description': 4, 'color': 'url(x)'}]) == [{'id': 'abcdefghijklmnop', 'labels': ['car'], 'version': 2}]
 
 
+def test_what_a_run_says_of_all_its_annotations():
+  from backend.inputs.facts import annotations_used_of_run
+  used = {'digest': '0123456789abcdef', 'count': 300}
+  assert annotations_used_of_run({**used, 'more': 1}) == used
+  for wrong in (None, 'x', {}, {**used, 'digest': '<b>'}, {**used, 'count': -1}, {**used, 'count': True}, {'digest': used['digest']}):
+    assert annotations_used_of_run(wrong) is None
+
+
 def test_labels_descriptions_methods():
   from backend.inputs.facts import clean_key_value, clean_method, labels_of, FactError
   # the main label in key, the others, a description and a color in value
@@ -571,6 +579,23 @@ def test_find_facts(apis, dummy_app):
   assert find(apis, dummy_app, after=41).get_json()['reason'] == 'invalid_after'
   # no labels asked for is none, not all
   assert find(apis, dummy_app, labels=[]).get_json()['facts'] == []
+
+
+def test_find_facts_when_the_server_lists_a_batch(apis, dummy_app):
+  """In-process, for qaboard.annotations.find(): as the current user, from the project whose batches are listed"""
+  from qaboard.input_collections import CollectionError
+  apis.facts.sets_of.return_value = [set_row(others_can_edit=True)]
+  apis.facts.find_facts.return_value = [found_row()]
+  with dummy_app.test_request_context('/'):
+    ask = apis.api.in_process_finder('a')
+    # whatever the batch's project says it is
+    assert [f['id'] for f in ask({'project': 'a/secret'})['facts']] == [40]
+    assert apis.facts.sets_of.call_args[0][0] == ['a'] or 'a/secret' not in str(apis.facts.sets_of.call_args)
+    with pytest.raises(CollectionError, match='limit'):
+      ask({'limit': 0})
+    with pytest.raises(CollectionError) as refused:
+      apis.api.in_process_finder('other')({})
+    assert refused.value.status in (403, 404)
 
 
 def test_find_facts_of_files(apis, dummy_app):

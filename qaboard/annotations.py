@@ -16,9 +16,10 @@ Annotations from Python: the regions people marked on inputs, in sets (docs/desi
 Only reads. To write them: the HTTP API, `/inputs/<id>/facts`.
 """
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Union
 
 from .input_collections import CollectionError, CollectionInput, CollectionNotFound, _call, _input_from, current_project
+from .run_annotations import asking
 
 if TYPE_CHECKING:
   from .inputs import InputLike
@@ -31,7 +32,8 @@ Names = Union[str, Sequence[str], None]
 
 
 def find(sets: Names = None, *, labels: Names = None, inputs: "Optional[Iterable[Union[InputLike, CollectionInput]]]" = None,
-         database: Union[str, Path, None] = None, project: Optional[str] = None, server: Optional[str] = None, token: Optional[str] = None) -> Iterator[CollectionInput]:
+         database: Union[str, Path, None] = None, project: Optional[str] = None, server: Optional[str] = None, token: Optional[str] = None,
+         _keeps_set: Optional[Callable[[Dict[str, Any]], bool]] = None) -> Iterator[CollectionInput]:
   """
   The regions people marked on the project's inputs: items like those of collections, by input, each with its `region`:
   {type: 'bbox', x, y, w, h} in the input's pixels, or {type: 'interval', start, end} in seconds of a sound or a video (with x, y, w, h
@@ -52,13 +54,13 @@ def find(sets: Names = None, *, labels: Names = None, inputs: "Optional[Iterable
   if labels is not None:
     query['labels'] = _names(labels)
   if inputs is None:
-    yield from _pages(query, project, server, token)
+    yield from _pages(query, project, server, token, _keeps_set)
     return
   files = [_file(item, database) for item in inputs]
   # two names of a file can be in two requests
   seen: Set[Any] = set()
   for start in range(0, len(files), CHUNK):
-    for item in _pages({**query, "inputs": files[start:start + CHUNK]}, project, server, token):
+    for item in _pages({**query, "inputs": files[start:start + CHUNK]}, project, server, token, _keeps_set):
       if item.region and item.region['fact'] not in seen:
         seen.add(item.region['fact'])
         yield item
@@ -70,23 +72,31 @@ def _names(names: Union[str, Sequence[str]]) -> List[str]:
 
 def _file(item: "Union[InputLike, CollectionInput]", database: Union[str, Path, None]) -> Dict[str, str]:
   from .inputs import as_input
+  if isinstance(item, dict) and item.keys() == {'database', 'path'}:
+    return item  # as runs name it
   if isinstance(item, CollectionInput):
     return {"database": item.database, "path": item.path}
   named = as_input(item, database)
   return {"database": named['database'], "path": named['path']}
 
 
-def _pages(query: Dict[str, Any], project: str, server: Optional[str], token: Optional[str]) -> Iterator[CollectionInput]:
-  after = None
+def _pages(query: Dict[str, Any], project: str, server: Optional[str], token: Optional[str], keeps_set: Optional[Callable[[Dict[str, Any]], bool]] = None) -> Iterator[CollectionInput]:
+  after, ask = None, asking.get()
   while True:
-    page, server = _call(f"read the annotations of {project}", 'facts/find', method='POST', json={**query, **({"after": after} if after is not None else {})},
-                         project=project, server=server, token=token)
-    if page.get('missing'):
-      raise _no_such_set(page['missing'], project, server, token)
+    body = {**query, **({"after": after} if after is not None else {})}
+    if ask is not None:
+      page = ask(body)
+      if page.get('missing'):
+        raise CollectionNotFound(f"No set of annotations {' nor '.join(repr(name) for name in page['missing'])} on the inputs of {project}.", ref=page['missing'][0], project=project, status=404)
+    else:
+      page, asked_server = _call(f"read the annotations of {project}", 'facts/find', method='POST', json=body, project=project, server=server, token=token)
+      if page.get('missing'):
+        raise _no_such_set(page['missing'], project, asked_server, token)
+      server = asked_server
     sets = {s['id']: s for s in page.get('sets') or []}
     inputs = {i['id']: i for i in page.get('inputs') or []}
     for fact in page.get('facts') or []:
-      if fact.get('region'):
+      if fact.get('region') and (keeps_set is None or keeps_set(sets[fact['set_id']])):
         yield _region(fact, sets[fact['set_id']], inputs[fact['input_id']])
     after = page.get('next')
     if after is None:

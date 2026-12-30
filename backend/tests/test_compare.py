@@ -206,6 +206,17 @@ def test_the_summary_leaves_out_areas_redrawn_since():
   assert comparison['tests'][1]['metrics']['m']['ref'] == 30
 
 
+def test_annotations_that_changed_since_the_reference():
+  used = lambda digest, *annotations: {'data': {'annotations': list(annotations), 'annotations_used': {'digest': digest, 'count': len(annotations)}}}
+  run = lambda id, path, data: {'id': id, 'test_input_path': path, 'metrics': {'m': id}, **data}
+  car, van = {'id': 'a', 'labels': ['car']}, {'id': 'a', 'labels': ['van']}
+  comparison = compare_outputs([run(1, 'x', used('new', van)), run(2, 'y', used('same', car)), run(3, 'z', used('new', car))],
+                               [run(4, 'x', used('old', car)), run(5, 'y', used('same', car))], {'m': {}})
+  assert [test.get('annotations_changed') for test in comparison['tests']] == [{'added': 0, 'removed': 0, 'changed': 1}, None, None]
+  # the same test all the same: their numbers are compared
+  assert comparison['tests'][0]['reference_mismatch'] is None and comparison['tests'][0]['metrics']['m']['ref'] == 4
+
+
 def test_the_summary_uses_matched_runs_and_the_gate_all_those_on_the_same_inputs():
   run = lambda id, config, value: {'id': id, 'test_input_path': 'a', 'configurations': [config], 'metrics': {'m': value}}
   # int8 only, against a reference that ran fp32 too

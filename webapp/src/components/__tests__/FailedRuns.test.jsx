@@ -101,7 +101,7 @@ describe("the runs about a region whose code didn't read which one", () => {
   it('says how many, and what to do', () => {
     render([finished(1, true), finished(2, true), finished(3, undefined), finished(4, true, { is_pending: true })]);
     expect(screen.getByText('2 runs about a region ran on the whole input')).toBeInTheDocument();
-    expect(screen.getByText('context.input_region')).toBeInTheDocument();
+    expect(screen.getByText('context.annotation')).toBeInTheDocument();
   });
 
   it('says nothing when there are none', () => {
@@ -112,6 +112,15 @@ describe("the runs about a region whose code didn't read which one", () => {
   it("is on the run's card", () => {
     renderWithProviders(<OutputTags output={finished(1, true)}/>);
     expect(screen.getByText('on the whole input')).toBeInTheDocument();
+  });
+
+  it('says when the reference run got other annotations', () => {
+    const used = (id, label) => ({ ...finished(id, undefined), data: { annotations: [{ id: 'a', labels: [label] }], annotations_used: { digest: label, count: 1 } } });
+    const { unmount } = renderWithProviders(<OutputTags output={used(1, 'van')} output_ref={used(2, 'car')}/>);
+    expect(screen.getByText('Annotations changed')).toBeInTheDocument();
+    unmount();
+    renderWithProviders(<OutputTags output={used(1, 'van')} output_ref={used(2, 'van')}/>);
+    expect(screen.queryByText('Annotations changed')).not.toBeInTheDocument();
   });
 });
 

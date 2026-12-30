@@ -34,6 +34,7 @@ from ..metric_directions import undeclared_definition
 from ..key_metrics import chosen_metrics, key_metrics, with_owners_definitions, with_key_metrics
 from ..matching import area_label, is_other_area, with_area, without_region
 from ..metrics import DEFAULT_AGGREGATION, aggregation_of
+from ..run_annotations import change_words
 from ..results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
 from ..targets import count_text, describe as describe_missed, missed_targets
 from ..tolerance import tolerance_of, within_tolerance
@@ -594,6 +595,9 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     lines.append(f"{len(others)} test(s) are compared with a reference run that isn't exactly the same test (other configuration or platform).")
   if redrawn:
     lines.append(f"{len(redrawn)} test(s) aren't about the same area as their reference run (the annotation was redrawn since, or one of the two never read its region and ran on the whole input): their numbers aren't compared.")
+  if relabeled := [t for t in tests if t.get('annotations_changed') is not None]:
+    lines.append(f"{len(relabeled)} test(s) got other annotations than their reference run (someone changed them since): what differs may come from there, not from the code. "
+                 f"E.g. {code(test_name(relabeled[0], index))}: {change_words(relabeled[0]['annotations_changed'])}.")
   lines.append('')
   lines.append("QA-Board doesn't measure noise: without a tolerance, don't call a small change of a noisy metric (latency...) an improvement "
                "without repeated runs. To look at outputs: `look_at_output` with a run id and its `reference_run_id`.")

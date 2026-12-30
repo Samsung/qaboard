@@ -21,13 +21,15 @@ NOT_READ = {
   'other attributes': 'str(context.input_path); context.output_dir; context.dryrun; context.forwarded_args; context.platform; context.input',
   'settings by name': 'a = context.params["gain"], context.params.get("strength", 1), "raw" in context.configs, "x" not in context.params',
   'settings by name, from a variable': 'params = context.params\n  gain = params["gain"] if "gain" in params else params.get("strength")',
+  'all those of its input': '[a["labels"] for a in context.annotations or []]',
   'in a function it calls': 'return settings(context)\n\ndef settings(c):\n  return c.params["gain"]',
 }
 UNSURE = {
-  'read': 'context.input_region',
+  'read': 'context.annotation',
+  'read by the name of the attribute': 'getattr(context, "annotation")',
   'read by name': 'context.params["input_region"]',
   'read by name, or not': 'context.extra_parameters.get("input_region")',
-  'for some inputs': 'if context.input_path.name == "b.png": context.input_region',
+  'for some inputs': 'if context.input_path.name == "b.png": context.annotation',
   'the words, for another process': 'command = "tool --box {input_region}"',
   'passed on': 'command(context.params)\n\ndef command(params): pass',
   'merged': 'flags = {**context.params}',
@@ -106,13 +108,13 @@ class TestWhatRunReads(unittest.TestCase):
     self.assertTrue(region_use.not_read(context))
     self.assertIn('region["start"]', region_use.how_to_read(context))
     self.assertIn('"xywh"', region_use.how_to_read(self.context(input_region=REGION)))
-    self.assertEqual(context.input_region['start'], 12.4)
+    self.assertEqual(context.annotation['region']['start'], 12.4)
     self.assertFalse(region_use.not_read(context))
 
   def test_the_code_gets_the_same_values(self):
     context = self.context(input_region=REGION)
     self.assertIsInstance(context, RunContext)
-    self.assertEqual((context.input_region, context.params, type(context.params)), (REGION, {'gain': 2, 'input_region': REGION}, dict))
+    self.assertEqual((context.annotation['region'], context.params, type(context.params)), (REGION, {'gain': 2, 'input_region': REGION}, dict))
 
 
 class TestCommands(unittest.TestCase):
@@ -138,13 +140,13 @@ class TestCommands(unittest.TestCase):
     said = self.qa('return {"loss": 1}', 'batch', 'all')
     self.assertEqual(said.count('run() never read'), 1, said)
     self.assertIn('2 of 2 runs are about a region of their input', said)
-    self.assertIn('if region := context.input_region:', said)
+    self.assertIn('if context.annotation:', said)
     # and each run in its log
     logs = [log.read_text() for log in self.project.glob('output/**/log.txt')]
     self.assertEqual([log.count('run() never read') for log in logs], [1, 1])
 
   def test_runs_that_read_it_say_nothing(self):
-    self.assertNotIn('region', self.qa('context.input_region\nreturn {}', 'batch', 'all').replace('"input_region"', ''))
+    self.assertNotIn('region', self.qa('context.annotation\nreturn {}', 'batch', 'all').replace('"input_region"', ''))
 
   def test_a_run_says_it(self):
     self.assertIn('This run is about a region of its input', self.qa('return {}', 'run', '-i', 'a.txt'))

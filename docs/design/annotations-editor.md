@@ -23,7 +23,7 @@ fast enough for that, and learnt without a manual. Still not a labeling tool (no
 - As a key and in addresses (`region_text`, `member_key`): `12.4-15s`, with a box `12.4-15s,x,y,w,h`. A `bbox` stays `x,y,w,h`. Numbers without trailing zeros.
 - Same area (`area_rank`): the same annotation, else the same `region_text`.
 
-**In runs**: `context.input_region` is `{'type': 'interval', 'start': 12.4, 'end': 15.0}` with the box when there's one, and `start_run(input, region={'start': 12.4, 'end': 15.0})` takes the same.
+**In runs**: `context.annotation['region']` is `{'type': 'interval', 'start': 12.4, 'end': 15.0}` with the box when there's one, and `start_run(input, region={'start': 12.4, 'end': 15.0})` takes the same.
 
 ## Marking: how it works
 The same words, keys and props for the three viewers. The app decides (sets, saving, undo, labels); viewers only draw and tell.

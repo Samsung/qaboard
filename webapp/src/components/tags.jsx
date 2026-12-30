@@ -37,6 +37,7 @@ import { ran_local_changes, redo_local_note } from "./LocalChanges/localChanges"
 import { LazyPopover } from "./LazyPopover"
 import { runName, without_steps } from "../utils/runName"
 import { area_change, region_words, is_region } from "../utils/runArea"
+import { annotations_change, change_words } from "../utils/annotationsChange"
 import { PickReferenceMenuItem } from "../matching/PickReferenceMenuItem"
 import { started_from_code } from "../viewers/runView"
 
@@ -98,6 +99,19 @@ const MismatchTags = ({mismatch, configurations, tuning, input = true, config = 
   </div>
 }
 
+
+// People changed the annotations that both runs used, since the reference's
+const AnnotationsChangedTag = ({ output, output_ref }) => {
+  const change = annotations_change(output, output_ref);
+  return change && <div>
+    <Tooltip content={<div>
+      <h3>The reference run got other annotations: {change_words(change)}.</h3>
+      <p>Someone changed them since. What differs may come from there, not from the code: run the reference again to compare on the same.</p>
+    </div>}>
+      <Tag intent={Intent.WARNING} icon="not-equal-to" style={{ verticalAlign: 'baseline', marginLeft: "4px" }}>Annotations changed</Tag>
+    </Tooltip>
+  </div>;
+};
 
 const RunBadges = ({output}) => {
   return (output.params?.badges ?? []).map( (badge, idx) => {
@@ -316,6 +330,7 @@ const OutputTags = ({ output, mismatch, output_ref, style }) => {
     <RegionNotReadTag output={output} style={{ marginLeft: "5px" }}/>
     <LocalChangesTag output={output} output_ref={output_ref}/>
     <MismatchTags mismatch={mismatch} configurations={configurations} tuning={output.extra_parameters} input={false} config={!started_from_code(output)}/>
+    <AnnotationsChangedTag output={output} output_ref={output_ref}/>
   </span>
 }
 
@@ -424,4 +439,4 @@ const OutputActions = ({ output, output_ref, manifests, project, commit, type, s
 }
 
 
-export { hidden_keys, RunActionsMenu, RunMenuButton, PlatformTag, ConfigurationsTags, MismatchTags, OutputActions, OutputTags, RunBadge, badge_text, RunBadges, runName, style_skeleton };
+export { hidden_keys, RunActionsMenu, RunMenuButton, PlatformTag, ConfigurationsTags, MismatchTags, AnnotationsChangedTag, OutputActions, OutputTags, RunBadge, badge_text, RunBadges, runName, style_skeleton };

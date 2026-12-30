@@ -18,6 +18,7 @@ import statistics
 from typing import Any, Dict, List, Optional, Tuple, TypeGuard
 
 from qaboard.matching import INPUT_REGION, area_labels, area_of, area_rank, config_distance, is_redrawn, settings_key, without_region
+from qaboard.run_annotations import annotations_change
 from qaboard.metric_directions import undeclared_definition
 from qaboard.metrics import aggregate, aggregation_of
 from qaboard.same_content import same_content
@@ -447,6 +448,7 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       elif is_number(new_value):
         cells[key] = {'new': new_value, 'ref': None, 'delta': None, 'delta_relative': None}
     not_finite, reference_not_finite = diverged_metrics(o, metrics), diverged_metrics(output_ref, metrics)
+    annotations_changed = annotations_change(o, output_ref) if output_ref else None
     lost_metrics = {key: value for key, value in results_of(output_ref or {}, metrics).items() if number_of(o, key) is None or key in not_finite}
     tests.append({
       'id': o['id'],
@@ -455,6 +457,8 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       'public_id': o.get('public_id'),
       'reference_public_id': output_ref.get('public_id') if output_ref else None,
       'reference_mismatch': mismatch,
+      # people changed the annotations that both used since the reference's run: part of the difference may come from there
+      **({'annotations_changed': annotations_changed} if annotations_changed is not None else {}),
       **test_fields(o),
       # only when it's another one: a rule of the gate on some batches checked the reference run there
       **({'reference_batch': test_fields(output_ref)['batch']} if output_ref and test_fields(output_ref)['batch'] != test_fields(o)['batch'] else {}),

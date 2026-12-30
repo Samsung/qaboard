@@ -114,7 +114,8 @@ themselves, `prepare_tuning` gives a link to the web app's form filled in. When 
    reference's, by default the same.
    `metrics[<name>]`: new and reference `value` (what the Summary shows: the average, or the metric's `aggregation`, input by input: over the new runs that have a reference run, `compared` of them, each against its own) (`median`, `delta` and `delta_relative` are over all the reference's runs on the same inputs, for older versions of `qa`: don't use them); failed runs aren't in these numbers, unless the answer's `count_failed_runs` is true (`?count_failed_runs=true` asks for it); share of runs meeting the target.
    `tests[]`: each run, its reference run and the change per metric, and its `batch` (the `qa batch` name);
-   `reference_mismatch` when the pairing isn't exact, `lost_metrics` when the reference run has values it doesn't.
+   `reference_mismatch` when the pairing isn't exact, `annotations_changed` when someone changed the annotations they are scored against
+   since the reference's run (its change may not come from the code), `lost_metrics` when the reference run has values it doesn't.
    `reference_only[]`: the reference's tests that didn't run.
    `status` must be `complete`; `running`/`missing` say why.
 4. Report per test: which inputs improved, which regressed, which failed; the metric's direction

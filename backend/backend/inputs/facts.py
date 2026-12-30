@@ -17,6 +17,7 @@ from typing import Optional, List, Tuple
 from ..access.policy import prefixes
 from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, clean_times, MAX_NAME, REGION_COORDINATES, REGION_TIMES  # noqa: F401
 from qaboard.matching import REGION_TYPES
+from qaboard.run_annotations import MAX_KEPT
 
 
 # per input and set, of those not deleted: more answers 413
@@ -312,9 +313,6 @@ def changes_since(saved: dict, fact) -> List[str]:
   return changes
 
 
-MAX_RUN_ANNOTATIONS = 100
-
-
 def annotations_of_run(value) -> List[dict]:
   """
   The annotations a run says it's about ([{id, set, project, labels, description, color, version, region}], `annotations` in qaboard/payloads.py): the
@@ -322,7 +320,7 @@ def annotations_of_run(value) -> List[dict]:
   """
   from ..public_ids import parse_ref
   found = []
-  for item in value[:MAX_RUN_ANNOTATIONS] if isinstance(value, list) else []:
+  for item in value[:MAX_KEPT] if isinstance(value, list) else []:
     ref = item.get('id') if isinstance(item, dict) else None
     parsed = parse_ref(ref) if ref is not None and not isinstance(ref, bool) else None
     if parsed is None:
@@ -340,6 +338,14 @@ def annotations_of_run(value) -> List[dict]:
       **({'region': region} if isinstance(region, dict) and isinstance(region.get('type'), str) and len(json.dumps(region)) <= MAX_ATTRIBUTES_SIZE else {}),
     })
   return found
+
+
+def annotations_used_of_run(value) -> Optional[dict]:
+  """{digest, count} of all the annotations a run got (`annotations_used`, qaboard/run_annotations.py), None for what isn't"""
+  digest, count = (value.get('digest'), value.get('count')) if isinstance(value, dict) else (None, None)
+  if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{16}', digest) or isinstance(count, bool) or not isinstance(count, int) or count < 0:
+    return None
+  return {'digest': digest, 'count': count}
 
 
 def clean_method(value) -> str:

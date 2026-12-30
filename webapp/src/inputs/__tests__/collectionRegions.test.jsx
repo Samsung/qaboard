@@ -194,7 +194,7 @@ describe("a collection's page", () => {
   test('the code to copy crops the regions; not without any', async () => {
     stub();
     render(<CollectionPage/>, '/p/collections/7?tab=yaml');
-    expect(await screen.findByLabelText('qa/main.py')).toHaveTextContent('if region := context.input_region:');
+    expect(await screen.findByLabelText('qa/main.py')).toHaveTextContent('if context.annotation:');
     fireEvent.click(screen.getByRole('tab', { name: /Python/ }));
     await waitFor(() => expect(screen.getByLabelText('Python', { selector: 'pre' })).toHaveTextContent('image.crop((x, y, x + w, y + h))'));
   });

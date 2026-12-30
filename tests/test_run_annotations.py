@@ -1,0 +1,302 @@
+"""The annotations that batches give their runs: qaboard/run_annotations.py"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from unittest import mock
+
+from qaboard import run_annotations
+from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
+from qaboard.iterators import BatchError, iter_inputs, iter_runs
+from qaboard.run import RunContext
+from qaboard.run_annotations import annotations_change, as_option, asked_by, asking_annotations_with, change_words, from_option, of_redone, same_as, told
+from tests.environment import outside_ci
+
+ROOT = Path(__file__).resolve().parent.parent
+BOX = {'type': 'bbox', 'x': 1, 'y': 2, 'w': 30, 'h': 40}
+SETS = {1: {'id': 1, 'name': 'labels/cars', 'kind': 'project'}, 2: {'id': 2, 'name': 'mine', 'kind': 'personal'}}
+
+
+def fact(id, path, database, label='car', set_id=1, version=1, **region):
+  return {'id': id, 'public_id': f'{id:016d}', 'set_id': set_id, 'input_id': path, 'key': label, 'value': None, 'version': version,
+          'region': {**BOX, 'image_width': 100, 'image_height': 90, **region}, 'database': database}
+
+
+class Annotations:
+  """Answers POST /facts/find"""
+  def __init__(self, *facts):
+    self.facts, self.asked = list(facts), []
+
+  def __call__(self, body):
+    self.asked.append(body)
+    names = {s['name'] for s in SETS.values()}
+    # like the server: a file is the same however its path is split
+    whole = lambda i: os.path.normpath(os.path.join(i['database'], i['path']))
+    files = {whole(i) for i in body['inputs']}
+    found = [f for f in self.facts if (not body.get('sets') or SETS[f['set_id']]['name'] in body['sets']) and (not body.get('labels') or f['key'] in body['labels'])
+             and whole({'database': f['database'], 'path': f['input_id']}) in files]
+    return {'facts': found, 'sets': list(SETS.values()), 'next': None, 'missing': [n for n in body.get('sets') or [] if n not in names],
+            'inputs': [{'id': f['input_id'], 'database': f['database'], 'path': f['input_id']} for f in found]}
+
+
+class TestBatches(unittest.TestCase):
+  def setUp(self):
+    tmp = tempfile.TemporaryDirectory()
+    self.addCleanup(tmp.cleanup)
+    self.database = Path(tmp.name).resolve()
+    for name in 'abc':
+      (self.database / f'{name}.png').write_text(name)
+    (self.database / 'main.py').write_text('def run(context): return {}\n')
+    self.config = {'project': {'name': 'group/repo', 'entrypoint': str(self.database / 'main.py')}}
+    parts = self.database.parts
+    self.server = Annotations(
+      fact(1, 'a.png', str(self.database)), fact(2, 'a.png', str(self.database), label='van', x=50),
+      # the same file, as a run of an absolute path named it
+      fact(3, '/'.join([*parts[1:], 'b.png']), '/'),
+      fact(4, 'a.png', str(self.database), set_id=2, x=9))
+
+  def runs(self, definition, **config):
+    file = self.database / 'batches.yaml'
+    file.write_text(json.dumps({'street': definition}))
+    with asking_annotations_with(self.server):
+      return list(iter_inputs(['street'], [file], self.database, [], 'linux', {'type': 'local'}, {**self.config, **config}, {'type': 'default'}))
+
+  def given(self, definition):
+    """As in `qa batch`, that asks the server"""
+    token = run_annotations.asking.set(None)
+    self.addCleanup(run_annotations.asking.reset, token)
+    file = self.database / 'batches.yaml'
+    file.write_text(json.dumps({'street': definition}))
+    call = lambda doing, path, method, json, project, **_: (self.server({**json, 'project': project}), 'http://server')
+    with mock.patch('qaboard.annotations._call', side_effect=call):
+      return list(iter_inputs(['street'], [file], self.database, [], 'linux', {'type': 'local'}, self.config, {'type': 'default'}))
+
+  INPUTS = ['a.png', 'b.png', 'c.png']
+
+  def test_every_input_runs_with_its_own(self):
+    runs = self.given({'inputs': self.INPUTS, 'annotations': {'sets': 'labels/cars', 'labels': ['car']}})
+    self.assertEqual([r.input for r in runs], self.INPUTS)
+    self.assertEqual([[a['id'] for a in r.annotations] for r in runs], [['0000000000000001'], ['0000000000000003'], []])
+    self.assertEqual([r.annotation for r in runs], [None] * 3)
+    self.assertEqual(runs[0].annotations, [{'id': '0000000000000001', 'set': 'labels/cars', 'labels': ['car'], 'version': 1, 'region': {**BOX, 'image_width': 100, 'image_height': 90}}])
+    self.assertEqual(runs[0].extra_parameters, {'input_annotations': {'sets': ['labels/cars'], 'labels': ['car']}})
+    # one request for the batch
+    self.assertEqual(len(self.server.asked), 1)
+
+  def test_a_run_per_annotation(self):
+    runs = self.given({'inputs': self.INPUTS, 'annotations': {}, 'one_run_per': 'annotation'})
+    self.assertEqual([(r.input, r.annotation['labels'], r.extra_parameters['input_region']['x']) for r in runs], [('a.png', ['car'], 1), ('a.png', ['van'], 50), ('b.png', ['car'], 1)])
+    # the others of the input too
+    self.assertEqual([len(r.annotations) for r in runs], [2, 2, 1])
+    self.assertEqual(runs[0].extra_parameters, {'input_region': BOX, 'input_annotations': {}})
+    # it didn't ask for the others
+    runs = self.given({'inputs': self.INPUTS, 'one_run_per': 'annotation'})
+    self.assertEqual([(r.input, r.annotations) for r in runs], [('a.png', None), ('a.png', None), ('b.png', None)])
+    self.assertEqual(runs[0].extra_parameters, {'input_region': BOX})
+
+  def test_personal_sets_only_by_their_name(self):
+    ids = lambda **asked: [a['id'][-1] for r in self.given({'inputs': ['a.png'], 'annotations': asked}) for a in r.annotations]
+    self.assertEqual(ids(), ['1', '2'])
+    self.assertEqual(ids(sets=['labels/cars', 'mine']), ['1', '2', '4'])
+
+  def test_matrix_and_configurations(self):
+    runs = self.given({'inputs': ['a.png'], 'annotations': {'labels': 'van'}, 'matrix': {'configurations': ['x', 'y']}})
+    self.assertEqual([(r.configurations, [a['labels'] for a in r.annotations]) for r in runs], [(['x'], [['van']]), (['y'], [['van']])])
+    self.assertEqual(len(self.server.asked), 1)
+    self.assertEqual(len(self.server.asked[0]['inputs']), 1)
+
+  def test_mistakes(self):
+    for definition, says in (
+      ({'annotations': 'labels/cars'}, 'annotations: {sets: labels/cars'), ({'annotations': None}, 'annotations: {sets'), ({'annotations': {'set': 'x'}}, 'unknown settings in `annotations`: set'),
+      ({'annotations': {'labels': [2024]}}, 'in quotes'), ({'annotations': {'labels': []}}, 'not a name'), ({'annotations': {'sets': None}}, 'empty `sets`'),
+      ({'one_run_per': 'frame'}, 'it is input or annotation'), ({'annotations': {'sets': 'labels/bikes'}}, "No set of annotations 'labels/bikes'"),
+    ):
+      with self.subTest(definition), self.assertRaises(BatchError) as raised:
+        with mock.patch('qaboard.annotations._no_such_set', side_effect=lambda missing, *_: __import__('qaboard').input_collections.CollectionNotFound(f"No set of annotations {missing[0]!r}")):
+          self.given({'inputs': self.INPUTS, **definition})
+      self.assertIn(says, raised.exception.message)
+      self.assertIn('batches.yaml', raised.exception.message)
+    self.assertIsNone(asked_by({'inputs': []}, 'b'))
+
+  def test_says_when_there_are_none(self):
+    with mock.patch('qaboard.ui.warning') as warning:
+      self.assertEqual(self.given({'inputs': ['c.png'], 'annotations': {'labels': 'car'}, 'one_run_per': 'annotation'}), [])
+      self.assertIn('no annotations that the batch keeps on its 1 input: no runs', warning.call_args.args[0])
+      self.assertEqual(len(self.given({'inputs': ['c.png'], 'annotations': {}})), 1)
+      self.assertEqual(warning.call_count, 2)
+
+  def test_when_the_server_lists_the_runs(self):
+    # it doesn't need the annotations to know there is a run per input
+    self.assertEqual([r.input for r in self.runs({'inputs': self.INPUTS, 'annotations': {}})], self.INPUTS)
+    self.assertEqual(self.server.asked, [])
+    self.assertEqual(len(self.runs({'inputs': self.INPUTS, 'annotations': {}, 'one_run_per': 'annotation'})), 3)
+    # with the project's code, that can't ask: a run per input
+    with mock.patch.dict(os.environ, {RESOLVED_COLLECTIONS_ENV: 'collections.json'}):
+      self.assertEqual([r.input for r in self.runs({'inputs': self.INPUTS, 'one_run_per': 'annotation'})], self.INPUTS)
+
+  def test_redone_runs(self):
+    """The annotations of now, but for the one the run is about: its region is the run's"""
+    context = self.given({'inputs': ['a.png'], 'annotations': {'labels': 'car'}, 'one_run_per': 'annotation'})[0]
+    said = told(context.annotation, context.annotations)
+    self.server.facts[0] = fact(1, 'a.png', str(self.database), x=2, version=2)
+    spec = {'input_path': 'a.png', 'database': str(self.database), 'extra_parameters': context.extra_parameters, 'annotations': said['annotations']}
+    with asking_annotations_with(self.server):
+      redone, plain = of_redone(iter_runs([spec, {'input_path': 'b.png', 'database': str(self.database)}], 'default', 'linux', {'type': 'local'}), self.config)
+    self.assertEqual((redone.annotation['version'], redone.annotation['region']['x']), (1, 1))
+    self.assertEqual([(a['version'], a['region']['x']) for a in redone.annotations], [(2, 2)])
+    self.assertEqual((plain.annotation, plain.annotations), (None, None))
+
+
+class TestRuns(unittest.TestCase):
+  def setUp(self):
+    tmp = tempfile.TemporaryDirectory()
+    self.addCleanup(tmp.cleanup)
+    self.tmp = Path(tmp.name)
+
+  def context(self, annotations=None, annotation=None, **parameters):
+    return RunContext(type='default', input_path=self.tmp / 'a.png', database=self.tmp, platform='linux', configurations=[], output_dir=self.tmp / 'run',
+                      extra_parameters=parameters, annotation=annotation, annotations=annotations)
+
+  def annotation(self, id='a', **more):
+    return {'id': id, 'set': 'labels/cars', 'labels': ['car'], 'version': 1, 'region': BOX, **more}
+
+  def test_a_region_that_a_script_made(self):
+    self.assertEqual(self.context(input_region=BOX).annotation, {'labels': [], 'region': BOX})
+    self.assertIsNone(self.context(input_region='left').annotation)
+    self.assertIsNone(as_option(self.context(input_region=BOX), self.tmp))
+    self.assertEqual(told(self.context(input_region=BOX).annotation, None), {'annotations': None, 'annotations_used': None})
+
+  def test_the_option(self):
+    short = self.context([self.annotation()], self.annotation())
+    many = self.context([self.annotation(f'{i:016d}') for i in range(400)])
+    for context, shares, looks in ((short, True, '{'), (many, True, str(self.tmp)), (many, False, 'gzip:'), (self.context([]), True, '{')):
+      value = as_option(context, self.tmp, shares_folder=shares)
+      self.assertTrue(value.startswith(looks), value[:50])
+      self.assertLess(len(value), 20_000)
+      self.assertEqual(from_option(value), (context.annotation, context.annotations))
+    self.assertEqual(from_option('[{"region": {"x": 0, "y": 0, "w": 8, "h": 8}}]'), (None, [{'labels': [], 'region': {'x': 0, 'y': 0, 'w': 8, 'h': 8}}]))
+    for wrong in ('{', '3', '"a"', '{"annotations": [1]}', '[{"region": "left"}]', 'no/such/file.json', 'gzip:oops'):
+      with self.subTest(wrong), self.assertRaises(ValueError):
+        from_option(wrong)
+
+  def test_done_again_when_they_changed(self):
+    before = self.context([self.annotation(), self.annotation('b')])
+    known = {'data': told(None, before.annotations)}
+    same = lambda *annotations: same_as(self.context(list(annotations)), known)
+    self.assertTrue(same(self.annotation('b'), self.annotation(version=4, color='#ff0000')))
+    self.assertFalse(same(self.annotation()))
+    self.assertFalse(same(self.annotation(labels=['van']), self.annotation('b')))
+    self.assertFalse(same())
+    # it didn't use any, or a script made its region: nothing to compare
+    self.assertTrue(same_as(self.context(), known))
+    self.assertFalse(same_as(before, {'data': {}}))
+    # in its folder
+    self.assertFalse(same_as(before, None))
+    (self.tmp / 'run').mkdir()
+    (self.tmp / 'run' / 'run.json').write_text(json.dumps(known['data']))
+    self.assertTrue(same_as(before, None))
+
+  def test_what_the_server_is_told(self):
+    about, other = self.annotation('b'), self.annotation('a')
+    self.assertEqual([a['id'] for a in told(about, [other, about])['annotations']], ['b', 'a'])
+    many = told(None, [self.annotation(str(i)) for i in range(150)])
+    self.assertEqual((len(many['annotations']), many['annotations_used']['count']), (100, 150))
+    # none on this input isn't the same as none asked
+    self.assertEqual(told(None, [])['annotations_used']['count'], 0)
+    self.assertEqual({k: v for k, v in self.context([other]).obj.items() if k.startswith('annotation')}, told(None, [other]))
+
+  def test_change(self):
+    for case in json.loads((ROOT / 'tests' / 'fixtures' / 'annotations-change.json').read_text()):
+      with self.subTest(case['name']):
+        change = annotations_change(case['run'], case['reference'])
+        self.assertEqual(change, case['change'])
+        if change is not None:
+          self.assertEqual(change_words(change), case['words'])
+
+
+MAIN = """
+def run(context):
+  crop = context.annotation['region'] if context.annotation else None
+  return {'n': len(context.annotations), 'x': crop['x'] if crop else -1}
+
+def postprocess(metrics, context):
+  return {**metrics, 'n': len(context.annotations), 'is_failed': False}
+"""
+
+class TestQaBatch(unittest.TestCase):
+  """`qa batch`, that gives them to the `qa run` it starts"""
+  def setUp(self):
+    tmp = tempfile.TemporaryDirectory()
+    self.addCleanup(tmp.cleanup)
+    self.project = Path(tmp.name).resolve()
+    (self.project / 'qaboard.yaml').write_text('project: {name: group/cars, entrypoint: main.py}\ninputs: {database: {linux: ., windows: .}, batches: [batches.yaml]}\n')
+    (self.project / 'main.py').write_text(MAIN)
+    (self.project / 'batches.yaml').write_text('''
+all: {inputs: [a.txt, b.txt], annotations: {sets: labels/cars}}
+each: {inputs: [a.txt, b.txt], annotations: {}, one_run_per: annotation}
+''')
+    for name in 'ab':
+      (self.project / f'{name}.txt').write_text(name)
+    annotations = self.annotations = Annotations(*(fact(i, 'a.txt', '.', x=i) for i in range(1, 4)))
+    class Handler(BaseHTTPRequestHandler):
+      def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        answer = json.dumps(annotations(body)).encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(answer)))
+        self.end_headers()
+        self.wfile.write(answer)
+      def log_message(self, *args):
+        pass
+    server = HTTPServer(('127.0.0.1', 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    self.addCleanup(server.server_close)
+    self.addCleanup(server.shutdown)
+    self.url = f'http://127.0.0.1:{server.server_port}'
+
+  def qa(self, *args):
+    env = {**outside_ci(prefixes=('QA', 'CI')), 'PYTHONPATH': str(ROOT), 'QABOARD_URL': self.url, 'NO_PROXY': '*'}
+    done = subprocess.run([sys.executable, '-m', 'qaboard', '--offline', *args], cwd=self.project, env=env, capture_output=True, text=True, timeout=120)
+    self.assertEqual(done.returncode, 0, done.stderr)
+    return done.stdout + done.stderr
+
+  def results(self):
+    found = [(json.loads((path.parent / 'run.json').read_text()), json.loads(path.read_text())) for path in self.project.glob('output/**/metrics.json')]
+    return sorted((run['input_path'], metrics['n'], metrics['x'], run['annotations_used']['count']) for run, metrics in found)
+
+  def test_all_of_them(self):
+    self.qa('batch', 'all')
+    self.assertEqual(self.results(), [('a.txt', 3, -1, 3), ('b.txt', 0, -1, 0)])
+    # someone removes one: only its input runs again, in the same folder
+    del self.annotations.facts[0]
+    said = self.qa('batch', '--action-on-existing', 'skip', 'all')
+    self.assertIn('--input a.txt', said)
+    self.assertNotIn('--input b.txt', said)
+    self.assertEqual(self.results(), [('a.txt', 2, -1, 2), ('b.txt', 0, -1, 0)])
+    self.assertNotIn('--input', self.qa('batch', '--action-on-existing', 'skip', 'all'))
+    # a score computed again, against the annotations of now
+    del self.annotations.facts[0]
+    self.qa('batch', '--action-on-existing', 'postprocess', 'all')
+    self.assertEqual([(n, count) for _, n, _, count in self.results()], [(1, 1), (0, 0)])
+
+  def test_a_long_list(self):
+    self.annotations.facts = [fact(i, 'a.txt', '.', x=i) for i in range(500)]
+    said = self.qa('batch', 'all')
+    self.assertRegex(said, r'--annotations \S+/annotations/[0-9a-f]{16}\.json')
+    self.assertEqual(self.results()[0], ('a.txt', 500, -1, 500))
+
+  def test_each(self):
+    self.qa('batch', 'each')
+    self.assertEqual(self.results(), [('a.txt', 3, x, 3) for x in (1, 2, 3)])
+    listed = json.loads(self.qa('batch', 'each', '--list').split('\n]')[0] + '\n]')
+    self.assertEqual([r['annotation']['region']['x'] for r in listed], [1, 2, 3])
+
+
+if __name__ == '__main__':
+  unittest.main()

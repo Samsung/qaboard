@@ -24,6 +24,7 @@ from .conventions import NUMERIC_TEXT, pretty_hash, get_settings, location_from_
 from .entrypoint import input_metadata, entrypoint_module
 from .compat import cased_path
 from .run import RunContext, INPUT_REGION
+from .run_annotations import annotation_of, asked_by, with_annotations
 from .matching import MAX_TIME
 from . import pipelines
 from .yaml_files import safe_load
@@ -161,7 +162,7 @@ class BatchError(click.ClickException, ValueError):
     super().__init__(message)
     self.batch = batch
     self.input_index = input_index
-    self.key = key # where input_index is: 'inputs', or 'collections'
+    self.key = key # where input_index is: 'inputs', 'collections', or another key of the batch
 
   def located(self, batches_file):
     """The same error, starting with the file (and line) where the batch is defined."""
@@ -434,8 +435,8 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
       continue
     context = replace(run_context, input_path=input_path, database=database, collection=entry.ref, collection_version=collection.version, collection_id=collection.id)
     if region := region_of(input_.region):
-      # a member about a region of its input (a crop): the run's (RunContext.input_region), another run than the input's
-      context = replace(context, extra_parameters={**context.extra_parameters, INPUT_REGION: region}, annotations=annotations_of(input_.region))
+      # a member about a region of its input (a crop): the run's (RunContext.annotation), another run than the input's
+      context = replace(context, extra_parameters={**context.extra_parameters, INPUT_REGION: region}, annotation=annotation_of(input_.region))
     contexts.append(context)
   if only or exclude or 'QA_BATCH_ALWAYS_GET_METADATA' in os.environ:
     for context, metadata in zip(contexts, filter_metadata(contexts, qatools_config), strict=True):
@@ -473,16 +474,12 @@ def region_of(region) -> dict | None:
     return None
 
 
-def annotations_of(region) -> list[dict] | None:
-  """
-  The annotation the region of a collection's member came from, as saved with the collection: [{id, set, project, labels, description, color, version, region}]. Only its
-  id and region from collections saved before servers kept the rest, None when the region wasn't an annotation's
-  """
-  if not isinstance(region, dict) or region.get('fact') is None:
-    return None
-  saved = region.get('annotation')
-  size = {key: region[key] for key in ('image_width', 'image_height') if key in region}
-  return [{'id': region['fact'], **(saved if isinstance(saved, dict) else {}), 'region': {**(region_of(region) or {}), **size}}]
+def annotation_in(run: dict[str, Any]) -> dict[str, Any] | None:
+  """The annotation a run of a runs file is about, as QA-Board kept it (payloads.RUN_DATA_FIELDS): the first with the run's region"""
+  region = region_of((run.get('extra_parameters') or {}).get(INPUT_REGION))
+  said = run.get('annotations')
+  found = next((a for a in (said if isinstance(said, list) else []) if isinstance(a, dict) and region and region_of(a.get('region')) == region), None)
+  return {'labels': [], **found} if found else None
 
 
 def _only_filter(batch: dict):
@@ -659,6 +656,10 @@ def iter_inputs(
     except BatchError as e:
       raise e.located(batches_sources.get(batch)) from None
 
+  def annotated(batch, contexts):
+    definition = available_batches[batch]
+    return with_annotations(asked_by(definition, batch) if isinstance(definition, dict) else None, contexts, qatools_config)
+
   def check_batch(batch):
     if available_batches[batch] is None:
       from .ui import warning
@@ -701,7 +702,7 @@ def iter_inputs(
       check_batch(batch)
       batch_run_context = deepcopy(run_context)
       batch_run_context.batch = batch
-      yield from located(batch, lambda: iter_batch(parse_batch(batch, available_batches[batch]), batch_run_context, qatools_config, inputs_settings, debug, cli_runner_overrides, collections_cache))
+      yield from located(batch, lambda: annotated(batch, iter_batch(parse_batch(batch, available_batches[batch]), batch_run_context, qatools_config, inputs_settings, debug, cli_runner_overrides, collections_cache)))
       continue
     
     # 2. Batches can be specified using wildcards
@@ -711,7 +712,7 @@ def iter_inputs(
         batch_run_context = deepcopy(run_context)
         batch_run_context.batch = b
         check_batch(b)
-        yield from located(b, lambda: iter_batch(parse_batch(b, available_batches[b]), batch_run_context, qatools_config, inputs_settings, debug, cli_runner_overrides, collections_cache))
+        yield from located(b, lambda: annotated(b, iter_batch(parse_batch(b, available_batches[b]), batch_run_context, qatools_config, inputs_settings, debug, cli_runner_overrides, collections_cache)))
       continue
 
     # 3. Batch can be directly paths to inputs (semi-deprecated...) 
@@ -1077,7 +1078,7 @@ def iter_runs(runs: list[dict[str, Any]], default_type: str, default_platform: s
       collection=run.get('collection') if isinstance(run.get('collection'), str) else None,
       collection_version=_int_or_none(run.get('collection_version')),
       collection_id=_int_or_none(run.get('collection_id')),
-      annotations=run.get('annotations') if isinstance(run.get('annotations'), list) else None,
+      annotation=annotation_in(run),
     )
 
 

@@ -5,7 +5,7 @@ import { Intent, Tag, Tooltip } from "@blueprintjs/core";
 export const region_not_read = output => !output?.is_pending && output?.data?.region_not_read === true;
 
 export const ReadTheRegion = () => <>
-  The code never read which region: in <code>run()</code>, keep only <code>context.input_region</code> of the input, then run again.
+  The code never read which region: in <code>run()</code>, keep only <code>context.annotation</code> of the input, then run again.
 </>;
 
 // In the run's card. For the batch: messages.jsx

@@ -47,7 +47,7 @@ FiftyOne, next to QA-Board (data plan, "Annotation tools: host them, don't rebui
   the input has some the user sees (`GET /inputs/annotated` lists those inputs: one request per project, not one per run's viewer).
 - **Crops in collections**: regions ticked in the panel are saved as a collection's members about a region of their
   input (`collection_members.region`, reserved since milestone 1). Collection pages show them cropped, scripts get
-  `item.region`, batches give each crop's run its region (`RunContext.input_region`).
+  `item.region`, batches give each crop's run its region (`RunContext.annotation`).
 
 - **From Python**: `qaboard.annotations.find("dana/missed", labels="car")` lists the regions of sets, of some labels, on some files, like a collection's items:
   read them, or save them with `qaboard.collections.create()` or `save()`. In the batches QA-Board starts too: their tokens read annotations.
@@ -57,8 +57,7 @@ copying external annotations into a set, pins and favorites of sets (collections
 (milestone 3). Masks, polygons, points: not planned (see above).
 
 ## Annotations in batches
-Decided in December 2026. **Not built**, but for what reads them (`POST /facts/find`, below). Today a batch runs on regions through a collection of them, and `run()`
-gets `context.input_region`.
+Built in December 2026: `qaboard/run_annotations.py`.
 
 - **`annotations: {sets, labels}` in a batch chooses what its runs receive**, not which inputs run: an input without any of these annotations runs too,
   with an empty list. Without this, a detector would never be measured on images that have nothing to find.
@@ -66,8 +65,17 @@ gets `context.input_region`.
 - **`one_run_per: annotation`** in the batch makes a run per annotation; the default is `input`. Then `context.annotation`, singular, is the one the run is about, and
   `context.annotations` still has all of them: simulate a crop, then look at what else is there. Without it, `context.annotation` is `None`.
 - **`context.annotation` replaces `context.input_region`**, with its labels, set and version next to its `region`. A region that a script made has a `region` only. We
-  don't keep the old name: nothing released has it.
-- The labels are then part of what makes a run another run. A long list goes to the run in a file, not in its command line.
+  didn't keep the old name: nothing released has it.
+- **What the batch asks is part of what makes a run another run, what the run got isn't.** `sets` and `labels` are in its parameters (`input_annotations`), next to the region
+  it's about. We first decided that the labels would be too. But then, once someone corrects a label, running the batch again on the same commit would leave the old run next to the new one, and the batch
+  would average scores against two ground truths. Instead, the run is done again in its place. Runs record what they got, `data.annotations` (100 at most) and `data.annotations_used`
+  (`{digest, count}` of all), so `--action-on-existing skip` does again those whose annotations changed, and comparisons say when the reference's run had others (`annotations_changed`):
+  their numbers are still compared.
+- **Personal sets count only when they're named**: with `noise/*` or no `sets`, the same batch would give other results to each person who starts it.
+- **`qa batch` asks once and gives each run its own** (`qa --annotations`: JSON, or a file when it's long, or compressed when the runner shares no folder), rather than each run asking: all
+  runs of a batch use the same.
+- **Runs done again** (*Redo*) get the annotations of now, but the one they're about stays as it was: its region is in the run's parameters.
+- A collection's members about a region are a run of their region, also with `one_run_per: annotation`.
 - **Which files**: the endpoint finds a file's annotations however a run split its path between database and path: `/data` + `a/b.raw` is `/` + `data/a/b.raw`. It gives those of
   files the project never ran on to who could make the project see them (`runs.ingest`, `collections.write`): a first run needs its ground truth. Not files of a repository
   (a relative database), that are likely another's.
@@ -215,7 +223,7 @@ active (the sets seen are per user).
   `member_of` (`{input, region}`), and shows a crop by an SVG viewBox over the input's thumbnail (the 1024 px one when
   the region is small), clipped to the region: no server work, no new endpoint.
 - **Runs**: `qa batch` gives a crop's run its region as the extra parameter `input_region` (`{type: 'bbox', x, y, w, h}`), read with
-  `RunContext.input_region`. Being a parameter, it makes another run (folder, identity on the server) than the whole
+  `RunContext.annotation['region']`. Being a parameter, it makes another run (folder, identity on the server) than the whole
   input's or another region's, survives redo and runners. But it says what ran on, not how: it's left out of the settings
   that tell runs apart or that are tuned, like `roi` and `view` (`is_hidden` in `webapp/src/configurations/tokens.js`, `HIDDEN_KEYS` in
   `qaboard/matching.py`). The lists of tuning parameters also leave out regions by their usual names, like the Tuning page (`describes_input`

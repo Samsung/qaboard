@@ -29,6 +29,7 @@ from qaboard.utils import merge
 from qaboard.iterators import iter_inputs, resolve_aliases, recording_missing_inputs, resolving_collections_with, BATCH_FILE_SETTINGS
 from qaboard.conventions import deserialize_config, location_from_spec, Reason
 from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
+from qaboard.run_annotations import asking_annotations_with
 
 from backend.flask_app import app
 from backend.database import db_session
@@ -362,13 +363,14 @@ def collection_refs(value, refs=None) -> List[str]:
 def write_resolved_collections(files_batches, project_id) -> Optional[str]:
   """
   For `qa batch --list` with the project's code: the collections of the batch files, resolved as the current user,
-  in a temporary file (qaboard/input_collections.py:resolver_from_file reads it). Its path, None without collections.
+  in a temporary file (qaboard/input_collections.py:resolver_from_file reads it). Its path, None without collections nor annotations:
+  with a file, `qa` lists batches with `one_run_per: annotation` without asking us for their annotations (run_annotations.with_annotations).
   The caller removes it.
   Only the collections the project sees (its own and its ancestors'): the commit's code reads the file, and whoever
   pushed it may not read the other projects the viewer reads (they would name them to get their inputs).
   """
   refs = collection_refs([batches for _, batches in files_batches if batches])[:MAX_LISTED_COLLECTIONS]
-  if not refs:
+  if not refs and not any(isinstance(batch, dict) and ('annotations' in batch or 'one_run_per' in batch) for _, batches in files_batches if batches for batch in batches.values()):
     return None
   from qaboard.input_collections import CollectionError
   from ..inputs.collections import parse_ref, is_visible_from
@@ -624,10 +626,13 @@ def get_group():
         default_database = commit_database(get_default_database(input_settings, commit_interpolation_vars(project)), ci_commit)
         # batches' `collections` resolve here, not with a request to our own API (api/collections.py)
         from .collections import in_process_resolver
+        # and so do their annotations: `one_run_per: annotation`
+        from .input_facts import in_process_finder
         # databases in buckets connected for inputs (s3://...): listed here, with the project's bucket (bucket_inputs.py)
         from qaboard.bucket_inputs import listing_with
         from .. import bucket_inputs
         with recording_missing_inputs() as missing, resolving_collections_with(in_process_resolver(project_id)), \
+             asking_annotations_with(in_process_finder(project_id)), \
              listing_with(lambda url, prefix: bucket_inputs.listing(project_id, url, prefix)):
             tests = list(
                 iter_inputs(
@@ -651,7 +656,7 @@ def get_group():
 # `lab-db: &lab-db {linux: /mnt/lab, windows: //lab}`
 BATCH_KEYS = (
     'inputs', 'tests', 'configs', 'configurations', 'configuration', 'database', 'platform', 'type', 'runner',
-    'matrix', 'only', 'exclude', 'globs', 'glob', 'use_parent_folder',
+    'matrix', 'only', 'exclude', 'globs', 'glob', 'use_parent_folder', 'collections', 'annotations', 'one_run_per',
 )
 
 def describe_batches(files_batches):

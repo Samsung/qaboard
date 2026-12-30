@@ -594,10 +594,18 @@ export type Run = {
    */
   data: {
     /**
-     * The annotations the run is about, when its batch ran on a collection's crops. Absent for the others, and for
-     * older runs.
+     * The annotations the run used: the one it's about first, then those its batch gave it, at most 100. Absent for
+     * the others, and for older runs.
      */
     annotations?: Array<RunAnnotation>;
+    /**
+     * Of all the annotations it used: when two runs' digests differ, someone changed them in between. Absent when
+     * its batch gave it none.
+     */
+    annotations_used?: {
+      digest: string;
+      count: number;
+    };
     /**
      * The run is about a region of its input, and its code never read which: its results are the whole input's.
      * Absent otherwise.
@@ -789,6 +797,15 @@ export type Comparison = {
      * the same annotation's, else with the same region's, never with another area's.
      */
     reference_mismatch?: Record<string, any> | null;
+    /**
+     * Someone changed the annotations that the run and its reference run used, between the two: what differs may
+     * come from there. Absent otherwise. Empty when there are too many to count.
+     */
+    annotations_changed?: {
+      added?: number;
+      removed?: number;
+      changed?: number;
+    };
     test_input_path?: string;
     test_input_database?: string;
     label?: string | null;
@@ -1215,8 +1232,8 @@ export type IntervalRegion = {
 };
 
 /**
- * An annotation a run is about, as it was when the collection the run comes from was saved, and as the run got it:
- * it may have been moved or relabeled since. Its current state: `GET /inputs/{input_id}/facts`.
+ * An annotation a run used, as the run got it (as it was when the collection the run comes from was saved, when
+ * it's from one): it may have been moved or relabeled since. Its current state: `GET /inputs/{input_id}/facts`.
  */
 export type RunAnnotation = {
   /** The fact's public id. */

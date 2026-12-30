@@ -238,7 +238,8 @@ def settings_key(value: Any) -> tuple:
 
 # ---------------------------------------------------------------------------- runs about a region of their input
 
-# The parameter that says which (RunContext.input_region, qaboard/run.py): a collection's member about a region (a crop)
+# The parameter that says which (run() reads RunContext.annotation, qaboard/run.py): a collection's member about a region (a crop), or an annotation of a batch with
+# `one_run_per: annotation`
 INPUT_REGION = 'input_region'
 # What a region is, its `type`: a box in a picture, or some time of a sound or a video, maybe with a box
 # (docs/design/annotations-editor.md). backend/backend/inputs/facts.py checks what each has
@@ -269,11 +270,11 @@ def _box(region: Mapping) -> tuple:
   return ('interval', region['start'], region['end'], *box) if is_interval(region) else (region.get('type') or 'bbox', *box)
 
 def _annotation(run: Mapping) -> Mapping | None:
-  """The annotation whose region is the run's: a crop's run has one"""
+  """The annotation whose region is the run's: a crop's run has one, and maybe the others that its batch gave it, after it"""
   data = run.get('data')
   said = data.get('annotations') if isinstance(data, Mapping) else None
   found = [a for a in said if isinstance(a, Mapping)] if isinstance(said, list) else []
-  if len(found) > 1:
+  if len(found) > 1 or (found and is_region(found[0].get('region'))):
     box = _box(run['extra_parameters'][INPUT_REGION])
     found = [a for a in found if is_region(a.get('region')) and _box(a['region']) == box]
   return found[0] if found else None
