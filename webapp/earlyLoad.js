@@ -17,7 +17,7 @@ export function load_early(files, { pathname, search } = window.location, { vend
   // a project's home, /<project>: not the app's pages, people's, nor the projects' other pages (src/routing/route_paths.js). Those
   // of groups look the same: the app asks for the project too, to know
   const home = /^\/(?!(?:settings|admin|storage|activity|login|setup|verify-email|signup|reset-password|device|oauth|projects|~[^/]*|%7E[^/]*)(?:\/|$))(.+?)\/*$/i.exec(pathname)?.[1]
-  const is_home = !listed_page && home && !/\/(committer|dashboard|trends|history|milestone|admin|access|inputs|collections|runs)(\/|$)/.test(home)
+  const is_home = !listed_page && home && !/\/(committer|dashboard|trends|history|milestone|admin|access|inputs|annotations|collections|runs)(\/|$)/.test(home)
   const page = listed_page ?? (is_home ? 'project' : undefined), project = listed ?? home
   if (!page) return
   for (const href of files[page] ?? [])
