@@ -24,9 +24,8 @@ from .completion import complete_batches, complete_platforms, complete_input_typ
 from .completion import complete_runners, complete_actions_on_existing, complete_actions_on_pending
 from .completion import ACTIONS_ON_EXISTING, ACTIONS_ON_PENDING
 
-from .run import RunContext, INPUT_REGION
+from .run import RunContext, INPUT_ANNOTATIONS, INPUT_REGION
 from . import run_annotations
-from .run_annotations import INPUT_ANNOTATIONS
 
 from .conventions import make_batch_dir, make_batch_conf_dir, RUN_DIR_VARIABLE
 from .conventions import serialize_config, deserialize_config, get_settings
@@ -105,7 +104,7 @@ def log_config(command: str | None) -> None:
 @click.option('--label', '-l', default=default_batch_label, help="A name for these results, e.g. a tuning experiment: QA-Board shows them as their own batch.")
 @click.option('--tuning', multiple=True, help="Parameters given to run() (context.params), as JSON, e.g. '{\"threshold\": 0.5}'.")
 @click.option('--tuning-filepath', type=PathType(), multiple=True, help="A JSON file of parameters, like --tuning.")
-@click.option('--annotations', 'annotations_option', help="What `qa batch` gives the runs of a batch with `annotations` (context.annotations): JSON, or the path of a JSON file.")
+@click.option('--annotations', 'annotations_option', help="For `qa run`: its context.annotations, that `qa batch` gives the runs of a batch with `annotations`. JSON, or the path of a JSON file.")
 @click.option('--dryrun', is_flag=True, help="Only show what would be done.")
 # results are always shared (config.default_share): --share is accepted, for scripts that still give it
 @click.option('--share', 'share_flag', is_flag=True, hidden=True)
@@ -401,6 +400,10 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
       *ctx.obj.get("forwarded_args", []),
     ]
     run_context = RunContext.from_click_run_context(ctx, config)
+    if INPUT_ANNOTATIONS in run_context.extra_parameters and 'annotations' not in ctx.meta:
+      # it would replace the run that had them
+      ui.fail("This run is one of a batch with `annotations`, and its command doesn't have them: its results would be scored against nothing.",
+              hint="Start it with `qa batch`, or copy the whole command it prints, with its --annotations.")
     keep_previous = keep_previous or 'QABOARD_RUN_KEEP' in os.environ
 
     # Results saved in the storage are not replaced in place: a run that is done again gets its own directory,
@@ -1861,6 +1864,8 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
   """
   from .config import config, subproject, default_input_type, uploads_files
   from .runners import runners, Job, JobGroup
+  if 'annotations' in ctx.meta:
+    raise click.UsageError("--annotations is for `qa run`. A batch chooses its own, with `annotations: {sets: labels/cars}` in its definition: https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs#annotations")
   if on_commit is not None:
     if save_runs:
       raise click.UsageError("--save-runs can't be used with --commit: QA-Board starts the batch, the runs aren't known here.")
@@ -1958,6 +1963,8 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
   to_notify: list = []
   # What --list and --save-runs print, in order: the jobs we start, and the runs we skip (as --list prints them)
   listed: list = []
+  # (batch, input, parameters) of all the runs of these batches, those we skip too
+  in_batches: list = []
   for run_context in inputs_iter:
     extra_parameters, input_forwarded_args = ctx.obj['extra_parameters'], forwarded_args
     if runs is not None:
@@ -1970,6 +1977,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
     for tuning_params, tuning_str, tuning_hash in iter_parameters(tuning_search, filetype=filetype, extra_parameters=extra_parameters):
       run_context.output_dir = run_output_dir(ctx.obj, run_context, tuning_params, tuning_hash, prefix_outputs_path)
       run_context.extra_parameters = run_parameters(tuning_params, input_forwarded_args)
+      in_batches.append((run_context.batch, run_context.rel_input_path.as_posix(), run_context.extra_parameters))
 
       if list_inputs:
         print(run_context.input_path)
@@ -2010,7 +2018,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
         run_context.platform = getattr(Runner, "platform")
       command = run_command(ctx.obj, run_context, 'run' if starts_run else action_on_existing, tuning_str if tuning_params else None,
                             input_forwarded_args, gives_output=bool(prefix_outputs_path),
-                            annotations=None if dryrun else run_annotations.as_option(run_context, Path(ctx.obj['batch_dir']), shares_folder=not (uploads_files and run_context.job_options['type'] == 'kubernetes')))
+                            annotations=run_annotations.as_option(run_context, Path(ctx.obj['batch_dir']), shares_folder=not (uploads_files and run_context.job_options['type'] == 'kubernetes'), dryrun=dryrun))
       if "QA_BATCH_QUIET" not in os.environ:
         click.secho(command, fg='cyan', err=True)
         click.secho(f"   {run_context.output_dir if run_context.output_dir.is_absolute else run_context.output_dir.relative_to(subproject)}", fg='blue', err=True)
@@ -2037,6 +2045,11 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
 
   # QA-Board knows the runs before they start
   create_runs(to_notify)
+
+  if runs is None and 'QA_BATCH_ONLY' not in os.environ and (gone := run_annotations.of_gone_annotations(in_batches, existing_outputs.values())):
+    from .words import plural
+    ui.warning(f"{plural(len(gone), 'run')} of before {'are' if len(gone) > 1 else 'is'} about annotations that were moved or deleted since, and still count in the results: {', '.join(gone[:5])}{'…' if len(gone) > 5 else ''}.",
+               hint="Use another --label to have only the runs of now.")
 
   if list_contexts:
     print(json.dumps(listed_runs(listed), indent=2))

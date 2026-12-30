@@ -65,8 +65,8 @@ describe('TableCompare', () => {
     expect(row_b).toHaveTextContent('failed');
   });
 
-  it('says when the reference run got other annotations: scores may differ because of them', () => {
-    const used = label => ({ data: { annotations: [{ id: 'a', labels: [label] }], annotations_used: { digest: label, count: 1 } } });
+  it("says when the reference run got other annotations, and doesn't compare their scores", () => {
+    const used = label => ({ data: { annotations: [{ id: 'a', labels: [label] }], annotations_used: { version: 1, digest: label, count: 1 } } });
     const { new_batch, ref_batch } = photos();
     const batches = (now, then) => ({
       new_batch: { ...new_batch, outputs: { 1: { ...new_batch.outputs[1], ...used(now) } } }, ref_batch: { outputs: { 2: { ...ref_batch.outputs[2], ...used(then) } } },

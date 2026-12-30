@@ -265,7 +265,7 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
 - `reference_mismatch` isn't `null` when the reference run isn't the same test (another input, configuration or
   platform): it says what differs.
 - `annotations_changed` (`{added, removed, changed}`) is there when someone changed the [annotations](/docs/batches-running-on-multiple-inputs#annotations) both
-  runs used, since the reference's: what differs may come from there.
+  runs used, since the reference's: their numbers aren't compared, and `metrics` leaves the pair out.
 
 <details>
 <summary>Every parameter, and the rest of the answer</summary>
@@ -360,7 +360,7 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
 | `deleted` | Its files were deleted. |
 | `output_type` | `optim_iteration` for the evaluations of an [automated tuning](/docs/auto-optimization). |
 | `output_dir_url` | Its folder, as a path on the server: see [Download a file](#download). |
-| `data` | What else the server knows: who sent it (`submitted_by`), the parameters it reported (`params`), who added which metrics (`added_metrics`), and the [annotations](/docs/batches-running-on-multiple-inputs#annotations) it used, as they were then (`annotations`: the one it's about first, 100 at most; `annotations_used`: how many there were, and a `digest` that changes when they do). |
+| `data` | What else the server knows: who sent it (`submitted_by`), the parameters it reported (`params`), who added which metrics (`added_metrics`), and the [annotations](/docs/batches-running-on-multiple-inputs#annotations) it used, as they were then (`annotations`: the one it's about first, 100 at most; `annotations_used`: how many there were, and a `digest` that changes when they do, to compare with those of the same `version`). |
 | `created_date`, `queued_at`, `started_at`, `finished_at` | When. |
 
 </details>

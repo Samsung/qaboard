@@ -27,7 +27,17 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Links copied from the file browser or the Runs page** don't have the layers. [S, behaviour]
 - **The commit page's filter** doesn't find runs by their region's labels, and Trends draw one line per input, whichever its region. [M, behaviour]
 
+- **From a set of annotations to a test**: nothing leads from the drawing page to a batch that uses the set. A **Run tests on this set…** that fills the form, or gives the YAML. [M, behaviour]
+- **The *Annotations changed* tag can't be clicked**: show what changed, and by whom (the audit log knows). [M, behaviour]
+- **The commit page's filter** has no "scored against annotations" nor "annotations changed". [S, behaviour]
+- **`--action-on-existing skip` on a new commit** reuses the previous attempt's local results without saying so. [S, behaviour]
+
 ### Inputs page and collections
+- **"Compare with flat" when it's already the reference** leads nowhere. [S, behaviour]
+- **1 to 9 don't change the label of the box just drawn** once its label field closed: they choose the next one's. [S, behaviour]
+- **Annotate this input** is offered for inputs that nobody can draw on (unreadable, or whose size isn't known). [S, behaviour]
+- **Draw into…** doesn't remember a set across projects. [S, behaviour]
+- **Set or collection?** Newcomers mix them up: a set has annotations, a collection has inputs or regions at a version. Say it where one makes either. [S, behaviour]
 - **Versions of a collection** are only compared with the one just before, and an old one can't be made the latest again. A moved region counts as "+1 −1". [M, behaviour]
 - **Words of undo**: "Deleted 5 regions" doesn't say that some were on another image. [S, behaviour]
 - **Without a mouse, no box on a video**: *Add region* is only on images. The times (`I` `O`) and a box's fields work with the keyboard. [S, behaviour]
@@ -68,9 +78,9 @@ inputs and collections in general are in [inputs.md](inputs.md).
 
 ### Tests on regions
 - **Results per label**: how a run on a whole image reports a number per region or per label, and a gate rule about one label ("no more cyclists missed"). [L, API]
-- **The gate doesn't say when annotations changed** (`annotations_changed`, that comparisons have): it can fail a change because someone added a box. Say it next to the verdict, or wait for the reference to run again? [S, behaviour]
+- **How to run the reference again when annotations changed**: the pages and the gate ask for it, and leave the runs out until then. A button next to *Annotations changed*, or the server does it by itself? [M, behaviour]
 - **After a region is redrawn, the old run stays in its batch**, and counts. The server can't tell that it isn't wanted (a collection can have both), and has no state for a run that's kept but not
-  counted. `qa batch` knows all the regions of the batch: it could say which runs they replace. [M, behaviour]
+  counted. `qa batch` says which runs are about annotations that are gone (not for collections): should it take them out? [M, behaviour]
 - **Boxes logged from memory** don't show on the run's saved output, whose bytes differ. `qaboard.Image(..., of="output.png")` could say which file they're about: never a guess. [S, API]
 - **Logging images with boxes from `qa run`** means writing `media.jsonl`: `context.log()`, like `start_run()`'s? [M, API]
 - **Matching detections with the ground truth** (found, missed, false alarms). Today, the code says it by logging its boxes in groups. [L, behaviour]

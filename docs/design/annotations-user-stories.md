@@ -47,7 +47,6 @@ The saved area is in the image's own pixels, so other teams can use it without k
 **What she writes.** Her batch picks areas by set and label:
 
 ```yaml
-# decided, not built yet
 noise-check:
   inputs: [night/*.raw]
   annotations:
@@ -59,9 +58,9 @@ noise-check:
 **What her run receives.** The image and the area:
 
 ```python
-# decided, not built yet. context.annotations has all those of the image that the batch chose
+# context.annotations has all those of the image that the batch chose
 def run(context):
-    area = context.annotation.region   # {type: 'bbox', x, y, w, h}
+    area = context.annotation['region']   # {type: 'bbox', x, y, w, h}
     image = load(context.input_path)
     crop = image[area['y']:area['y'] + area['h'], area['x']:area['x'] + area['w']]
     return {'noise': measure_noise(denoise(crop))}

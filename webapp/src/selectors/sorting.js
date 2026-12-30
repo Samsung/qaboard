@@ -9,7 +9,7 @@ import { get as _get } from "es-toolkit/compat";
 import { runName, is_pipeline } from "../utils/runName";
 import { configurationSummary } from "../configurations/tokens";
 import { diff_cell, is_absolute } from "../utils/compare";
-import { compared_run } from "../utils/runArea";
+import { compared_run } from "../utils/annotationsChange";
 import { misses_targets } from "../metrics/missed";
 import { compare_attention } from "./attention";
 /** @import { Attention, ComparedRun, MetricInfo, Run, RunRef } from "../api/types" */

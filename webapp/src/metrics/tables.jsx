@@ -34,7 +34,7 @@ import { OpenRunButton, useOpenRuns, useRunRow } from "./metricsTable/openRuns";
 import { misses_targets, missed_text } from "./missed";
 import { MissedTag } from "../components/MissedTags";
 import { key_metrics } from "./keyMetrics";
-import { compared_run } from "../utils/runArea";
+import { compared_run } from "../utils/annotationsChange";
 import { is_number } from "../utils/types";
 
 
@@ -73,9 +73,9 @@ const RowHeaderCell = ({ output, output_ref, metrics, opens }) => {
       <MissedTag output={output} metrics={metrics}/>
       <RunBadges output={output}></RunBadges>
       <PlatformTag platform={output.platform}/>
-      <ConfigurationsTags configurations={output.configurations} tuning={output.extra_parameters} mismatch={output.reference_mismatch}/>
-      <MismatchTags mismatch={output.reference_mismatch} configurations={output.configurations} tuning={output.extra_parameters}/>
       <AnnotationsChangedTag output={output} output_ref={output_ref}/>
+      <MismatchTags mismatch={output.reference_mismatch} configurations={output.configurations} tuning={output.extra_parameters}/>
+      <ConfigurationsTags configurations={output.configurations} tuning={output.extra_parameters} mismatch={output.reference_mismatch}/>
       </span>
       {opens && <OpenRunButton output={output}/>}
     </div></th>

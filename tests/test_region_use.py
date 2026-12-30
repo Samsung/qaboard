@@ -19,6 +19,8 @@ REGION = {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4}
 NOT_READ = {
   'nothing': 'return {}',
   'other attributes': 'str(context.input_path); context.output_dir; context.dryrun; context.forwarded_args; context.platform; context.input',
+  'all the settings: the region is not one': 'print(context.params, context.configs); flags = {**context.params}',
+  'parameters by name': '"gain" in context.extra_parameters, context.extra_parameters.get("strength")',
   'settings by name': 'a = context.params["gain"], context.params.get("strength", 1), "raw" in context.configs, "x" not in context.params',
   'settings by name, from a variable': 'params = context.params\n  gain = params["gain"] if "gain" in params else params.get("strength")',
   'all those of its input': '[a["labels"] for a in context.annotations or []]',
@@ -27,21 +29,20 @@ NOT_READ = {
 UNSURE = {
   'read': 'context.annotation',
   'read by the name of the attribute': 'getattr(context, "annotation")',
-  'read by name': 'context.params["input_region"]',
+  'read by name': 'context.extra_parameters["input_region"]',
   'read by name, or not': 'context.extra_parameters.get("input_region")',
   'for some inputs': 'if context.input_path.name == "b.png": context.annotation',
   'the words, for another process': 'command = "tool --box {input_region}"',
-  'passed on': 'command(context.params)\n\ndef command(params): pass',
-  'merged': 'flags = {**context.params}',
-  'filtered': 'flags = {k: v for k, v in context.params.items() if k == "gain"}',
+  'passed on': 'command(context.extra_parameters)\n\ndef command(params): pass',
+  'merged': 'flags = {**context.extra_parameters}',
+  'filtered': 'flags = {k: v for k, v in context.extra_parameters.items() if k == "gain"}',
   'written': 'import json; json.dumps(context.extra_parameters)',
-  'each configuration': 'for config in context.configs: pass',
-  'by a name we do not know': 'name = "gain"; context.params[name]',
-  'a variable passed on': 'params = context.params; params["gain"]; print(params)',
-  'a variable set twice': 'p = context.params; p["gain"]; p = {}',
-  'the variables of the function': 'gain = context.params["gain"]; "{gain}".format(**locals())',
-  'by the name of the attribute': 'getattr(context, "params")["gain"]',
-  'in a lambda': '(lambda: context.params["gain"])()',
+  'by a name we do not know': 'name = "gain"; context.extra_parameters.get(name)',
+  'a variable passed on': 'params = context.extra_parameters; params.get("gain"); print(params)',
+  'a variable set twice': 'p = context.extra_parameters; p.get("gain"); p = {}',
+  'the variables of the function': 'gain = context.extra_parameters.get("gain"); "{gain}".format(**locals())',
+  'by the name of the attribute': 'getattr(context, "extra_parameters").get("gain")',
+  'in a lambda': '(lambda: context.extra_parameters.get("gain"))()',
   'the whole context': 'context.obj',
   'all its attributes': 'vars(context)',
   'as a dict': 'import dataclasses; dataclasses.asdict(context)',
@@ -114,7 +115,7 @@ class TestWhatRunReads(unittest.TestCase):
   def test_the_code_gets_the_same_values(self):
     context = self.context(input_region=REGION)
     self.assertIsInstance(context, RunContext)
-    self.assertEqual((context.annotation['region'], context.params, type(context.params)), (REGION, {'gain': 2, 'input_region': REGION}, dict))
+    self.assertEqual((context.annotation['region'], context.params, type(context.params)), (REGION, {'gain': 2}, dict))
 
 
 class TestCommands(unittest.TestCase):

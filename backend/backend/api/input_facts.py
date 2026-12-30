@@ -489,6 +489,9 @@ def facts_found(body: dict):
   limit = body.get('limit', MAX_FACTS_FOUND)
   if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_FACTS_FOUND:
     raise FactError(f"`limit` must be between 1 and {MAX_FACTS_FOUND:,}")
+  personal_sets = body.get('personal_sets', 'all')
+  if personal_sets not in ('all', 'named'):
+    raise FactError("`personal_sets` is all or named")
   if forbidden := require_project_access(None, project_id, 'project.read'):
     return None, forbidden
   viewer, scope = Viewer(), readable_scope(project_id)
@@ -497,7 +500,7 @@ def facts_found(body: dict):
   if input_ids is None or names is not None:
     # a set the project lists exists, even without facts on these inputs
     known.update((row['id'], row) for row in facts.sets_of(prefixes(project_id), scope, viewer.user_id, archived=True))
-  chosen, missing = choose_sets(list(known.values()), names)
+  chosen, missing = choose_sets(list(known.values()), names, personal_sets)
   # an empty list of labels asks for none
   found = [] if labels == [] else facts.find_facts(
     [row['id'] for row in chosen], scope, prefixes(project_id), viewer.user_id, input_ids=input_ids, labels=labels,

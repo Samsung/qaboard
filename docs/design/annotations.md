@@ -69,9 +69,16 @@ Built in December 2026: `qaboard/run_annotations.py`.
 - **What the batch asks is part of what makes a run another run, what the run got isn't.** `sets` and `labels` are in its parameters (`input_annotations`), next to the region
   it's about. We first decided that the labels would be too. But then, once someone corrects a label, running the batch again on the same commit would leave the old run next to the new one, and the batch
   would average scores against two ground truths. Instead, the run is done again in its place. Runs record what they got, `data.annotations` (100 at most) and `data.annotations_used`
-  (`{digest, count}` of all), so `--action-on-existing skip` does again those whose annotations changed, and comparisons say when the reference's run had others (`annotations_changed`):
-  their numbers are still compared.
-- **Personal sets count only when they're named**: with `noise/*` or no `sets`, the same batch would give other results to each person who starts it.
+  (`{version, digest, count}` of all), so `--action-on-existing skip` does again those whose annotations changed, and comparisons say when the reference's run had others (`annotations_changed`).
+- **Numbers against two ground truths aren't compared.** We first did, with a warning. But the same code then looks better or worse, and the gate blocked changes because someone had added a box. These pairs
+  are now left out of averages, totals and relative gate rules, like regions redrawn since (`is_comparable` in `qaboard/matching.py`, `compared_run` in the web app), and the pages and the gate say how many.
+  Limits on the values themselves (`min`, `max`) still count them. Running the reference again brings them back.
+- **What counts as a change** is what a score depends on: which annotations, their regions, their labels. Not their descriptions, colors, the order of the labels nor the set's name. For a run
+  about a region, only those that overlap it. `annotations_used` has a `version`, of what the digest reads.
+- **`sets` is required**: everyone sees new sets by default, so with "all of them" a note that someone leaves on an image would change results.
+- **Two annotations at the same place are two runs**: `input_region` has the annotation's id too, with `one_run_per: annotation`.
+- **Personal sets count only when they're named**, and no shared set has that name: with `noise/*`, the same batch would give other results to each person who starts it. The server chooses
+  (`personal_sets: named`), as it knows all the sets.
 - **`qa batch` asks once and gives each run its own** (`qa --annotations`: JSON, or a file when it's long, or compressed when the runner shares no folder), rather than each run asking: all
   runs of a batch use the same.
 - **Runs done again** (*Redo*) get the annotations of now, but the one they're about stays as it was: its region is in the run's parameters.
@@ -225,7 +232,7 @@ active (the sets seen are per user).
 - **Runs**: `qa batch` gives a crop's run its region as the extra parameter `input_region` (`{type: 'bbox', x, y, w, h}`), read with
   `RunContext.annotation['region']`. Being a parameter, it makes another run (folder, identity on the server) than the whole
   input's or another region's, survives redo and runners. But it says what ran on, not how: it's left out of the settings
-  that tell runs apart or that are tuned, like `roi` and `view` (`is_hidden` in `webapp/src/configurations/tokens.js`, `HIDDEN_KEYS` in
+  that tell runs apart or that are tuned (nor `context.params`: code reads `context.annotation`), like `roi` and `view` (`is_hidden` in `webapp/src/configurations/tokens.js`, `HIDDEN_KEYS` in
   `qaboard/matching.py`). The lists of tuning parameters also leave out regions by their usual names, like the Tuning page (`describes_input`
   in `webapp/src/utils/runArea.js`).
 - **From Python**, `qaboard.start_run(item)` with an item of a collection, or `start_run(input, region={x, y, w, h})`, makes the same run

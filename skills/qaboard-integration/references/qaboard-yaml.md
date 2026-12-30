@@ -57,13 +57,13 @@ ci:                           # qa batch ci
   matrix: {model: [fp32, int8]}   # expands '${matrix.model}' in configs/platform: one run per combination
   lsf: {max_memory: 3072}     # optional: a runner's settings for this batch's runs
   collections: [night/hard-cases@2]   # optional: inputs, or regions of inputs, saved in the web app
-  annotations: {sets: labels/cars, labels: [car, van]}   # optional: what people marked on each input, for context.annotations. {}: all
+  annotations: {sets: labels/cars, labels: [car, van]}   # optional: what people marked on each input, for context.annotations. `sets` is required
   one_run_per: annotation     # optional: a run for each of these, context.annotation. Default: input
 aliases:
   all: [ci, nightly]          # qa batch all
 ```
 `annotations` don't choose the inputs: one without any runs with `[]`, but not with `one_run_per: annotation`. When someone changes one, its runs are
-done again in place, also with `--action-on-existing skip`. https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs#annotations
+done again in place, also with `--action-on-existing skip`. The reference must run again too: until then, comparisons and the gate leave these runs out. https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs#annotations
 
 Reuse with YAML anchors; select inputs by metadata; several files: https://samsung.github.io/qaboard/docs/batches-advanced
 

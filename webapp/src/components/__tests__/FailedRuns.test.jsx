@@ -115,11 +115,15 @@ describe("the runs about a region whose code didn't read which one", () => {
   });
 
   it('says when the reference run got other annotations', () => {
-    const used = (id, label) => ({ ...finished(id, undefined), data: { annotations: [{ id: 'a', labels: [label] }], annotations_used: { digest: label, count: 1 } } });
+    const used = (id, label) => ({ ...finished(id, undefined), data: { annotations: [{ id: 'a', labels: [label] }], annotations_used: { version: 1, digest: label, count: 1 } } });
     const { unmount } = renderWithProviders(<OutputTags output={used(1, 'van')} output_ref={used(2, 'car')}/>);
     expect(screen.getByText('Annotations changed')).toBeInTheDocument();
     unmount();
     renderWithProviders(<OutputTags output={used(1, 'van')} output_ref={used(2, 'van')}/>);
+    expect(screen.queryByText('Annotations changed')).not.toBeInTheDocument();
+    // its area was redrawn too: said once
+    renderWithProviders(<OutputTags output={used(1, 'van')} output_ref={used(2, 'car')} mismatch={{ region: { x: 0, y: 0, w: 9, h: 9, redrawn: true } }}/>);
+    expect(screen.getByText('Area redrawn')).toBeInTheDocument();
     expect(screen.queryByText('Annotations changed')).not.toBeInTheDocument();
   });
 });

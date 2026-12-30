@@ -490,10 +490,13 @@ def region_of(region) -> dict | None:
 
 
 def annotation_in(run: dict[str, Any]) -> dict[str, Any] | None:
-  """The annotation a run of a runs file is about, as QA-Board kept it (payloads.RUN_DATA_FIELDS): the first with the run's region"""
-  region = region_of((run.get('extra_parameters') or {}).get(INPUT_REGION))
-  said = run.get('annotations')
-  found = next((a for a in (said if isinstance(said, list) else []) if isinstance(a, dict) and region and region_of(a.get('region')) == region), None)
+  """The annotation a run of a runs file is about, as QA-Board kept it (payloads.RUN_DATA_FIELDS): the one the run's region names, else the first with this region"""
+  parameter = (run.get('extra_parameters') or {}).get(INPUT_REGION)
+  region = region_of(parameter)
+  if region is None or not isinstance(parameter, dict):
+    return None
+  said = [a for a in run.get('annotations') or [] if isinstance(a, dict)] if isinstance(run.get('annotations'), list) else []
+  found = next((a for a in said if a.get('id') is not None and a['id'] == parameter.get('annotation')), None) or next((a for a in said if region_of(a.get('region')) == region), None)
   return {'labels': [], **found} if found else None
 
 

@@ -16,7 +16,7 @@ Annotations from Python: the regions people marked on inputs, in sets (docs/desi
 Only reads. To write them: the HTTP API, `/inputs/<id>/facts`.
 """
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Union
+from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Union
 
 from .input_collections import CollectionError, CollectionInput, CollectionNotFound, _call, _input_from, current_project
 from .run_annotations import asking
@@ -33,7 +33,7 @@ Names = Union[str, Sequence[str], None]
 
 def find(sets: Names = None, *, labels: Names = None, inputs: "Optional[Iterable[Union[InputLike, CollectionInput]]]" = None,
          database: Union[str, Path, None] = None, project: Optional[str] = None, server: Optional[str] = None, token: Optional[str] = None,
-         _keeps_set: Optional[Callable[[Dict[str, Any]], bool]] = None) -> Iterator[CollectionInput]:
+         _for_a_batch: bool = False) -> Iterator[CollectionInput]:
   """
   The regions people marked on the project's inputs: items like those of collections, by input, each with its `region`:
   {type: 'bbox', x, y, w, h} in the input's pixels, or {type: 'interval', start, end} in seconds of a sound or a video (with x, y, w, h
@@ -53,14 +53,17 @@ def find(sets: Names = None, *, labels: Names = None, inputs: "Optional[Iterable
     query['sets'] = _names(sets)
   if labels is not None:
     query['labels'] = _names(labels)
+  if _for_a_batch:
+    # one's own sets, only by their name, and when no shared set has it: else the runs would depend on who starts the batch
+    query['personal_sets'] = 'named'
   if inputs is None:
-    yield from _pages(query, project, server, token, _keeps_set)
+    yield from _pages(query, project, server, token)
     return
   files = _files(inputs, database, project, server, token)
   # two names of a file can be in two requests
   seen: Set[Any] = set()
   for start in range(0, len(files), CHUNK):
-    for item in _pages({**query, "inputs": files[start:start + CHUNK]}, project, server, token, _keeps_set):
+    for item in _pages({**query, "inputs": files[start:start + CHUNK]}, project, server, token):
       if item.region and item.region['fact'] not in seen:
         seen.add(item.region['fact'])
         yield item
@@ -98,7 +101,7 @@ def _file(item: "Union[InputLike, CollectionInput]", database: Union[str, Path, 
   return {"database": named['database'], "path": named['path']}
 
 
-def _pages(query: Dict[str, Any], project: str, server: Optional[str], token: Optional[str], keeps_set: Optional[Callable[[Dict[str, Any]], bool]] = None) -> Iterator[CollectionInput]:
+def _pages(query: Dict[str, Any], project: str, server: Optional[str], token: Optional[str]) -> Iterator[CollectionInput]:
   after, ask = None, asking.get()
   while True:
     body = {**query, **({"after": after} if after is not None else {})}
@@ -114,7 +117,7 @@ def _pages(query: Dict[str, Any], project: str, server: Optional[str], token: Op
     sets = {s['id']: s for s in page.get('sets') or []}
     inputs = {i['id']: i for i in page.get('inputs') or []}
     for fact in page.get('facts') or []:
-      if fact.get('region') and (keeps_set is None or keeps_set(sets[fact['set_id']])):
+      if fact.get('region'):
         yield _region(fact, sets[fact['set_id']], inputs[fact['input_id']])
     after = page.get('next')
     if after is None:

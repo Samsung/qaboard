@@ -32,7 +32,7 @@ from .base import (
 from .base import sign_test  # noqa: F401 (imported from here)
 from ..metric_directions import undeclared_definition
 from ..key_metrics import chosen_metrics, key_metrics, with_owners_definitions, with_key_metrics
-from ..matching import area_label, is_other_area, with_area, without_region
+from ..matching import area_label, is_comparable, is_other_area, with_area, without_region
 from ..metrics import DEFAULT_AGGREGATION, aggregation_of
 from ..run_annotations import change_words
 from ..results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
@@ -385,7 +385,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   tested = len([m for m in order[:max_metrics] if infos[m].get('smaller_is_better') is not None]) or 1
   # failed runs are left out of the averages by the server, unless the project counts them. Older servers don't say, and count them
   counts_failed = data.get('count_failed_runs') is not False
-  counted = [t for t in tests if (counts_failed or not (t.get('is_failed') or t.get('reference_is_failed'))) and not is_other_area(t)]
+  counted = [t for t in tests if (counts_failed or not (t.get('is_failed') or t.get('reference_is_failed'))) and is_comparable(t)]
   rows: List[Dict[str, Any]] = []
   for name in order:
     info = infos[name]
@@ -596,7 +596,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   if redrawn:
     lines.append(f"{len(redrawn)} test(s) aren't about the same area as their reference run (the annotation was redrawn since, or one of the two never read its region and ran on the whole input): their numbers aren't compared.")
   if relabeled := [t for t in tests if t.get('annotations_changed') is not None]:
-    lines.append(f"{len(relabeled)} test(s) got other annotations than their reference run (someone changed them since): what differs may come from there, not from the code. "
+    lines.append(f"{len(relabeled)} test(s) got other annotations than their reference run (someone changed them since): their numbers aren't compared. Run the reference again to compare them. "
                  f"E.g. {code(test_name(relabeled[0], index))}: {change_words(relabeled[0]['annotations_changed'])}.")
   lines.append('')
   lines.append("QA-Board doesn't measure noise: without a tolerance, don't call a small change of a noisy metric (latency...) an improvement "

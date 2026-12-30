@@ -64,6 +64,14 @@ describe('side_runs', () => {
     expect(warning({ platform: 'windows', region: { x: 1, y: 2, w: 3, h: 4, redrawn: true } })).toBe('≠ settings');
   });
 
+  test("a run whose annotations changed since a reference's says it, and isn't compared with it", () => {
+    const used = label => ({ data: { annotations: [{ id: 'a', labels: [label] }], annotations_used: { version: 1, digest: label, count: 1 } } });
+    const [now, then] = side_runs(sides, { ...new_run, reference_mismatch: null, ...used('van') }, { ...run('r1', { psnr: 40 }), ...used('car') });
+    expect(side_warning(then)).toBe('annotations changed');
+    const [cell, base] = metric_cells([{ ...now, output: { ...now.output, metrics: { psnr: 30 } } }, then], { key: 'psnr', smaller_is_better: false });
+    expect([cell.delta, cell.change, cell.is_best, base.is_best]).toEqual([undefined, undefined, false, false]);
+  });
+
   test('for runs started from code, other settings are no warning: trying some is their point', () => {
     const from_code = { ...new_run, data: { sdk: {} } };
     const warned = side_runs(sides, from_code, run('r1', { psnr: 30 }));
@@ -79,7 +87,7 @@ describe('side_runs', () => {
     new_run.reference_id = 'r1';
     const counts = sides.slice(1).map(side => match_counts(side, new_batch, ref_batch));
     expect(counts.map(c => [c.total, c.same, c.differ, c.missing])).toEqual([[2, 0, 1, 1], [2, 0, 0, 2], [2, 0, 1, 1], [2, 0, 0, 2]]);
-    expect(counts[2].differences).toEqual({ configurations: 1, platform: 1, test_input_path: 0, extra_parameters: 0, region: 0 });
+    expect(counts[2].differences).toEqual({ configurations: 1, platform: 1, test_input_path: 0, extra_parameters: 0, region: 0, annotations: 0 });
     expect(counts.map(match_summary)).toEqual(['1 ≠ config · 1 no run', '2 no run', '1 ≠ settings · 1 no run', '2 no run']);
     // the words of the runs' own warnings
     for (const [i, side] of sides.slice(1, 4).entries()) {

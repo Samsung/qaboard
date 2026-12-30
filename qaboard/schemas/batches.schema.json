@@ -110,12 +110,13 @@
     },
 
     "annotations": {
-      "description": "The annotations of its input that each run gets, `context.annotations`: e.g. the ground truth it computes a score with. They don't choose which inputs run. `{}` for all, but those of personal sets. https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs#annotations",
+      "description": "The annotations of its input that each run gets, `context.annotations`: e.g. the ground truth it computes a score with. They don't choose which inputs run. https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs#annotations",
       "type": "object",
       "properties": {
-        "sets": {"$ref": "#/$defs/names", "description": "Only those of these sets: `labels/cars`, `noise/*`, or a list. A personal set, only by its name."},
+        "sets": {"$ref": "#/$defs/names", "description": "Required, those of these sets: `labels/cars`, `noise/*`, or a list. A personal set, only by its name."},
         "labels": {"$ref": "#/$defs/names", "description": "Only those with this label, or one of these."}
       },
+      "required": ["sets"],
       "additionalProperties": false
     },
     "names": {

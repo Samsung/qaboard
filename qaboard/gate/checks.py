@@ -17,7 +17,7 @@ from .config import (
   is_pattern, matches, names_of_label, parse_config, parse_percentile, runs_text, section_label
 )
 from .report import format_percent, format_value, names_text, rule_label, rule_limit, rule_settings, runs_that, scope_text
-from ..matching import settings_key, with_area
+from ..matching import is_comparable, settings_key, with_area
 from ..metric_directions import guessed_direction
 from ..targets import describe
 from ..tolerance import in_own_unit, within_tolerance
@@ -289,8 +289,13 @@ def as_compared(tests: list[Test], metric: str) -> list[Test]:
   - when a run's series ends NaN or infinite, its metric is the last finite value, that isn't its result. The server says which
     (`not_finite`, `reference_not_finite`: {metric: since which step})
   - new tests have no reference run
+  - runs whose annotations people changed since the reference's, or redrew, didn't measure the same thing (is_comparable). They still count in limits on
+    the values themselves
   """
   def seen(test: Test) -> Test:
+    if not is_comparable(test):
+      # nor what they lost: without anything left to find, there's no recall
+      test = {**without_ref(test, metric), 'lost_metrics': None}
     if not (test.get('not_finite') or test.get('reference_not_finite') or 'new_test' in test):
       return test
     if metric in (test.get('not_finite') or {}):
@@ -609,6 +614,11 @@ def check_rule(rule: Rule, data: Data, tests: list[Test], local_metrics: dict[st
   if rule.needs_reference and only_reference_missing(data):
     return {**check, 'status': 'unknown', 'message': NO_REFERENCE}
 
+  if rule.needs_reference and (others := [t for t in tests if not is_comparable(t)]):
+    check['not_comparable'] = counted_list(others)
+    why = runs_that(len(others), "isn't compared, its annotations changed", "aren't compared, their annotations changed")
+    add_note(check, f"{why} since the reference ran: {first_names(others)}. Run the reference again to compare them")
+
   counted = tests if counts_failed_runs(data, rule) else counted_tests(tests, rule.metric, data)
   if not tests_values(counted, rule.metric)[0]:
     where = f"the runs {runs_text(rule)}" if rule.only_some_runs else "the new runs"
@@ -802,7 +812,11 @@ def check_changes(rule: Rule, check: Check, counted: list[Test], tests: list[Tes
   pairs = [(new, ref, test) for new, ref, test in values if new is not None and ref is not None]
   if not pairs:
     # the values are gone wherever the reference has some: check_rule says it, and fails
-    return check if check.get('lost_values') else nothing_to_compare(rule, check, tests, data)
+    if check.get('lost_values'):
+      return check
+    if check.get('not_comparable'):
+      return {**check, 'status': 'unknown', 'message': "the annotations of all the runs to compare changed since the reference ran: run it again"}
+    return nothing_to_compare(rule, check, tests, data)
   if no_limit:
     return {**check, 'status': 'unknown', 'message': no_limit}
   if either_way and not both_ways:

@@ -6,10 +6,11 @@ The annotations a batch gives its runs (docs/design/annotations.md, "Annotations
       annotations: {sets: labels/cars, labels: [car, van]}   # context.annotations
       one_run_per: annotation                                # context.annotation, and a run for each. Default: input
 
-- What it asks (`sets`, `labels`) is a parameter of its runs, `input_annotations`: another filter makes other runs.
-- What the runs got isn't in their parameters. If someone corrects a label, the same run is done again, and replaces the one before: its batch
+- What it asks (`sets`, `labels`) is a parameter of its runs, `input_annotations`: another filter makes other runs. With a run per annotation, the
+  region and the id of the one it's about are too (`input_region`): two annotations at the same place are two runs.
+- What else the runs got isn't in their parameters. If someone corrects a label, the same run is done again, and replaces the one before: its batch
   doesn't average results against two ground truths. The runs record it (`data.annotations`, `data.annotations_used`: payloads.py), so
-  `--action-on-existing skip` does again those whose annotations changed, and comparisons say when the reference's run had others.
+  `--action-on-existing skip` does again those whose annotations changed, and comparisons leave out of their numbers the pairs that had others.
 - `qa batch` asks the server once per batch, and gives each run its own with `qa --annotations`: all runs use the same, whatever changes meanwhile.
 """
 import base64
@@ -27,13 +28,11 @@ from typing import TYPE_CHECKING, Any
 
 import click
 
-from .matching import INPUT_REGION, is_region
+from .matching import INPUT_ANNOTATIONS, INPUT_REGION, area_label, is_region, regions_overlap
 
 if TYPE_CHECKING:
   from .run import RunContext
 
-# the parameter with what the batch asked: {"sets": [...], "labels": [...]}
-INPUT_ANNOTATIONS = 'input_annotations'
 ONE_RUN_PER = ('input', 'annotation')
 # What the web app shows of a run and what comparisons count: the server keeps as many (backend/inputs/facts.py). Runs get all of them
 MAX_KEPT = 100
@@ -42,6 +41,8 @@ MAX_ON_COMMAND_LINE = 1500
 # Linux refuses arguments of 128 KiB
 MAX_ARGUMENT = 120_000
 COMPRESSED = 'gzip:'
+# of what digest_of() reads: two digests only compare when they have the same
+DIGEST_VERSION = 1
 # how the server answers itself when it lists a batch's runs (backend/api/tuning.py), read by qaboard.annotations: the body of a request => its answer
 asking: ContextVar[Callable[[dict[str, Any]], dict[str, Any]] | None] = ContextVar('asking', default=None)
 
@@ -71,15 +72,19 @@ class Asked:
 def asked_by(batch: Mapping[str, Any], name: str | None) -> Asked | None:
   """The `annotations` and `one_run_per` of a batch, None without them. Raises a BatchError that says what's wrong"""
   from .iterators import BatchError
+  if 'annotations' not in batch and isinstance(batch.get('annotation'), (Mapping, str, list)):
+    raise BatchError(f'The batch "{name}" has `annotation`: write `annotations`.', name, key='annotation')
   if 'annotations' not in batch and 'one_run_per' not in batch:
     return None
   one_run_per = batch.get('one_run_per', 'input')
   if one_run_per not in ONE_RUN_PER:
     raise BatchError(f'The batch "{name}" has `one_run_per: {one_run_per}`: it is {" or ".join(ONE_RUN_PER)}.', name, key='one_run_per')
   if 'annotations' not in batch:
-    return Asked(one_run_per=one_run_per)
+    if one_run_per == 'input':
+      return None
+    raise BatchError(f'The batch "{name}" has `one_run_per: annotation`: say which ones, with `annotations: {{sets: labels/cars}}`.', name, key='one_run_per')
   value = batch['annotations']
-  example = 'write `annotations: {sets: labels/cars, labels: [car, van]}`, each optional, or `annotations: {}` for all'
+  example = 'write `annotations: {sets: labels/cars, labels: [car, van]}`. `labels` is optional'
   if not isinstance(value, Mapping):
     raise BatchError(f'The batch "{name}" has `annotations: {value}`: {example}.', name, key='annotations')
   if unknown := [str(key) for key in value if key not in ('sets', 'labels')]:
@@ -94,7 +99,11 @@ def asked_by(batch: Mapping[str, Any], name: str | None) -> Asked | None:
     if not isinstance(listed, list) or not listed or not all(isinstance(item, str) and item.strip() for item in listed):
       raise BatchError(f'The batch "{name}" has `{key}: {found}` in `annotations`, not a name or a list of names. Write those that YAML reads as numbers or dates in quotes.', name, key='annotations')
     return tuple(item.strip() for item in listed)
-  return Asked(gives=True, sets=names('sets'), labels=names('labels'), one_run_per=one_run_per)
+  sets = names('sets')
+  if sets is None:
+    # anyone's new set is seen by everyone: with all of them, a note that someone leaves on an image would change the results
+    raise BatchError(f'The batch "{name}" has `annotations` without `sets`: {example}.', name, key='annotations')
+  return Asked(gives=True, sets=sets, labels=names('labels'), one_run_per=one_run_per)
 
 
 # ---------------------------------------------------------------------------- annotations, as runs get them
@@ -116,7 +125,10 @@ def annotation_of(region: Any) -> dict[str, Any] | None:
 
 
 def digest_of(annotation: Mapping | None, annotations: Sequence[Mapping] | None) -> str | None:
-  """Changes when what a run got does. Not with the versions nor the colors: a box moved and put back is the same. None when it got none"""
+  """
+  Changes when what results depend on does: which annotations, their regions, their labels. Not with what people arrange around: their descriptions, their
+  colors, the order of the labels, the name of the set. A box moved and put back is the same. None when it got none. Changing what's read: DIGEST_VERSION
+  """
   if annotations is None and (annotation is None or annotation.get('id') is None):
     return None
   listed = None if annotations is None else sorted((_content(a) for a in annotations), key=lambda a: json.dumps(a, sort_keys=True))
@@ -124,19 +136,23 @@ def digest_of(annotation: Mapping | None, annotations: Sequence[Mapping] | None)
 
 
 def _content(annotation: Mapping | None) -> dict | None:
-  return None if annotation is None else {key: annotation.get(key) for key in ('id', 'set', 'labels', 'description', 'region') if annotation.get(key) is not None}
+  if annotation is None:
+    return None
+  region = annotation.get('region') or {}
+  return {'id': annotation.get('id'), 'labels': sorted(annotation.get('labels') or []),
+          'region': {key: region[key] for key in ('type', 'x', 'y', 'w', 'h', 'start', 'end') if region.get(key) is not None}}
 
 
 def told(annotation: Mapping | None, annotations: Sequence[Mapping] | None) -> dict[str, Any]:
   """
   What QA-Board is told of a run's annotations (payloads.RUN_DATA_FIELDS): `annotations`, the one it's about first, then the first others, and
-  `annotations_used`, {digest, count} of all of them. Nulls when it got none: the server then forgets those of before
+  `annotations_used`, {version, digest, count} of all of them. Nulls when it got none: the server then forgets those of before
   """
   about = [] if annotation is None or annotation.get('id') is None else [annotation]
   ids = {a.get('id') for a in about}
   listed = [*about, *(a for a in annotations or [] if a.get('id') not in ids)]
   digest = digest_of(annotation, annotations)
-  return {'annotations': [dict(a) for a in listed[:MAX_KEPT]] or None, 'annotations_used': {'digest': digest, 'count': len(listed)} if digest else None}
+  return {'annotations': [dict(a) for a in listed[:MAX_KEPT]] or None, 'annotations_used': {'version': DIGEST_VERSION, 'digest': digest, 'count': len(listed)} if digest else None}
 
 
 def same_as(run_context: 'RunContext', known: Mapping | None) -> bool:
@@ -151,7 +167,7 @@ def same_as(run_context: 'RunContext', known: Mapping | None) -> bool:
       before = json.loads((run_context.output_dir / 'run.json').read_text(encoding='utf-8')).get('annotations_used')
     except (OSError, ValueError, AttributeError):
       return False
-  return isinstance(before, Mapping) and before.get('digest') == digest
+  return isinstance(before, Mapping) and before.get('version') == DIGEST_VERSION and before.get('digest') == digest
 
 
 # ---------------------------------------------------------------------------- from the batch to its runs
@@ -185,15 +201,35 @@ def with_annotations(asked: Asked | None, contexts: Iterable['RunContext'], qato
       continue
     for annotation in on_input:
       made += 1
-      about = {key: value for key, value in annotation['region'].items() if key not in ('image_width', 'image_height')}
+      about = {**{key: value for key, value in annotation['region'].items() if key not in ('image_width', 'image_height')}, 'annotation': annotation['id']}
       yield replace(given, extra_parameters={**given.extra_parameters, INPUT_REGION: about}, annotation=dict(annotation))
   if contexts and (not made or (asked.gives and not any(found.values()))):
     from .ui import warning
     from .words import plural
     batch, inputs = contexts[0].batch, plural(len({name_of(c) for c in contexts}), 'input')
-    kept = 'that the batch keeps' if asked.parameter else 'in a set that everyone in the project sees'
-    warning(f'The batch "{batch}" has no annotations {kept} on its {inputs}' + (': no runs.' if not made else '.'),
-            hint="Its `annotations` choose their sets and labels. Your personal sets count only if you name them." if asked.gives else None)
+    names = lambda some: ', '.join(some or ())  # noqa: E731
+    labels = f" labeled {names(asked.labels)}" if asked.labels else ''
+    warning(f'The batch "{batch}" has no annotations{labels} from {names(asked.sets)} on its {inputs}' + (': no runs.' if not made else '.'),
+            hint="Check the labels, and that the regions are on these files, as the project's runs name them." if labels else "Check that the regions are on these files, as the project's runs name them.")
+
+
+def of_gone_annotations(runs: Sequence[tuple[str | None, str, Mapping]], known: Iterable[Mapping]) -> list[str]:
+  """
+  The runs that QA-Board has (`known`) of the batches of `runs`, [(batch, input, parameters)], with a run per annotation, whose annotation was moved or deleted since: no run of the batch replaces
+  them, and they still count in its results. Their names, for people
+  """
+  def key_of(path: str, parameters: Mapping | None) -> tuple | None:
+    region = (parameters or {}).get(INPUT_REGION)
+    return (path, json.dumps(region, sort_keys=True)) if is_region(region) and region.get('annotation') else None
+  question = lambda batch, parameters: (batch, json.dumps((parameters or {}).get(INPUT_ANNOTATIONS), sort_keys=True))  # noqa: E731
+  about = {(key, question(batch, parameters)) for batch, path, parameters in runs if (key := key_of(path, parameters))}
+  asked = {batch for _, batch in about}
+  found = []
+  for run in known:
+    key, batch = key_of(str(run.get('test_input_path')), run.get('extra_parameters')), question((run.get('data') or {}).get('batch'), run.get('extra_parameters'))
+    if key and batch in asked and (key, batch) not in about:
+      found.append(f"{run.get('test_input_path')} · {area_label(run)}")
+  return found
 
 
 def _whole(database: str, path: str) -> str:
@@ -235,11 +271,9 @@ def annotations_on(contexts: Sequence['RunContext'], asked: Asked, qatools_confi
   batch = contexts[0].batch
   files = [{'database': database, 'path': path} for database, path in dict.fromkeys(_file(context) for context in contexts)]
   found: dict[str, list[dict[str, Any]]] = {}
-  # one's own sets, only by their name: with `noise/*`, or all, the runs would depend on who starts the batch
-  keeps_set = lambda fact_set: fact_set.get('kind') != 'personal' or fact_set.get('name') in (asked.sets or ())
   try:
     for item in find(list(asked.sets) if asked.sets else None, labels=list(asked.labels) if asked.labels else None, inputs=files,
-                     project=_collection_project(qatools_config), _keeps_set=keeps_set):
+                     project=_collection_project(qatools_config), _for_a_batch=True):
       if annotation := annotation_of(item.region):
         found.setdefault(_whole(item.database, item.path), []).append(annotation)
   except CollectionError as e:
@@ -249,23 +283,24 @@ def annotations_on(contexts: Sequence['RunContext'], asked: Asked, qatools_confi
 
 # ---------------------------------------------------------------------------- qa --annotations
 
-def as_option(run_context: 'RunContext', folder: Path, shares_folder: bool = True) -> str | None:
+def as_option(run_context: 'RunContext', folder: Path, shares_folder: bool = True, dryrun: bool = False) -> str | None:
   """
   The value of `qa --annotations` for a run, None without annotations: JSON, or the path of a JSON file when it's long. The file is in `folder`, named by its content.
-  `shares_folder`: whether the machine that runs sees it, else the JSON is compressed
+  `shares_folder`: whether the machine that runs sees it, else the JSON is compressed. `dryrun`: too, without writing files, unless that's too long for a command
   """
   if run_context.annotations is None and (run_context.annotation is None or run_context.annotation.get('id') is None):
     return None  # a region that a script made is all in the run's parameters
   text = json.dumps({'annotation': run_context.annotation, 'annotations': run_context.annotations}, sort_keys=True, separators=(',', ':'))
   if len(text) <= MAX_ON_COMMAND_LINE:
     return text
-  if not shares_folder:
+  if not shares_folder or dryrun:
     compressed = COMPRESSED + base64.b64encode(gzip.compress(text.encode(), mtime=0)).decode()
-    if len(compressed) > MAX_ARGUMENT:
+    if len(compressed) > MAX_ARGUMENT and not shares_folder:
       from .iterators import BatchError
       raise BatchError(f'{run_context.rel_input_path} has {len(run_context.annotations or [])} annotations: too many to give a run on a machine that shares no folder with this one. '
                        'Choose fewer sets or labels in the `annotations` of the batch, or mount a shared folder.', run_context.batch, key='annotations')
-    return compressed
+    if len(compressed) <= MAX_ARGUMENT:
+      return compressed
   path = folder / 'annotations' / f"{hashlib.sha256(text.encode()).hexdigest()[:16]}.json"
   if not path.exists():
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -293,6 +328,8 @@ def from_option(value: str) -> tuple[dict | None, list[dict] | None]:
     raise ValueError(f"it isn't valid JSON: {e}") from None
   # a list: context.annotations, as people write it by hand
   annotation, annotations = (None, data) if isinstance(data, list) else (data.get('annotation'), data.get('annotations')) if isinstance(data, dict) else (None, 0)
+  if isinstance(data, dict) and not data.keys() & {'annotation', 'annotations'}:
+    annotations = 0  # a batch's {sets, labels}, a COCO file...
   is_annotation = lambda a: isinstance(a, dict) and is_region(a.get('region'))
   if not (annotations is None or (isinstance(annotations, list) and all(map(is_annotation, annotations)))) or not (annotation is None or is_annotation(annotation)):
     raise ValueError('expected a list of annotations, [{"labels": ["car"], "region": {"type": "bbox", "x": 0, "y": 0, "w": 8, "h": 8}}]')
@@ -304,17 +341,22 @@ def from_option(value: str) -> tuple[dict | None, list[dict] | None]:
 def annotations_change(run: Mapping, reference: Mapping) -> dict[str, int] | None:
   """
   How the annotations of a run differ from its reference run's (dicts like the API's): {added, removed, changed}, None when they had the same, or when one of
-  them had none. {} when they differ but one has more than what we keep. Like the web app's (webapp/src/utils/annotationsChange.js), tested on
+  them had none. A run about a region only counts those that overlap it: a box moved elsewhere in the image doesn't change what's there.
+  {} when they differ but one has more than what we keep. Like the web app's (webapp/src/utils/annotationsChange.js), tested on
   tests/fixtures/annotations-change.json
   """
   data, before = run.get('data') or {}, reference.get('data') or {}
   used, used_before = data.get('annotations_used'), before.get('annotations_used')
-  if not isinstance(used, Mapping) or not isinstance(used_before, Mapping) or used.get('digest') == used_before.get('digest'):
+  if not isinstance(used, Mapping) or not isinstance(used_before, Mapping) or (used.get('version'), used.get('digest')) == (used_before.get('version'), used_before.get('digest')):
     return None
   listed, listed_before = data.get('annotations') or [], before.get('annotations') or []
   if len(listed) != used.get('count') or len(listed_before) != used_before.get('count'):
     return {}
+  about = (run.get('extra_parameters') or {}).get(INPUT_REGION)
   now, then = ({a.get('id'): _content(a) for a in found} for found in (listed, listed_before))
+  if is_region(about):
+    near = {a.get('id') for a in (*listed, *listed_before) if not is_region(a.get('region')) or regions_overlap(a['region'], about)}
+    now, then = ({id: said for id, said in found.items() if id in near} for found in (now, then))
   change = {
     'added': len(now.keys() - then.keys()), 'removed': len(then.keys() - now.keys()),
     'changed': sum(now[id] != then[id] for id in now.keys() & then.keys()),

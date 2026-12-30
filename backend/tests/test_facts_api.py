@@ -268,9 +268,9 @@ def test_what_is_kept_of_a_box():
 
 def test_what_a_run_says_of_all_its_annotations():
   from backend.inputs.facts import annotations_used_of_run
-  used = {'digest': '0123456789abcdef', 'count': 300}
+  used = {'version': 1, 'digest': '0123456789abcdef', 'count': 300}
   assert annotations_used_of_run({**used, 'more': 1}) == used
-  for wrong in (None, 'x', {}, {**used, 'digest': '<b>'}, {**used, 'count': -1}, {**used, 'count': True}, {'digest': used['digest']}):
+  for wrong in (None, 'x', {}, {**used, 'digest': '<b>'}, {**used, 'count': -1}, {**used, 'count': True}, {**used, 'version': '1'}, {'digest': used['digest'], 'count': 300}):
     assert annotations_used_of_run(wrong) is None
 
 
@@ -649,6 +649,16 @@ def test_choose_sets():
   assert chosen([' truth ']) == ([1, 2], []) and chosen(['old']) == ([4], []) and chosen(['ol*']) == ([], ['ol*'])
   # a name with a pattern's characters is a name first
   assert chosen(['a[1]']) == ([5], []) and chosen(['noise/*', 'n*']) == ([6], []) and chosen(['Truth']) == ([], ['Truth'])
+
+
+def test_batches_personal_sets_only_by_their_name():
+  from backend.inputs.facts import choose_sets
+  rows = [everyones(id=1, name='labels/cars'), personal(id=2, name='labels/mine'), personal(id=3, name='labels/cars')]
+  chosen = lambda names: [row['id'] for row in choose_sets(rows, names, 'named')[0]]
+  # not with a pattern, nor instead of a shared one with the same name
+  assert chosen(['labels/*']) == [1] and chosen(['labels/cars']) == [1]
+  assert chosen(['labels/cars', ' labels/mine ']) == [1, 2]
+  assert choose_sets(rows, ['labels/*'])[0] == rows
 
 
 def test_names_of_file():

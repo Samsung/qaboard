@@ -95,6 +95,10 @@ def _visit(value, path: str, tokens: list[Token]):
     for key in js_keys(value):
       if not path and _is_hidden(key, value[key]):
         continue
+      # which annotations its batch asked for (qaboard/run_annotations.py): one setting
+      if not path and key == INPUT_ANNOTATIONS and isinstance(value[key], dict) and isinstance(value[key].get('sets'), list):
+        tokens.append(_param_token(key, value[key]))
+        continue
       _visit(value[key], f'{path}.{key}' if path else str(key), tokens)
   elif isinstance(value, list) and any(isinstance(v, dict) and v for v in value):
     for i, v in enumerate(value):
@@ -241,6 +245,8 @@ def settings_key(value: Any) -> tuple:
 # The parameter that says which (run() reads RunContext.annotation, qaboard/run.py): a collection's member about a region (a crop), or an annotation of a batch with
 # `one_run_per: annotation`
 INPUT_REGION = 'input_region'
+# The parameter with the annotations that the run's batch asked for (qaboard/run_annotations.py): {"sets": [...], "labels": [...]}
+INPUT_ANNOTATIONS = 'input_annotations'
 # What a region is, its `type`: a box in a picture, or some time of a sound or a video, maybe with a box
 # (docs/design/annotations-editor.md). backend/backend/inputs/facts.py checks what each has
 REGION_TYPES = ('bbox', 'interval')
@@ -303,6 +309,20 @@ def area_rank(area: Area | None, reference: Area | None) -> int | None:
 def is_redrawn(area: Area | None, reference: Area | None) -> bool:
   """Whether two runs about an annotation (area_rank 0) aren't about the same area: it was moved or resized, or one of them never read it"""
   return area is not None and reference is not None and area.box != reference.box
+
+def regions_overlap(a: Mapping, b: Mapping) -> bool:
+  """Whether two regions of an input have something in common. What one of them doesn't say (no box: the whole picture, no times: all of it) is no limit"""
+  apart = lambda start, end, other_start, other_end: end <= other_start or other_end <= start  # noqa: E731
+  if is_interval(a) and is_interval(b) and apart(a['start'], a['end'], b['start'], b['end']):
+    return False
+  return not (is_box(a) and is_box(b) and any(apart(a[x], a[x] + a[size], b[x], b[x] + b[size]) for x, size in (('x', 'w'), ('y', 'h'))))
+
+def is_comparable(test: Mapping) -> bool:
+  """
+  Whether a run of a comparison (backend/backend/compare.py) and its reference run measured the same thing: about the same area, with the same annotations.
+  Else their numbers aren't compared: they'd differ with the same code. Like compared_run in webapp/src/utils/annotationsChange.js
+  """
+  return not is_other_area(test) and test.get('annotations_changed') is None
 
 def is_other_area(test: Mapping) -> bool:
   """Whether a run of a comparison goes with a reference run about another area: its annotation was redrawn since, or one of the two never read its region. Their numbers aren't compared"""

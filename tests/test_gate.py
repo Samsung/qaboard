@@ -351,6 +351,24 @@ class TestGateRules(unittest.TestCase):
     self.assertEqual([check(limit)['status'] for limit in ('2 pts', '3.5 pts', '3%', '4%')], ['fail', 'pass', 'fail', 'pass'])
     self.assertEqual(gate_module().describe_check(check('2 pts')), 'passed, median: 3 pts worse (limit: 2 pts worse)')
 
+  def test_annotations_that_changed_since_the_reference(self):
+    """The same code would give other numbers: these runs aren't compared, and the gate names them"""
+    def checked(some, rule):
+      comparison = with_values(fixture_comparison(), 'psnr', 0.5)
+      for test in comparison['tests'] if some is None else comparison['tests'][:some]:
+        test['annotations_changed'] = {'added': 1, 'removed': 0, 'changed': 0}
+      return evaluate([{'metric': 'psnr', **rule}], comparison)['checks'][0]
+    self.assertNotIn('not_comparable', checked(0, {'max_regression': '1%'}))
+    some = checked(2, {'max_regression': '1%'})
+    self.assertEqual((some['status'], some['not_comparable']['count']), ('fail', 2))
+    self.assertIn("2 runs aren't compared, their annotations changed since the reference ran", str(some))
+    for rule in ({'max_regression': '1%'}, {'per_test_max_regression': '1%'}):
+      nothing_left = checked(None, rule)
+      self.assertEqual(nothing_left['status'], 'unknown')
+      self.assertIn('run it again', nothing_left['message'])
+    # limits on the values themselves are the same as ever
+    self.assertEqual(checked(None, {'min': 20})['status'], checked(0, {'min': 20})['status'])
+
   def test_missing_values(self):
     comparison = fixture_comparison()
     comparison['metrics']['runtime']['ref'] = {'median': None, 'count': 0, 'pass_rate': None}

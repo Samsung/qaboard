@@ -101,12 +101,13 @@ const MismatchTags = ({mismatch, configurations, tuning, input = true, config = 
 
 
 // People changed the annotations that both runs used, since the reference's
-const AnnotationsChangedTag = ({ output, output_ref }) => {
-  const change = annotations_change(output, output_ref);
+const AnnotationsChangedTag = ({ output, output_ref, mismatch = output?.reference_mismatch }) => {
+  // when it was redrawn, that's what it says
+  const change = area_change(mismatch) ? null : annotations_change(output, output_ref);
   return change && <div>
     <Tooltip content={<div>
       <h3>The reference run got other annotations: {change_words(change)}.</h3>
-      <p>Someone changed them since. What differs may come from there, not from the code: run the reference again to compare on the same.</p>
+      <p>Someone changed them since, so their numbers aren't compared: the same code would give others. Run the reference again to compare them.</p>
     </div>}>
       <Tag intent={Intent.WARNING} icon="not-equal-to" style={{ verticalAlign: 'baseline', marginLeft: "4px" }}>Annotations changed</Tag>
     </Tooltip>
@@ -330,7 +331,7 @@ const OutputTags = ({ output, mismatch, output_ref, style }) => {
     <RegionNotReadTag output={output} style={{ marginLeft: "5px" }}/>
     <LocalChangesTag output={output} output_ref={output_ref}/>
     <MismatchTags mismatch={mismatch} configurations={configurations} tuning={output.extra_parameters} input={false} config={!started_from_code(output)}/>
-    <AnnotationsChangedTag output={output} output_ref={output_ref}/>
+    <AnnotationsChangedTag output={output} output_ref={output_ref} mismatch={mismatch}/>
   </span>
 }
 

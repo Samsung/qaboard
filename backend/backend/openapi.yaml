@@ -2687,6 +2687,11 @@ paths:
                   items: {type: string}
                   description: "Names, or patterns like `noise/*`. By default all the sets you see, but the archived: those only answer to their exact name."
                 labels: {type: array, maxItems: 200, items: {type: string}, description: "Only the facts with at least one of these labels."}
+                personal_sets:
+                  type: string
+                  enum: [all, named]
+                  default: all
+                  description: "`named`: your personal sets only when `sets` has their exact name, and no shared set does. What batches ask, for their results not to depend on who starts them."
                 inputs:
                   type: array
                   maxItems: 5000
@@ -10174,9 +10179,10 @@ components:
               items: {$ref: "#/components/schemas/RunAnnotation"}
             annotations_used:
               type: object
-              description: "Of all the annotations it used: when two runs' digests differ, someone changed them in between. Absent when its batch gave it none."
-              required: [digest, count]
+              description: "Of all the annotations it used: when two runs' digests (of the same version) differ, someone changed them in between. Absent when its batch gave it none."
+              required: [version, digest, count]
               properties:
+                version: {type: integer, description: "Of what the digest reads: only digests of the same version compare."}
                 digest: {type: string}
                 count: {type: integer}
             region_not_read: {type: boolean, description: "The run is about a region of its input, and its code never read which: its results are the whole input's. Absent otherwise."}
@@ -10365,7 +10371,7 @@ components:
                 additionalProperties: true
               annotations_changed:
                 type: object
-                description: "Someone changed the annotations that the run and its reference run used, between the two: what differs may come from there. Absent otherwise. Empty when there are too many to count."
+                description: "Someone changed the annotations that the run and its reference run used, between the two: their numbers aren't compared, and `metrics` leaves the pair out. Absent otherwise. Empty when there are too many to count."
                 properties:
                   added: {type: integer}
                   removed: {type: integer}

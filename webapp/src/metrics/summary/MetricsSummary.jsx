@@ -14,7 +14,7 @@ import { unshown_changes } from "../metricsTable/stats";
 import { several_shown } from "../../comparison/sides";
 import { common_aggregation, summary_sides, uncounted_runs, unmatched_runs } from "../../comparison/summary";
 import { NonIdealState } from "../../components/states";
-import { ChosenMetrics, CountedRuns, FailedRuns, MixedParameters, parameter_sets } from "../SummaryNotes";
+import { ChosenMetrics, CountedRuns, FailedRuns, MixedParameters, NotComparable, parameter_sets } from "../SummaryNotes";
 import { chosen_metrics, key_metrics } from "../keyMetrics";
 import { is_number } from "../../utils/types";
 import { MetricHeader } from "../MetricTag";
@@ -107,7 +107,9 @@ export const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics
   const only_totals = selected_metrics.every(m => summary_aggregation(m) === 'sum');
   const leaves_out_new = !breakdown_by_tag && !several && outputs_ref.length > 0 && !only_totals;
   // (when their reference run failed, the line on failed runs says it)
-  const nb_new_alone = leaves_out_new ? outputs_new.filter((output, i) => !summary.refs[i] && !ref_batch.outputs[output.reference_id]?.is_failed).length : 0;
+  const nb_new_alone = leaves_out_new ? summary.added_up.filter(output => { const ref = ref_batch.outputs[output.reference_id]; return !ref || ref.is_pending; }).length : 0;
+  // they have a reference run, about another area or with other annotations
+  const nb_not_comparable = breakdown_by_tag || several ? 0 : outputs_new.length - summary.added_up.length;
   const counted_new = useMemo(
     () => leaves_out_new && !counts_all ? outputs_new.filter((_, i) => summary.refs[i]) : outputs_new,
     [leaves_out_new, counts_all, outputs_new, summary],
@@ -187,13 +189,14 @@ export const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics
         {!!onAggregation && <AggregationSelect metrics={defined_metrics} value={forced_aggregation} onChange={onAggregation}/>}
         {shows_counted_runs && <CountedRuns
           not_matched={not_matched}
-          nb_new_alone={nb_new_alone}
+          nb_new_alone={nb_new_alone + (counts_all ? nb_not_comparable : 0)}
           new_label={several?.[0].label ?? labels.new}
           reference_label={labels.reference}
           counts_all={counts_all}
           onChange={onCountsAll}
         />}
         {failed_runs}
+        {!counts_all && <NotComparable count={nb_not_comparable} reference_label={labels.reference}/>}
       </SummaryOptions>}
       {!no_runs_state && selected_metrics.length > 0 && <MixedParameters aggregation={aggregation} sides={mixed} onCompare={onCompareSets}/>}
       {!no_runs_state && selected_metrics.length > 0 && !!several && <SidesSummary sides={several} metrics={selected_metrics} counts_all={counts_all}/>}

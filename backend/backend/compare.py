@@ -374,7 +374,7 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
   """
   Per metric, {value, median, count, pass_rate} of the new and reference runs.
   - `value`: the Summary's, by `aggregation`. Each new run counts against the reference run it's matched with (`compared`: how
-    many): see compared_values. `pass_rate`: over all the new runs, and the reference runs matched, each once.
+    many), unless they weren't about the same area or didn't have the same annotations: see compared_values. `pass_rate`: over all the new runs, and the reference runs matched, each once.
   - `median`, `count`, and the medians' `delta` and `delta_relative`: for older `qa gate`, over all the reference's runs on the same
     inputs.
   Failed runs aren't in those numbers, unless `count_failed` (`count_failed_runs` in the project's settings). They are in `tests`.
@@ -404,9 +404,11 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
   matches = [matches_by_id[o['id']] for o in new]
   # the runs in the numbers, each with its reference run if that one counts too
   counted_ids = {o['id'] for o in new_counted}
-  # and it's about the same area: not one redrawn since
-  counted = [(o, output_ref if output_ref and (count_failed or not output_ref.get('is_failed')) and not (mismatch or {}).get('region') else None)
-             for o, (output_ref, mismatch) in zip(new, matches) if o['id'] in counted_ids]
+  # and it measured the same: not on an area redrawn since, nor against annotations that someone changed (is_comparable in qaboard/matching.py)
+  changes = {o['id']: annotations_change(o, output_ref) if output_ref and not (mismatch or {}).get('region') else None for o, (output_ref, mismatch) in zip(new, matches)}
+  other_truth = {o['id'] for o, (_, mismatch) in zip(new, matches) if (mismatch or {}).get('region') or changes[o['id']] is not None}
+  counted = [(o, output_ref if output_ref and (count_failed or not output_ref.get('is_failed')) and o['id'] not in other_truth else None)
+             for o, (output_ref, _) in zip(new, matches) if o['id'] in counted_ids]
   matched = list({output_ref['id']: output_ref for _, output_ref in counted if output_ref}.values())
 
   keys = metrics_with_numbers(new) if metrics is None else list(metrics)
@@ -421,7 +423,9 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
     new_median, ref_median = median(new_values), median(ref_values)
     aggregation = aggregation_of(m)
     paired = [pair for pair in ((number_of(o, key), number_of(output_ref, key)) for o, output_ref in counted) if None not in pair]
-    new_compared, ref_compared = compared_values(new_values, matched_values, paired, aggregation)
+    # totals: without the runs whose reference run isn't in the other one
+    summed = [o['metrics'][key] for o, _ in counted if o['id'] not in other_truth and is_number((o.get('metrics') or {}).get(key))]
+    new_compared, ref_compared = compared_values(summed if aggregation == 'sum' and matched_values else new_values, matched_values, paired, aggregation)
     new_value, ref_value = aggregate(new_compared, aggregation), aggregate(ref_compared, aggregation)
     summary[key] = {
       **m,
@@ -448,7 +452,7 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       elif is_number(new_value):
         cells[key] = {'new': new_value, 'ref': None, 'delta': None, 'delta_relative': None}
     not_finite, reference_not_finite = diverged_metrics(o, metrics), diverged_metrics(output_ref, metrics)
-    annotations_changed = annotations_change(o, output_ref) if output_ref else None
+    annotations_changed = changes[o['id']]
     lost_metrics = {key: value for key, value in results_of(output_ref or {}, metrics).items() if number_of(o, key) is None or key in not_finite}
     tests.append({
       'id': o['id'],
@@ -457,7 +461,7 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       'public_id': o.get('public_id'),
       'reference_public_id': output_ref.get('public_id') if output_ref else None,
       'reference_mismatch': mismatch,
-      # people changed the annotations that both used since the reference's run: part of the difference may come from there
+      # people changed the annotations that both used since the reference's run: their numbers aren't compared
       **({'annotations_changed': annotations_changed} if annotations_changed is not None else {}),
       **test_fields(o),
       # only when it's another one: a rule of the gate on some batches checked the reference run there

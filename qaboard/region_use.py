@@ -6,8 +6,8 @@ Never a false alarm, as wrong warnings hide the right ones: `not_read()` is True
 the region. It isn't when the code:
 - reads `context.annotation`, or only mentions it (`.annotation`, or the parameter `input_region`): code that runs in another process, or that reads it for some inputs
   only. Not `context.annotations`, all those of the input: it doesn't say which one the run is about;
-- may pass it on: it uses `context.params`, `configs` or `extra_parameters` for something else than the names it asks for
-  (`context.params["threshold"]`), e.g. to write a command line, or takes the whole context (`context.obj`, a copy).
+- may pass it on: it uses `context.extra_parameters` for something else than the names it asks for (`context.extra_parameters["threshold"]`), e.g. to
+  write a command line, or takes the whole context (`context.obj`, a copy). `context.params` and `configs` don't have the region.
 We don't replace the parameters by objects that know who reads them: projects save them as YAML, compare their type...
 What we can't see is a program that reads the run's run.json by itself: reading `context.annotation` in run() is then enough.
 """
@@ -24,7 +24,7 @@ from .matching import INPUT_REGION, is_interval, is_region
 from .run import RunContext
 from .words import plural
 
-PARAMETERS = {'params', 'configs', 'extra_parameters'}
+PARAMETERS = {'extra_parameters'}
 # everything about the run at once
 WHOLE = {'obj', 'asdict', 'click_context', '__dict__', '__getstate__', '__reduce_ex__', '__deepcopy__'}
 # they see all the variables of a function
@@ -91,8 +91,8 @@ def is_named(entrypoint=None) -> bool:
 
 def asks_by_name(filename: str, name: str, first_line: int) -> bool:
   """
-  Whether all a function does with the parameters is asking for some by their name, other than the region's: `context.params["x"]`,
-  `.get("x")`, `"x" in context.configs`, also from a variable: `params = context.params`. False when we can't tell
+  Whether all a function does with the parameters is asking for some by their name, other than the region's: `context.extra_parameters["x"]`,
+  `.get("x")`, `"x" in context.extra_parameters`, also from a variable: `params = context.extra_parameters`. False when we can't tell
   """
   try:
     tree = ast.parse(''.join(linecache.getlines(filename)))

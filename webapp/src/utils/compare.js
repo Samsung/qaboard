@@ -4,7 +4,7 @@
 // both are tested against tests/fixtures/metrics-compare.json. Change one, change the other.
 import { median } from "./numbers";
 import { has_tolerance, within_tolerance } from "./tolerance";
-import { compared_run } from "./runArea";
+import { compared_run } from "./annotationsChange";
 import { is_number } from "./types";
 
 /** @import { MetricDefinition } from "../api/schema" */
@@ -16,7 +16,7 @@ import { is_number } from "./types";
  * @template {Run} [R=Run]
  * @typedef {{ outputs: Record<string, R>, filtered?: { outputs: string[] } }} FilteredRuns
  */
-/** @typedef {{ outputs_new: ComparedRun[], outputs_ref: Run[], refs: Array<Run | undefined>, failed_new: ComparedRun[], failed_ref: Run[] }} SummaryOutputs */
+/** @typedef {{ outputs_new: ComparedRun[], outputs_ref: Run[], refs: Array<Run | undefined>, added_up: ComparedRun[], failed_new: ComparedRun[], failed_ref: Run[] }} SummaryOutputs */
 /**
  * delta, delta_relative: null too when a side has no value
  * @typedef {{ aggregation: Aggregation, new_value: number | null, ref_value: number | null, delta: number | null, delta_relative: number | null, tolerated?: boolean, new_pc_good: number | null, ref_pc_good: number | null }} SummaryStats
@@ -45,7 +45,8 @@ export const finished_runs = batch => (batch?.filtered?.outputs ?? [])
   .filter(o => !o.is_pending && o.output_type !== "optim_iteration");
 
 // The runs the Summary aggregates: the finished runs, and the reference runs they are matched with (`reference_id`, see
-// src/matching/match.js), like the Metrics diff. refs: for each new run, its own, or undefined (also when it's about another area). outputs_ref: those, each once.
+// src/matching/match.js), like the Metrics diff. refs: for each new run, its own, or undefined (also when it's about another area,
+// or when the annotations they used changed: compared_run). added_up: the new runs that totals count, without those. outputs_ref: those, each once.
 // The numbers are over them input by input: compared_values.
 // Runs that failed are left out, on both sides, unless count_failed: their metrics are what they sent before. failed_new,
 // failed_ref: those runs, each once, counted or not.
@@ -65,6 +66,7 @@ export const summary_outputs = (new_batch, ref_batch, { count_failed = false } =
   const refs = outputs_new.map(o => compared_run(o, reference_of(o))).map(o => o && counts(o) ? o : undefined);
   return {
     outputs_new, outputs_ref: /** @type {Run[]} */ ([...new Set(refs)].filter(Boolean)), refs,
+    added_up: outputs_new.filter(o => !reference_of(o) || compared_run(o, reference_of(o))),
     failed_new: finished.filter(o => o.is_failed),
     failed_ref: /** @type {Run[]} */ ([...new Set(finished.map(reference_of))].filter(o => o?.is_failed)),
   };
@@ -73,12 +75,15 @@ export const summary_outputs = (new_batch, ref_batch, { count_failed = false } =
 // The values of a metric that the Summary's numbers are over: { new_values, ref_values }. Input by input, each new run and the
 // reference run it's matched with. When a sweep has more runs on some inputs, the reference's count as often: if each run
 // equals its reference, nothing changed. New runs without one are left out, unless none has one.
-// Totals are over all the runs, each once: counts of tests add up.
+// Totals are over all the runs, each once: counts of tests add up. Without those whose reference run isn't compared, on neither side.
 // Like compared_values in backend/backend/compare.py.
-/** @type {(summary: Pick<SummaryOutputs, "outputs_new" | "outputs_ref" | "refs">, metric: NamedMetric) => { new_values: number[], ref_values: number[] }} */
-export const compared_values = ({ outputs_new, outputs_ref, refs }, metric) => {
+/** @type {(summary: Pick<SummaryOutputs, "outputs_new" | "outputs_ref" | "refs"> & { added_up?: ComparedRun[] }, metric: NamedMetric) => { new_values: number[], ref_values: number[] }} */
+export const compared_values = ({ outputs_new, outputs_ref, refs, added_up = outputs_new }, metric) => {
   const { key } = metric;
-  if (summary_aggregation(metric) === 'sum') return { new_values: metric_values(outputs_new, key), ref_values: metric_values(outputs_ref, key) };
+  if (summary_aggregation(metric) === 'sum') {
+    const ref_values = metric_values(outputs_ref, key);
+    return { new_values: metric_values(ref_values.length > 0 ? added_up : outputs_new, key), ref_values };
+  }
   const new_values = /** @type {number[]} */ ([]), ref_values = /** @type {number[]} */ ([]);
   outputs_new.forEach((output, i) => {
     const value = output.metrics?.[key], ref_value = refs[i]?.metrics?.[key];

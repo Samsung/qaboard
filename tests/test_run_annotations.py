@@ -14,7 +14,7 @@ from qaboard import run_annotations
 from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
 from qaboard.iterators import BatchError, iter_inputs, iter_runs
 from qaboard.run import RunContext
-from qaboard.run_annotations import annotations_change, as_option, asked_by, asking_annotations_with, change_words, from_option, of_redone, same_as, told
+from qaboard.run_annotations import annotations_change, as_option, asked_by, asking_annotations_with, change_words, from_option, of_gone_annotations, of_redone, same_as, told
 from tests.environment import outside_ci
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -89,23 +89,30 @@ class TestBatches(unittest.TestCase):
     self.assertEqual(len(self.server.asked), 1)
 
   def test_a_run_per_annotation(self):
-    runs = self.given({'inputs': self.INPUTS, 'annotations': {}, 'one_run_per': 'annotation'})
+    runs = self.given({'inputs': self.INPUTS, 'annotations': {'sets': 'labels/cars'}, 'one_run_per': 'annotation'})
     self.assertEqual([(r.input, r.annotation['labels'], r.extra_parameters['input_region']['x']) for r in runs], [('a.png', ['car'], 1), ('a.png', ['van'], 50), ('b.png', ['car'], 1)])
     # the others of the input too
     self.assertEqual([len(r.annotations) for r in runs], [2, 2, 1])
-    self.assertEqual(runs[0].extra_parameters, {'input_region': BOX, 'input_annotations': {}})
-    # it didn't ask for the others
-    runs = self.given({'inputs': self.INPUTS, 'one_run_per': 'annotation'})
-    self.assertEqual([(r.input, r.annotations) for r in runs], [('a.png', None), ('a.png', None), ('b.png', None)])
-    self.assertEqual(runs[0].extra_parameters, {'input_region': BOX})
+    self.assertEqual(runs[0].extra_parameters, {'input_region': {**BOX, 'annotation': '0000000000000001'}, 'input_annotations': {'sets': ['labels/cars']}})
+    # that says which one, not the project's settings
+    self.assertEqual((runs[0].params, runs[0].configs, runs[0].annotation['region']['x']), ({}, [], 1))
+
+  def test_two_annotations_at_the_same_place(self):
+    self.server.facts = [fact(1, 'a.png', str(self.database)), fact(2, 'a.png', str(self.database), label='van')]
+    runs = self.given({'inputs': ['a.png'], 'annotations': {'sets': 'labels/cars'}, 'one_run_per': 'annotation'})
+    self.assertEqual([r.annotation['labels'] for r in runs], [['car'], ['van']])
+    self.assertNotEqual(runs[0].extra_parameters, runs[1].extra_parameters)
+    # done again, each is about its own
+    specs = [{'input_path': 'a.png', 'database': str(self.database), 'extra_parameters': r.extra_parameters, 'annotations': told(r.annotation, r.annotations)['annotations'][::-1]} for r in runs]
+    self.assertEqual([r.annotation['labels'] for r in iter_runs(specs, 'default', 'linux', {'type': 'local'})], [['car'], ['van']])
 
   def test_personal_sets_only_by_their_name(self):
-    ids = lambda **asked: [a['id'][-1] for r in self.given({'inputs': ['a.png'], 'annotations': asked}) for a in r.annotations]
-    self.assertEqual(ids(), ['1', '2'])
-    self.assertEqual(ids(sets=['labels/cars', 'mine']), ['1', '2', '4'])
+    self.given({'inputs': ['a.png'], 'annotations': {'sets': ['labels/cars', 'mine']}})
+    # the server chooses, as it knows all the sets (choose_sets in backend/inputs/facts.py)
+    self.assertEqual((self.server.asked[0]['personal_sets'], self.server.asked[0]['sets']), ('named', ['labels/cars', 'mine']))
 
   def test_matrix_and_configurations(self):
-    runs = self.given({'inputs': ['a.png'], 'annotations': {'labels': 'van'}, 'matrix': {'configurations': ['x', 'y']}})
+    runs = self.given({'inputs': ['a.png'], 'annotations': {'sets': 'labels/cars', 'labels': 'van'}, 'matrix': {'configurations': ['x', 'y']}})
     self.assertEqual([(r.configurations, [a['labels'] for a in r.annotations]) for r in runs], [(['x'], [['van']]), (['y'], [['van']])])
     self.assertEqual(len(self.server.asked), 1)
     self.assertEqual(len(self.server.asked[0]['inputs']), 1)
@@ -113,8 +120,9 @@ class TestBatches(unittest.TestCase):
   def test_mistakes(self):
     for definition, says in (
       ({'annotations': 'labels/cars'}, 'annotations: {sets: labels/cars'), ({'annotations': None}, 'annotations: {sets'), ({'annotations': {'set': 'x'}}, 'unknown settings in `annotations`: set'),
-      ({'annotations': {'labels': [2024]}}, 'in quotes'), ({'annotations': {'labels': []}}, 'not a name'), ({'annotations': {'sets': None}}, 'empty `sets`'),
-      ({'one_run_per': 'frame'}, 'it is input or annotation'), ({'annotations': {'sets': 'labels/bikes'}}, "No set of annotations 'labels/bikes'"),
+      ({'annotations': {'sets': 'labels/cars', 'labels': [2024]}}, 'in quotes'), ({'annotations': {'sets': 'labels/cars', 'labels': []}}, 'not a name'), ({'annotations': {'sets': None}}, 'empty `sets`'),
+      ({'one_run_per': 'frame'}, 'it is input or annotation'), ({'one_run_per': 'annotation'}, 'say which ones'),
+      ({'annotation': {'sets': 'labels/cars'}}, 'write `annotations`'), ({'annotations': {}}, 'without `sets`'), ({'annotations': {'labels': 'car'}}, 'without `sets`'), ({'annotations': {'sets': 'labels/bikes'}}, "No set of annotations 'labels/bikes'"),
     ):
       with self.subTest(definition), self.assertRaises(BatchError) as raised:
         with mock.patch('qaboard.annotations._no_such_set', side_effect=lambda missing, *_: __import__('qaboard').input_collections.CollectionNotFound(f"No set of annotations {missing[0]!r}")):
@@ -125,23 +133,23 @@ class TestBatches(unittest.TestCase):
 
   def test_says_when_there_are_none(self):
     with mock.patch('qaboard.ui.warning') as warning:
-      self.assertEqual(self.given({'inputs': ['c.png'], 'annotations': {'labels': 'car'}, 'one_run_per': 'annotation'}), [])
-      self.assertIn('no annotations that the batch keeps on its 1 input: no runs', warning.call_args.args[0])
-      self.assertEqual(len(self.given({'inputs': ['c.png'], 'annotations': {}})), 1)
+      self.assertEqual(self.given({'inputs': ['c.png'], 'annotations': {'sets': 'labels/cars', 'labels': 'car'}, 'one_run_per': 'annotation'}), [])
+      self.assertIn('no annotations labeled car from labels/cars on its 1 input: no runs', warning.call_args.args[0])
+      self.assertEqual(len(self.given({'inputs': ['c.png'], 'annotations': {'sets': 'labels/cars'}})), 1)
       self.assertEqual(warning.call_count, 2)
 
   def test_when_the_server_lists_the_runs(self):
     # it doesn't need the annotations to know there is a run per input
-    self.assertEqual([r.input for r in self.runs({'inputs': self.INPUTS, 'annotations': {}})], self.INPUTS)
+    self.assertEqual([r.input for r in self.runs({'inputs': self.INPUTS, 'annotations': {'sets': 'labels/cars'}})], self.INPUTS)
     self.assertEqual(self.server.asked, [])
-    self.assertEqual(len(self.runs({'inputs': self.INPUTS, 'annotations': {}, 'one_run_per': 'annotation'})), 3)
+    self.assertEqual(len(self.runs({'inputs': self.INPUTS, 'annotations': {'sets': 'labels/cars'}, 'one_run_per': 'annotation'})), 3)
     # with the project's code, that can't ask: a run per input
     with mock.patch.dict(os.environ, {RESOLVED_COLLECTIONS_ENV: 'collections.json'}):
-      self.assertEqual([r.input for r in self.runs({'inputs': self.INPUTS, 'one_run_per': 'annotation'})], self.INPUTS)
+      self.assertEqual([r.input for r in self.runs({'inputs': self.INPUTS, 'annotations': {'sets': 'labels/cars'}, 'one_run_per': 'annotation'})], self.INPUTS)
 
   def test_redone_runs(self):
     """The annotations of now, but for the one the run is about: its region is the run's"""
-    context = self.given({'inputs': ['a.png'], 'annotations': {'labels': 'car'}, 'one_run_per': 'annotation'})[0]
+    context = self.given({'inputs': ['a.png'], 'annotations': {'sets': 'labels/cars', 'labels': 'car'}, 'one_run_per': 'annotation'})[0]
     said = told(context.annotation, context.annotations)
     self.server.facts[0] = fact(1, 'a.png', str(self.database), x=2, version=2)
     spec = {'input_path': 'a.png', 'database': str(self.database), 'extra_parameters': context.extra_parameters, 'annotations': said['annotations']}
@@ -188,10 +196,12 @@ class TestRuns(unittest.TestCase):
     before = self.context([self.annotation(), self.annotation('b')])
     known = {'data': told(None, before.annotations)}
     same = lambda *annotations: same_as(self.context(list(annotations)), known)
-    self.assertTrue(same(self.annotation('b'), self.annotation(version=4, color='#ff0000')))
+    self.assertTrue(same(self.annotation('b'), self.annotation(version=4, color='#ff0000', set='labels/vehicles', description='seen')))
     self.assertFalse(same(self.annotation()))
     self.assertFalse(same(self.annotation(labels=['van']), self.annotation('b')))
     self.assertFalse(same())
+    # what the digest reads changed
+    self.assertFalse(same_as(before, {'data': {'annotations_used': {**known['data']['annotations_used'], 'version': 0}}}))
     # it didn't use any, or a script made its region: nothing to compare
     self.assertTrue(same_as(self.context(), known))
     self.assertFalse(same_as(before, {'data': {}}))
@@ -218,6 +228,15 @@ class TestRuns(unittest.TestCase):
         if change is not None:
           self.assertEqual(change_words(change), case['words'])
 
+  def test_runs_about_annotations_that_are_gone(self):
+    question = {'input_annotations': {'sets': ['labels/cars']}}
+    about = lambda id, x=1: {**question, 'input_region': {**BOX, 'x': x, 'annotation': id}}
+    known = [{'test_input_path': 'a.png', 'extra_parameters': parameters, 'data': {'batch': batch}} for batch, parameters in (
+      ('all', about('1')), ('all', about('2')), ('all', about('3', 5)), ('other', about('4')), ('all', question), ('all', {**about('5'), 'input_annotations': {'sets': ['noise']}}))]
+    now = [('all', 'a.png', about('1')), ('all', 'a.png', about('3', 6))]
+    self.assertEqual(len(of_gone_annotations(now, known)), 2)
+    self.assertEqual(of_gone_annotations([('all', 'a.png', question)], known), [])
+
 
 MAIN = """
 def run(context):
@@ -238,7 +257,7 @@ class TestQaBatch(unittest.TestCase):
     (self.project / 'main.py').write_text(MAIN)
     (self.project / 'batches.yaml').write_text('''
 all: {inputs: [a.txt, b.txt], annotations: {sets: labels/cars}}
-each: {inputs: [a.txt, b.txt], annotations: {}, one_run_per: annotation}
+each: {inputs: [a.txt, b.txt], annotations: {sets: labels/cars}, one_run_per: annotation}
 ''')
     for name in 'ab':
       (self.project / f'{name}.txt').write_text(name)
@@ -284,6 +303,21 @@ each: {inputs: [a.txt, b.txt], annotations: {}, one_run_per: annotation}
     del self.annotations.facts[0]
     self.qa('batch', '--action-on-existing', 'postprocess', 'all')
     self.assertEqual([(n, count) for _, n, _, count in self.results()], [(1, 1), (0, 0)])
+
+  def fails(self, *args):
+    env = {**outside_ci(prefixes=('QA', 'CI')), 'PYTHONPATH': str(ROOT), 'QABOARD_URL': self.url, 'NO_PROXY': '*'}
+    done = subprocess.run([sys.executable, '-m', 'qaboard', '--offline', *args], cwd=self.project, env=env, capture_output=True, text=True, timeout=120)
+    self.assertNotEqual(done.returncode, 0)
+    return done.stderr
+
+  def test_commands_people_copy(self):
+    # it writes nothing, and the command it prints has the annotations
+    said = self.qa('--dryrun', 'batch', 'all')
+    self.assertIn('--annotations', said)
+    self.assertEqual(list(self.project.glob('output/**/annotations')), [])
+    # without them, it would replace the run that had some with one scored against nothing
+    self.assertIn("doesn't have them", self.fails('--tuning', '{"input_annotations": {"sets": ["labels/cars"]}}', 'run', '--input', 'a.txt'))
+    self.assertIn('is for `qa run`', self.fails('--annotations', '[]', 'batch', 'all'))
 
   def test_a_long_list(self):
     self.annotations.facts = [fact(i, 'a.txt', '.', x=i) for i in range(500)]

@@ -599,10 +599,12 @@ export type Run = {
      */
     annotations?: Array<RunAnnotation>;
     /**
-     * Of all the annotations it used: when two runs' digests differ, someone changed them in between. Absent when
-     * its batch gave it none.
+     * Of all the annotations it used: when two runs' digests (of the same version) differ, someone changed them in
+     * between. Absent when its batch gave it none.
      */
     annotations_used?: {
+      /** Of what the digest reads: only digests of the same version compare. */
+      version: number;
       digest: string;
       count: number;
     };
@@ -798,8 +800,8 @@ export type Comparison = {
      */
     reference_mismatch?: Record<string, any> | null;
     /**
-     * Someone changed the annotations that the run and its reference run used, between the two: what differs may
-     * come from there. Absent otherwise. Empty when there are too many to count.
+     * Someone changed the annotations that the run and its reference run used, between the two: their numbers
+     * aren't compared, and `metrics` leaves the pair out. Absent otherwise. Empty when there are too many to count.
      */
     annotations_changed?: {
       added?: number;

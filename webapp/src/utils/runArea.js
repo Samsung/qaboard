@@ -7,6 +7,8 @@
 import { is_number, is_object } from "./types";
 
 export const INPUT_REGION = 'input_region';
+// ...and the one with the annotations its batch asked for: { sets, labels? } (qaboard/run_annotations.py)
+export const INPUT_ANNOTATIONS = 'input_annotations';
 /** @typedef {{ type?: string, x: number, y: number, w: number, h: number }} Box */
 /** @typedef {{ type?: string, start: number, end: number, x?: number, y?: number, w?: number, h?: number }} Interval */
 /** @typedef {Box | Interval} Region */
@@ -23,6 +25,16 @@ export const is_interval = value => is_object(value) && value.type === 'interval
 // Else `input_region` is a project's own parameter
 /** @param {any} value @returns {value is Region} */
 export const is_region = value => is_interval(value) || (is_box(value) && value.type !== 'interval');
+
+// Whether two regions of an input have something in common. What one doesn't say (no box: the whole picture, no times: all of it) is no limit.
+// Like regions_overlap in qaboard/matching.py
+/** @type {(a: Region, b: Region) => boolean} */
+export const regions_overlap = (a, b) => {
+  /** @type {(start: number, end: number, other_start: number, other_end: number) => boolean} */
+  const apart = (start, end, other_start, other_end) => end <= other_start || other_end <= start;
+  if (is_interval(a) && is_interval(b) && apart(a.start, a.end, b.start, b.end)) return false;
+  return !(is_box(a) && is_box(b) && (apart(a.x, a.x + a.w, b.x, b.x + b.w) || apart(a.y, a.y + a.h, b.y, b.y + b.h)));
+};
 
 /** @type {(region: Region) => string} */
 const box_key = region => [
@@ -117,10 +129,6 @@ export const area_labels = runs => {
 // What a comparison says of a reference run about another area (`region` of matching_output's mismatch), null for the same one
 /** @type {(mismatch: Mismatch | null | undefined) => string | null} */
 export const area_change = mismatch => !mismatch?.region ? null : mismatch.region.redrawn ? 'area redrawn' : 'other area';
-
-// The reference run a run's numbers are compared with: none when it's about another area. Its images still show next to it
-/** @type {<R>(run: { reference_mismatch?: Mismatch | null } | null | undefined, reference: R) => R | undefined} */
-export const compared_run = (run, reference) => run?.reference_mismatch?.region ? undefined : reference;
 
 // Regions of the input by their usual names: `roi`, `crop`, `bbox`, `region`... or their coordinates (`roi.x`, `crop.0`,
 // `crop_x`, `roi_width`)

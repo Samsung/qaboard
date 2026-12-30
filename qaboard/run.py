@@ -8,7 +8,8 @@ from typing import Any
 import click
 
 # INPUT_REGION: the extra parameter with the region of its input a run is about (RunContext.annotation)
-from .matching import INPUT_REGION, is_region
+# INPUT_ANNOTATIONS: the one with what its batch asked of annotations: {"sets": [...], "labels": [...]} (qaboard/run_annotations.py)
+from .matching import INPUT_ANNOTATIONS, INPUT_REGION, is_region
 from .conventions import serialize_config, output_dirs_for_input_part
 from .attempts import latest_dir
 from .payloads import sent_input_metadata
@@ -94,7 +95,7 @@ class RunContext:
     # {region, labels, id, set, version, description?, color?}, only its region and no labels when a script made it. None for a run on its whole input.
     # `region` is a box, {type: 'bbox', x, y, w, h} in the input's pixels (as shown: EXIF orientation and videos' rotation applied), or some time of a
     # sound or a video, {type: 'interval', start, end} in seconds from its start (`end` excluded), with x, y, w, h when it's also a box in the picture.
-    # The region is in the run's extra parameters too, `input_region` (INPUT_REGION): it makes it another run than the whole input's, or another region's.
+    # The region is in the run's extra parameters too, `input_region` (INPUT_REGION): it makes it another run than the whole input's, or another region's. For an annotation of a batch, with its id: two at the same place are two runs.
     annotation: dict[str, Any] | None = None
     # Those of the run's input that the batch's `annotations` keep, like the one above: [] when there are none. None when the batch didn't ask for any
     # (qaboard/run_annotations.py)
@@ -103,7 +104,8 @@ class RunContext:
     def __post_init__(self):
         region = (self.extra_parameters or {}).get(INPUT_REGION)
         if self.annotation is None and is_region(region):
-            self.annotation = {'labels': [], 'region': dict(region)}
+            about = {key: value for key, value in region.items() if key != 'annotation'}
+            self.annotation = {**({'id': region['annotation']} if region.get('annotation') else {}), 'labels': [], 'region': about}
 
     @property
     def rel_input_path(self):
@@ -290,14 +292,16 @@ class RunContext:
 
     @property
     def configs(self):
-        _extra_parameters = copy.deepcopy(self.extra_parameters)
+        # what QA-Board adds to tell runs apart isn't for the project's code: it reads .annotation and .annotations
+        _extra_parameters = {key: value for key, value in copy.deepcopy(self.extra_parameters or {}).items()
+                             if key != INPUT_ANNOTATIONS and not (key == INPUT_REGION and is_region(value))}
         if _extra_parameters:
             if "_configs" in _extra_parameters:
                 _extra_parameters_configs = _extra_parameters.pop("_configs")
                 # the other tuning parameters, without _configs (also kept out of .params)
                 return [*self.configurations, *_extra_parameters_configs, *([_extra_parameters] if _extra_parameters else [])]
             else:
-                return [*self.configurations, self.extra_parameters]
+                return [*self.configurations, _extra_parameters]
         else:
             return self.configurations
 
