@@ -2663,6 +2663,71 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
 
+  /facts/find:
+    post:
+      tags: [Facts]
+      operationId: findFacts
+      summary: Find the facts of several sets
+      description: >-
+        The facts (not deleted) of the sets you choose, with the labels you choose, on some files or on all the inputs the project
+        sees. By input (its full path), then as they were made. It changes nothing: it's a POST because `inputs` can be long, and
+        needs the `read` scope only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project]
+              properties:
+                project: {type: string, description: "The project you look from: its inputs, and the sets it sees."}
+                sets:
+                  type: array
+                  maxItems: 200
+                  items: {type: string}
+                  description: "Names, or patterns like `noise/*`. By default all the sets you see, but the archived: those only answer to their exact name."
+                labels: {type: array, maxItems: 200, items: {type: string}, description: "Only the facts with at least one of these labels."}
+                inputs:
+                  type: array
+                  maxItems: 5000
+                  description: >-
+                    Only the facts of these files, however their path is split between `database` and `path`. By default, of all the
+                    inputs the project sees. Files the project never ran on are left out, unless you can send its results or register its inputs.
+                  items:
+                    type: object
+                    required: [database, path]
+                    properties:
+                      database: {type: string, example: /mnt/data}
+                      path: {type: string, example: night/0001.raw}
+                after: {type: string, description: "The `next` of the page before, with the same request."}
+                limit: {type: integer, minimum: 1, maximum: 5000, default: 5000, description: Facts per page.}
+      responses:
+        "200":
+          description: A page of facts, with their sets and inputs.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  facts: {type: array, items: {$ref: "#/components/schemas/Fact"}}
+                  sets: {type: array, description: The sets of the page's facts., items: {$ref: "#/components/schemas/FactSet"}}
+                  inputs:
+                    type: array
+                    description: The inputs of the page's facts.
+                    items:
+                      type: object
+                      properties:
+                        id: {type: integer}
+                        public_id: {type: [string, "null"]}
+                        database: {type: string}
+                        path: {type: string}
+                        metadata: {type: [object, "null"], additionalProperties: true}
+                  missing: {type: array, items: {type: string}, description: "Those of `sets` that you see no set for, from this project."}
+                  next: {type: [string, integer, "null"], description: "Send it as `after` to get the next page. Null: it was the last."}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+
   /facts/{fact_id}:
     patch:
       tags: [Facts]

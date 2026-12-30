@@ -117,6 +117,7 @@ READS = {
   'post_project_view': "recently viewed: signed-out visitors aren't counted (204, nothing saved)",
   'favorite_group': "the caller's favorites",
   'image_access': "tokens to read the images the caller can read",
+  'find_facts': "annotations of many inputs: a POST for the list of inputs",
   'import_milestones': "answers 200, with what it refused in `skipped`",
   'create_fact_set': "anyone who reads the project makes sets of annotations: annotations are shared like the inputs",
 }

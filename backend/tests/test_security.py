@@ -529,6 +529,8 @@ UNAUTHENTICATED_ENDPOINTS = {
   ("ci_trust.py", "token_exchange"),
   # apps get or revoke tokens for the users who allowed them (backend/oauth.py): they authenticate with their secret
   ("oauth.py", "oauth_token"), ("oauth.py", "oauth_revoke"),
+  # it changes nothing: as open as an input's annotations (GET), it checks project.read
+  ("input_facts.py", "find_facts"),
   # users waiting for an admin say why they need access: it checks their pending session itself
   ("sign_in.py", "my_access_request"),
   # the CLI sends results, checked by ingest_access: anonymous unless ingest.auth is "token" (see "Known issues" in SECURITY.md)

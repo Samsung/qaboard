@@ -101,14 +101,14 @@ collection = collection.save([*collection, *new], notes="Added December's captur
   whose file was deleted ([missing files](/docs/user-guide/inputs-and-collections#missing-files)): `missing_files=True` keeps them.
 
 ### Regions people marked {/* #regions */}
-`qaboard.annotations.find()` gives the regions of a set of [annotations](/docs/user-guide/annotations), as items you can save as a collection, crop to
-train on, or compare with what your code finds:
+`qaboard.annotations.find()` gives the regions of one or more sets of [annotations](/docs/user-guide/annotations), as items you can save as a collection,
+crop to train on, or compare with what your code finds:
 
 ```python
 import qaboard
 from PIL import Image
 
-cyclists = list(qaboard.annotations.find("review/missed", label="cyclist"))
+cyclists = list(qaboard.annotations.find("review/missed", labels="cyclist"))
 qaboard.collections.create("street/cyclists", cyclists)
 
 for item in cyclists:
@@ -116,6 +116,11 @@ for item in cyclists:
     crop = Image.open(item.absolute_path).crop((x, y, x + w, y + h))
     print(crop.size, item.region["annotation"]["labels"], item.region["annotation"].get("description"))
 ```
+
+- **Several sets**: names or patterns, `find(["labels/road-users", "noise/*"])`. Without any, `find()` gives those of every set you see, but the archived.
+- **Several labels**: `labels=["cyclist", "pedestrian"]` gives the regions that have one of them.
+- **Some files**: `inputs=paths` gives the regions of these files only, e.g. the ground truth of a run's input:
+  `qaboard.annotations.find("labels/road-users", inputs=[context.input_path])`. Ask for all your files at once in a script: thousands take one request.
 
 Regions of [sounds and videos](/docs/user-guide/annotations#time) have a `start` and an `end`, in seconds, and no box unless it was drawn in a video:
 `{"type": "interval", "start": 12.4, "end": 15.0}`.

@@ -7,6 +7,7 @@ import json
 import json as json_module
 import os
 import unittest
+from fnmatch import fnmatch
 from pathlib import PureWindowsPath
 from unittest import mock
 
@@ -54,12 +55,9 @@ class FakeServer:
     self.requests.append({"method": method, "url": url, "params": params, "json": json, "headers": dict(headers or {})})
     path = url.split('/api/v1/')[1]
     if (method, path) == ('GET', 'fact-sets'):
-      return response(200, {"sets": self.sets})
-    if method == 'GET' and path.endswith('/facts'):
-      return response(200, {"facts": [f for f in self.facts if str(f['input_id']) == path.split('/')[1] and f['set_public_id'] == params['sets']]})
-    if (method, path) == ('GET', 'inputs') and params.get('fact_set'):
-      on = {f['input_id'] for f in self.facts if f['set_public_id'] == params['fact_set']}
-      return response(200, {"inputs": [i for i in self.inputs if i['id'] in on][int(params['offset']):][:int(params['limit'])]})
+      return response(200, {"sets": [s for s in self.sets if not s['archived'] or params.get('archived')]})
+    if (method, path) == ('POST', 'facts/find'):
+      return self.find_facts(**json)
     if (method, path) == ('GET', 'inputs'):
       offset, limit = int(params.get('offset', 0)), int(params['limit'])
       # like the server (backend/inputs/collections.py match_sql, checked against `match` on PostgreSQL)
@@ -98,6 +96,23 @@ class FakeServer:
         # a member is an input, or a region of it: {input, region}
         for id, region in ((m['input'], {"region": m['region']}) if isinstance(m, dict) else (m, {}) for m in self.collections[name][number - 1])]})
     return response(404, {"error": "not found"})
+
+  def find_facts(self, project, sets=None, labels=None, inputs=None, after=None, limit=5000):
+    """Like the server (backend/api/input_facts.py find_facts), but for archived sets, that only answer to their exact name"""
+    current = [s for s in self.sets if not s['archived']]
+    chosen = {s['id']: s for s in current if sets is None or any(fnmatch(s['name'], name) for name in sets)}
+    path_of = {i['id']: f"{i['database']}/{i['path']}" for i in self.inputs}
+    asked = None if inputs is None else {f"{i['database']}/{i['path']}".replace('//', '/') for i in inputs}
+    found = sorted((f for f in self.facts if f['set_id'] in chosen and (asked is None or path_of[f['input_id']] in asked)
+                    and (labels is None or {f['key'], *((f['value'] or {}).get('labels') or [])} & set(labels))), key=lambda f: (path_of[f['input_id']], f['id']))
+    start = 0 if after is None else [f['public_id'] for f in found].index(after) + 1
+    page = found[start:start + limit]
+    return response(200, {
+      "facts": page, "sets": [s for s in chosen.values() if s['id'] in {f['set_id'] for f in page}],
+      "inputs": [{**{k: i[k] for k in ('id', 'database', 'path')}, "metadata": i['data'].get('metadata')} for i in self.inputs if i['id'] in {f['input_id'] for f in page}],
+      "missing": [name for name in sets or [] if not any(fnmatch(s['name'], name) for s in current)],
+      "next": page[-1]['public_id'] if len(found) > start + limit else None,
+    })
 
 
 class DataTestCase(unittest.TestCase):
@@ -247,12 +262,12 @@ class TestCollections(DataTestCase):
 class TestAnnotations(DataTestCase):
   def setUp(self):
     super().setUp()
-    fact = lambda id, input_id, key, value=None, set_id='missed': {"id": id, "public_id": f"fact{id}", "input_id": input_id, "set_public_id": set_id, "key": key, "value": value,
+    fact = lambda id, input_id, key, value=None, set_id=1: {"id": id, "public_id": f"fact{id}", "input_id": input_id, "set_id": set_id, "key": key, "value": value,
                                                                  "region": {"type": "bbox", "x": id, "y": 0, "w": 5, "h": 5}, "version": 1}
     self.server.sets = [{"id": 1, "public_id": "missed", "name": "dana/missed", "color": "red", "archived": False}, {"id": 2, "public_id": "old", "name": "dana/missed", "archived": True},
                         {"id": 3, "public_id": "truth", "name": "dana/truth", "archived": False}]
-    self.server.facts = [fact(1, 2, "car", {"labels": ["dark"], "description": "In the shadow", "color": "#fff"}), fact(2, 2, "person"), fact(3, 3, ""), fact(4, 3, "car", set_id='truth'),
-                         fact(5, 1, "car", set_id='old')]
+    self.server.facts = [fact(1, 2, "car", {"labels": ["dark"], "description": "In the shadow", "color": "#fff"}), fact(2, 2, "person"), fact(3, 3, ""), fact(4, 3, "car", set_id=3),
+                         fact(5, 1, "car", set_id=2)]
 
   def test_the_regions_of_a_set(self):
     import qaboard
@@ -266,9 +281,28 @@ class TestAnnotations(DataTestCase):
 
   def test_saved_as_a_collection(self):
     import qaboard
-    qaboard.collections.create("missed/dark", qaboard.annotations.find("dana/missed", label="dark", project=PROJECT), project=PROJECT)
+    qaboard.collections.create("missed/dark", qaboard.annotations.find("dana/missed", labels="dark", project=PROJECT), project=PROJECT)
     member, = self.server.collections["missed/dark"][0]
     self.assertEqual((member['input'], member['region']['fact']), (2, 'fact1'))
+
+  def test_several_sets_labels_and_files(self):
+    import qaboard
+    found = lambda *args, **kwargs: [i.region['fact'] for i in qaboard.annotations.find(*args, project=PROJECT, **kwargs)]
+    # every set, but the archived
+    self.assertEqual(found(), ['fact1', 'fact2', 'fact3', 'fact4'])
+    self.assertEqual([r['url'].split('/api/v1/')[1] for r in self.server.requests], ['facts/find'])
+    self.assertEqual(found("dana/*", labels="car"), ['fact1', 'fact4'])
+    self.assertEqual(found(["dana/truth", "dana/missed"], labels=["person", "car"]), ['fact1', 'fact2', 'fact4'])
+    # files: items, pairs, paths, in several requests
+    item = next(iter(qaboard.inputs.find(project=PROJECT, search="b.raw", folder="b.raw")))
+    c = f"{INPUTS[2]['database']}/{INPUTS[2]['path']}"
+    self.server.requests.clear()
+    with mock.patch('qaboard.annotations.CHUNK', 1):
+      self.assertEqual(found(inputs=[item, c, (INPUTS[2]['database'], INPUTS[2]['path'])]), ['fact1', 'fact2', 'fact3', 'fact4'])
+    self.assertEqual(len(self.server.requests), 3)
+    self.assertEqual(found(inputs=[INPUTS[2]['path']], database=INPUTS[2]['database'], labels="car"), ['fact4'])
+    self.server.requests.clear()
+    self.assertEqual((found(inputs=[]), self.server.requests), ([], []))
 
   def test_no_such_set(self):
     import qaboard

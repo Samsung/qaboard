@@ -11,6 +11,7 @@ GET          /api/v1/fact-sets/<id>/labels?q=&project=   its labels, for autocom
 GET          /api/v1/inputs/annotated?project=           the inputs that have facts the user sees
 GET          /api/v1/inputs/<id>/facts?project=&sets=    an input's facts, in the sets seen from the project
 POST         /api/v1/inputs/<id>/facts                   add one (a region: region, key, value)
+POST         /api/v1/facts/find                          those of several sets, with some labels, on some files or all the project's inputs
 PATCH        /api/v1/facts/<id>                          move, resize, relabel (POST works too): with the version seen
 DELETE       /api/v1/facts/<id>?version=&project=        hides it
 POST         /api/v1/facts/<id>/restore                  undoes a delete
@@ -31,18 +32,20 @@ from sqlalchemy.exc import IntegrityError
 from backend.flask_app import app
 from backend.database import db_session
 from ..inputs import catalog, fact_catalog as facts
+from ..inputs.scopes import is_relative, scope_of
 from ..inputs.collections import CollectionError, clean_project, clean_text, flag, user_of
 from ..inputs.facts import (
-  FactError, normalize_set_name, clean_ref, clean_refs, clean_region, with_input_size, clean_key_value, clean_method,
+  FactError, clean_strings, clean_asked_inputs, choose_sets, names_of_file, MAX_SETS_ASKED, MAX_LABELS_ASKED, MAX_FACTS_FOUND,
+  normalize_set_name, clean_ref, clean_refs, clean_region, with_input_size, clean_key_value, clean_method,
   clean_version, clean_label_query, clean_kind, clean_color, sees, is_owner, can_edit, can_share, own_set_name, serialize_set, serialize_fact,
   serialize_change, stale_error, snapshot, labels_of, MAX_FACTS, MAX_DESCRIPTION, DEFAULT_LABELS, MAX_LABELS_LISTED, REGION_COORDINATES,
 )
-from ..access import current_actor
+from ..access import can, current_actor
 from ..access.policy import prefixes
 from ..audit import audit, capped, diff
 from ..public_ids import resolves, id_of, MISSING
 from ..models import FactSet, Fact, TestInput
-from .auth import login_required, require_project_access, hidden_refusal
+from .auth import login_required, reads_only, require_project_access, hidden_refusal
 from .inputs import error_response, current_user_info, readable_scope, input_seen_from, known_image_size, probe_image_size, record_image_size, size_for
 
 # more annotated inputs than that in a project: the viewers ask for each input's facts
@@ -421,6 +424,71 @@ def input_facts(input_id):
     "facts": [serialize_fact(f, editable[f['set_id']]) for f in found],
     "sets": [viewer.set(s, project_id, s['count']) for s in sets],
     "image_width": width, "image_height": height,
+  })
+
+
+def asked_input_ids(names, project_id: str, scope, viewer: Viewer):
+  """
+  The ids of the inputs that these (database, path) name, however each run split the file's path. Those the project sees, and for who
+  sends its results or registers its inputs, those it never ran on too: either would make it see them. Not files of a repository:
+  the ones the project never ran on are likely another repository's.
+  """
+  relative = [name for name in names if is_relative(name[0])]
+  others = [name for name in names if not is_relative(name[0])]
+  found = facts.inputs_named(relative, [scope_of(project_id, '.')]) if relative else []
+  files = facts.inputs_named(list(dict.fromkeys(same for name in others for same in names_of_file(*name))), [scope_of(project_id, '/')]) if others else []
+  if can('runs.ingest', project_id) or can('collections.write', project_id):
+    return [*files, *facts.inputs_seen(found, scope, prefixes(project_id), viewer.user_id)]
+  return facts.inputs_seen([*files, *found], scope, prefixes(project_id), viewer.user_id)
+
+
+@app.route("/api/v1/facts/find", methods=['POST'])
+@app.route("/api/v1/facts/find/", methods=['POST'])
+@reads_only
+def find_facts():
+  """
+  {project, sets?, labels?, inputs?, after?, limit?} => {facts: [Fact], sets: [Set], inputs: [{id, database, path, metadata}], missing, next}
+  The facts seen from the project, by input. It only reads: a POST because `inputs` can be long. As open as an input's facts (GET).
+  `sets`: names or patterns like `noise/*`, by default all but the archived. `labels`: the facts with one of them. `inputs`:
+  [{database, path}], as runs name them, by default all those the project sees. In the answer, `sets` and `inputs` are those of the
+  page's facts, `missing` the `sets` asked that don't exist, and `next` what to send as `after` for the next page.
+  """
+  try:
+    body = json_body()
+    project_id = clean_project(body.get('project'))
+    names = clean_strings(body.get('sets'), 'sets', MAX_SETS_ASKED)
+    labels = clean_strings(body.get('labels'), 'labels', MAX_LABELS_ASKED)
+    asked = clean_asked_inputs(body.get('inputs'))
+    after = clean_ref(body['after'], 'after') if body.get('after') is not None else None
+    limit = body.get('limit', MAX_FACTS_FOUND)
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_FACTS_FOUND:
+      raise FactError(f"`limit` must be between 1 and {MAX_FACTS_FOUND:,}")
+  except CollectionError as e:
+    return error_response(e)
+  if forbidden := require_project_access(None, project_id, 'project.read'):
+    return forbidden
+  viewer, scope = Viewer(), readable_scope(project_id)
+  input_ids = None if asked is None else asked_input_ids(asked, project_id, scope, viewer)
+  known = {} if input_ids is None else {row['id']: row for row in facts.sets_on_inputs(input_ids, prefixes(project_id), viewer.user_id)}
+  if input_ids is None or names is not None:
+    # a set the project lists exists, even without facts on these inputs
+    known.update((row['id'], row) for row in facts.sets_of(prefixes(project_id), scope, viewer.user_id, archived=True))
+  chosen, missing = choose_sets(list(known.values()), names)
+  # an empty list of labels asks for none
+  found = [] if labels == [] else facts.find_facts(
+    [row['id'] for row in chosen], scope, prefixes(project_id), viewer.user_id, input_ids=input_ids, labels=labels,
+    after=None if after is None else id_of(Fact, after) or MISSING, limit=limit + 1)
+  if found is None:
+    return jsonify({"error": "`after` must be the `next` of the page before, for the same request: start again from the first page.", "reason": "invalid_after"}), 400
+  page = found[:limit]
+  editable, on_page = {row['id']: viewer.can_edit(row) for row in chosen}, {f['set_id'] for f in page}
+  return jsonify({
+    "facts": [serialize_fact(f, editable[f['set_id']]) for f in page],
+    "sets": [viewer.set(row, project_id) for row in chosen if row['id'] in on_page],
+    "inputs": list({f['input_id']: {"id": f['input_id'], "public_id": f['input_public_id'], "database": f['input_database'], "path": f['input_path'],
+                                    "metadata": f['input_metadata']} for f in page}.values()),
+    "missing": missing,
+    "next": (page[-1]['public_id'] or page[-1]['id']) if len(found) > limit else None,
   })
 
 

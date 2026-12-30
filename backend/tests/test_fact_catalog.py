@@ -269,6 +269,59 @@ def test_fact_counts_of_a_page(db, inputs, annotated):
   assert facts.fact_counts([], shown) == {} and facts.fact_counts([inputs.street], []) == {}
 
 
+def test_find_facts(db, inputs, annotated):
+  sets = [annotated.cars, annotated.night, annotated.sub]
+  # on an input that a doesn't see
+  hidden = facts.create_fact(annotated.cars, inputs.ab, labelled('car'), 1, NOW)
+  def found(sets=sets, scope=('a', 'a/b'), projects=('a',), **kwargs):
+    rows = facts.find_facts(sets, scope, projects, **kwargs)
+    return None if rows is None else [(r['input_id'], r['set_id'], r['key']) for r in rows]
+  everything = [(inputs.b_only, annotated.sub, 'car'), (inputs.rain1, annotated.cars, 'bus'),
+                (inputs.street, annotated.cars, 'car'), (inputs.street, annotated.cars, 'car'), (inputs.street, annotated.night, 'car')]
+  assert found() == everything
+  assert found(sets=[annotated.night]) == everything[-1:] and found(sets=[]) == []
+  # any of the labels, the first (`key`) or another (`value`)
+  assert found(labels=['red', 'bus']) == everything[1:3] and found(labels=['re']) == []
+  assert found(scope=['a']) == everything[1:]
+  assert found(input_ids=[inputs.rain1, inputs.rain2]) == everything[1:2] and found(input_ids=[]) == []
+  row = facts.find_facts(sets, ['a'], ['a'], input_ids=[inputs.rain1])[0]
+  assert (row['input_database'], row['input_path'], row['set_id']) == ('/data', 'night/rain/1.png', annotated.cars) and 'input_metadata' in row
+  # page by page
+  pages, after = [], None
+  while page := facts.find_facts(sets, ['a', 'a/b'], ['a'], after=after, limit=2):
+    pages, after = [*pages, *((r['input_id'], r['set_id'], r['key']) for r in page)], page[-1]['id']
+  assert pages == everything
+  # a page that ended on a fact deleted since goes on
+  second = facts.find_facts(sets, ['a', 'a/b'], ['a'], limit=2)[1]
+  facts.change_fact(facts.fact_by_id(second['id']), 'delete', {}, 1, NOW)
+  assert found(after=second['id']) == everything[2:]
+  # not a fact of this request: where its input is isn't said
+  assert found(after=hidden) is None and found(after=0) is None
+  # unless it's asked for: the API checked who asks
+  assert found(input_ids=[inputs.ab]) == [(inputs.ab, annotated.cars, 'car')]
+
+
+def test_inputs_named_and_seen(db, inputs, annotated):
+  street = facts.inputs_named([('/data', 'night/street.png'), ('/data', 'none.png'), ('/', 'data/night/street.png')], [''])
+  assert street == [inputs.street]
+  assert facts.inputs_named([('/data', 'night/street.png')], ['ns/x']) == [] and facts.inputs_named([], ['']) == []
+  assert facts.inputs_seen([inputs.street, inputs.ab, inputs.b_only], ['a'], ['a']) == [inputs.street]
+  assert facts.inputs_seen([], ['a'], ['a']) == []
+  # in a collection that the user sees
+  catalog.create_collection('a', 'mine', '', [inputs.ab], '', 1, shared=False)
+  assert facts.inputs_seen([inputs.ab], ['a'], ['a'], 1) == [inputs.ab] and facts.inputs_seen([inputs.ab], ['a'], ['a'], 2) == []
+  facts.create_fact(annotated.night, inputs.ab, labelled('car'), 1, NOW)
+  assert [[r['input_id'] for r in facts.find_facts([annotated.night], ['a'], ['a'], user)] for user in (1, 2)] == [[inputs.ab, inputs.street], [inputs.street]]
+
+
+def test_sets_on_inputs(db, inputs, annotated):
+  found = lambda ids, projects, user_id=None: [r['id'] for r in facts.sets_on_inputs(ids, projects, user_id)]
+  assert found([inputs.street, inputs.rain1, inputs.rain2], ['a']) == [annotated.cars, annotated.night]
+  # its only fact was deleted; another project; someone's own
+  assert found([inputs.rain2], ['a']) == [] and found([inputs.street], ['ab']) == []
+  assert found([inputs.other], ['a'], 1) == [] and found([inputs.other], ['a'], 2) == [annotated.bobs]
+
+
 def test_filter_inputs_by_facts(db, inputs, annotated):
   shown = [annotated.cars, annotated.night, annotated.sub]
   def listed(**kwargs):

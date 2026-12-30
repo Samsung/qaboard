@@ -247,8 +247,8 @@ metrics.
    ```
 
    A region of a sound or a video has a `start` and an `end`, in seconds, and in a video maybe a box too:
-   `{"type": "interval", "start": 12.4, "end": 15.0}`. This needs a `qa` newer than 2.2.0: older ones don't give these times to
-   your code, and run the whole input once per region.
+   `{"type": "interval", "start": 12.4, "end": 15.0}`. Regions, boxes too, need a `qa` newer than 2.2.0: older ones don't give
+   them to your code, and run the whole input once per region.
 
    If `run()` never reads the region, `qa batch` warns you, and the run's card says **on the whole input**. In a script,
    `qaboard.start_run(item)` makes a run per region too, and `run.region` has it.
