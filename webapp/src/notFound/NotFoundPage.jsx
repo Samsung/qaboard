@@ -11,7 +11,6 @@ import { PageShell } from "../components/PageShell";
 import { SideLabel } from "../components/SideLabel";
 import { MetricTag } from "../metrics/MetricTag";
 import { LinkButton } from "../components/states";
-import { SubprojectsCard } from "../explore/SubprojectsCard";
 import { path_segments } from "../explore/tree";
 import { useProjects } from "../hooks/projects";
 import { project_url } from "../routing/selection";
@@ -307,8 +306,6 @@ export const NotFoundPage = ({ project }) => {
         {closest && <LinkButton to={project_url(closest)} intent={Intent.PRIMARY} icon="git-repo" text={`Open ${closest}`}/>}
         <LinkButton to="/projects" intent={closest ? Intent.NONE : Intent.PRIMARY} icon="projects" text="All projects"/>
       </div>
-      {/* /group lists the projects below it */}
-      {project && <SubprojectsCard project={project}/>}
       <Comparison/>
     </Page>
   </PageShell>;

@@ -93,9 +93,9 @@ export const ShowcaseTiles = ({ showcases, where, ...props }) => <Tiles {...prop
   </li>)}
 </Tiles>;
 
-// Under a featured project on Explore: the first ones, the others on the project's page
+// Under a featured project on Explore, or a project on its group's page (GroupPage.jsx): the first ones, the others on the project's page
 const featured_shown = 3;
-export const FeaturedShowcases = ({ project }) => {
+export const FeaturedShowcases = ({ project, where = "explore" }) => {
   const showcases = useShowcases(project);
   if (showcases.length === 0) return null;
   const nb_more = showcases.length - featured_shown;
@@ -104,7 +104,7 @@ export const FeaturedShowcases = ({ project }) => {
       <span style={{ fontWeight: 600, letterSpacing: '0.02em' }}><Icon icon="lightbulb" size={12} style={{ marginRight: 5, verticalAlign: '-1px' }}/>Things to try</span>
       {nb_more > 0 && <Link to={project_url(project)}>{nb_more} more on its page<Icon icon="arrow-right" size={12} style={{ marginLeft: 4, verticalAlign: '-1px' }}/></Link>}
     </div>
-    <ShowcaseTiles showcases={showcases.slice(0, featured_shown)} where="explore" aria-label={`Things to try in ${project}`}/>
+    <ShowcaseTiles showcases={showcases.slice(0, featured_shown)} where={where} aria-label={`Things to try in ${project}`}/>
   </div>;
 };
 
