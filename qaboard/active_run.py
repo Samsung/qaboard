@@ -469,8 +469,9 @@ def plan_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence[
   Which run `start_run()` would start with these arguments (see there), and where, without starting it: it reads the
   project, git and the settings, and checks the arguments like start_run(), but writes nothing and sends nothing.
   """
+  said = None
   if isinstance(input, CollectionInput):
-    database, region = database or input.database, region or input.region
+    database, region, said = database or input.database, region or input.region, input.annotation if region is None else None
     input = input.path
   if input is not None and (not isinstance(input, (str, os.PathLike)) or not str(input).strip()):
     raise TypeError(f"start_run(input=...) is a name or a path, like 'train/coco-mini', or an item of a collection, not {input!r}")
@@ -563,7 +564,7 @@ def plan_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence[
     project=setup.project, commit=setup.commit, batch=batch_label, raw_batch=raw_batch,
     batch_name=batch if label and batch and batch != label else None,
     input=input_path.as_posix(), database=database_path, configurations=tuple(configurations), platform=platform,
-    region=about, annotation=annotation_of(region),
+    region=about, annotation=annotation_of(region, said),
     share=bool(share), offline=offline or not share, uploads_files=uploads_files, in_storage=in_storage,
     output_dir=run_dir, new_attempt=new_attempt, custom_output=output_dir is not None, resume=resume,
     summaries=MappingProxyType(summaries), server=server_url, server_source=server_source, notes=tuple(setup.notes), local_because=local_because, setup=setup,
@@ -648,7 +649,7 @@ def start_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence
   - `region`: the region of the input the run is about, `{"x": 0, "y": 0, "w": 256, "h": 128}` in its pixels, or
     `{"start": 12.4, "end": 15}` in seconds for a sound or a video (with `x`, `y`, `w`, `h` too for a part of the picture). It
     makes the run: another region of the input is another run, named and compared like those of `qa batch`. Your code
-    does the crop, from `run.region`.
+    does the crop, from `run.region`. When it's from an item, `run.annotation` has its labels too.
   - `configs`: the configurations, texts and mappings like `qa --config`: `["resnet50", {"lr": 1e-3}]`. They make the
     run: other configurations are another run. `run.params` merges the mappings.
   - `metadata`: what describes the input, e.g. `{"device": "watch-6", "activity": "running"}`: the web app groups runs
@@ -833,7 +834,8 @@ class ActiveRun:
     self.input = input
     # the region of the input the run is about, like context.annotation["region"] in run(): {type: 'bbox', x, y, w, h} or {type: 'interval', start, end}. None: the whole input
     self.region: dict[str, Any] | None = dict(region) if region else None
-    self._annotation = annotation
+    # the annotation it comes from, with its labels, like context.annotation in run(). None for a whole input
+    self.annotation: dict[str, Any] | None = dict(annotation) if annotation else None
     # what start_run(metadata=) said of the input, for all its runs
     self.input_metadata: Mapping[str, Any] = MappingProxyType(dict(input_metadata or {}))
     self.database = database
@@ -1708,7 +1710,7 @@ class ActiveRun:
       # not `configuration`, their legacy text: the server would parse it instead of the list
       'configurations': list(self.configs),
       'extra_parameters': _region_parameter(self.region),
-      **(told(self._annotation, None) if self.region else {}),
+      **(told(self.annotation, None) if self.region else {}),
       'output_directory': self.output_dir,
       'is_pending': not final,
       'is_running': not final,

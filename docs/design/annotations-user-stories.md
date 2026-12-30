@@ -1,7 +1,7 @@
 # Annotations: user stories
 
 What people write, what their run receives, and what they see. Written to settle the API before the schema and the UI.
-Syntax marked `proposed` isn't built. What is built: `annotations.md`. The store: `docs/rfcs/input-facts.md`.
+Syntax marked `proposed` isn't built. What is built: `annotations.md`. The store: `docs/rfcs/input-annotations.md`.
 
 ## The problem
 
@@ -81,7 +81,7 @@ import qaboard
 
 for area in qaboard.annotations.find(['noise/*', 'demosaic/*'], labels=['flat-dark', 'texture']):
     crop = load_crop(area.absolute_path, area.region)
-    train_on(crop, label=area.region['annotation']['labels'][0])
+    train_on(crop, label=area.annotation['labels'][0])
 ```
 
 **What he sees.** His training run lists the annotations it used and their versions. If Dana moves a box next week, his earlier result still says what it was trained on.

@@ -58,7 +58,8 @@ class CollectionInput:
   An input of a collection: `for item in collection: item.path`.
   An object, not a tuple, so that it can say more about the input as collections do (per-input options, regions).
   `data`: the input's data in the collection ({} when there is none), `region`: the region of the input it is about,
-  if any (None: the whole input). `metadata`: what QA-Board knows about the input, from runs or from who added it
+  if any (None: the whole input), and `annotation` what people said of it, when they drew it: {id, set, labels, description, color, attributes,
+  version, region}, as when the collection was saved. The same as context.annotation in run(). `metadata`: what QA-Board knows about the input, from runs or from who added it
   ({} when it has none, or when the server wasn't asked: `get(ref, metadata=False)`, `inputs.add()`).
   `database` and `path` are the input's identity, as QA-Board stores them; `absolute_path` is where this machine
   finds the file.
@@ -68,6 +69,7 @@ class CollectionInput:
   path: str
   data: Dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
   region: Optional[Any] = field(default=None, compare=False, hash=False)
+  annotation: Optional[Dict[str, Any]] = field(default=None, compare=False, hash=False)
   metadata: Dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
 
   @property
@@ -206,14 +208,26 @@ class Collection:
 def _input_dict(i: CollectionInput) -> Dict[str, Any]:
   """{id, database, path}, with data, region and metadata only when they are set: `qa collections show --json` prints it"""
   return {"id": i.id, "database": i.database, "path": i.path, **({"data": i.data} if i.data else {}),
-          **({"region": i.region} if i.region is not None else {}), **({"metadata": i.metadata} if i.metadata else {})}
+          **({"region": _sent_region(i)} if i.region is not None else {}), **({"metadata": i.metadata} if i.metadata else {})}
+
+
+def _sent_region(i: CollectionInput) -> Any:
+  """A region as the API has it, with its annotation in it"""
+  if not i.annotation or not isinstance(i.region, dict):
+    return i.region
+  return {**i.region, "annotation": {key: value for key, value in i.annotation.items() if key != 'region'}}
 
 
 def _input_from(i: Dict[str, Any]) -> CollectionInput:
   """A CollectionInput from {id, database, path, data?, region?}, as the server answers (or Collection.to_dict wrote)"""
-  data, metadata = i.get('data'), i.get('metadata')
+  data, metadata, region, annotation = i.get('data'), i.get('metadata'), i.get('region'), None
+  if isinstance(region, dict):
+    said = region.get('annotation')
+    region = {key: value for key, value in region.items() if key != 'annotation'}
+    if isinstance(said, dict) and said.get('id') is not None:
+      annotation = {"labels": [], **said, "region": region}
   return CollectionInput(id=_int_or_none(i.get('id')), database=str(i.get('database') or '.'), path=str(i['path']),
-                         data=dict(data) if isinstance(data, dict) else {}, region=i.get('region'),
+                         data=dict(data) if isinstance(data, dict) else {}, region=region, annotation=annotation,
                          metadata=dict(metadata) if isinstance(metadata, dict) else {})
 
 
@@ -382,7 +396,7 @@ def members_of(inputs: Iterable[Any]) -> List[Union[int, str, Dict[str, Any]]]:
       raise CollectionError(
         f"Collections list inputs QA-Board knows, by id: {item!r} has none. Give items of a collection, of "
         "qaboard.inputs.find(), or of qaboard.inputs.add(paths, database=...), which adds paths and returns their inputs.")
-    region = None if is_id(item) else get_('region')
+    region = None if is_id(item) else _sent_region(item) if isinstance(item, CollectionInput) else get_('region')
     members.append({"input": value, "region": region} if region else cast(Union[int, str], value))
   return members
 
@@ -522,5 +536,5 @@ def show(ref, project, as_json):
   for i in collection.inputs:
     region = ''
     if is_region(i.region):
-      region = '\t' + ' '.join([*filter(None, [', '.join((i.region.get('annotation') or {}).get('labels') or [])]), region_words(i.region)])
+      region = '\t' + ' '.join([*filter(None, [', '.join((i.annotation or {}).get('labels') or [])]), region_words(i.region)])
     click.echo(f"{i.database}\t{i.path}{region}")

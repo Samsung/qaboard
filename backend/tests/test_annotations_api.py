@@ -1,7 +1,7 @@
 """
-The API of facts about inputs, in sets (api/input_facts.py), the Inputs page's filters by facts (api/inputs.py) and
-the rules (backend/inputs/facts.py), with the SQL mocked (backend/inputs/fact_catalog.py, backend/inputs/catalog.py):
-permissions, validation, the answers. The SQL is tested in test_fact_catalog.py. Annotations of other apps
+The API of annotations of inputs, in sets (api/input_annotations.py), the Inputs page's filters by annotations (api/inputs.py) and
+the rules (backend/inputs/annotations.py), with the SQL mocked (backend/inputs/annotation_catalog.py, backend/inputs/catalog.py):
+permissions, validation, the answers. The SQL is tested in test_annotation_catalog.py. Annotations of other apps
 (api/annotations.py) are tested in test_annotations.py. See tests/TESTING.md.
 """
 import datetime
@@ -32,9 +32,9 @@ def personal(**kwargs):
   return set_row(**{'kind': 'personal', 'shared': False, 'project_id': None, **kwargs})
 
 
-def fact_row(**kwargs):
+def annotation_row(**kwargs):
   return {
-    'id': 40, 'set_id': 7, 'input_id': 5, 'region': dict(REGION), 'key': 'car', 'value': None,
+    'id': 40, 'set_id': 7, 'input_id': 5, 'region': dict(REGION), 'labels': ['car'], 'description': '', 'color': None, 'attributes': None,
     'method': 'manual', 'output_id': None, 'created_at': DATE, 'updated_at': DATE, 'deleted_at': None, 'version': 3,
     'created_by_id': 1, 'created_by_user_name': 'alice', 'created_by_full_name': 'Alice A',
     'updated_by_id': 2, 'updated_by_user_name': 'bob', 'updated_by_full_name': 'Bob B', **kwargs,
@@ -43,14 +43,14 @@ def fact_row(**kwargs):
 
 @pytest.fixture
 def apis(monkeypatch):
-  from backend.inputs import catalog, fact_catalog
-  from backend.api import inputs, collections, input_facts
+  from backend.inputs import catalog, annotation_catalog
+  from backend.api import inputs, collections, input_annotations
   permissions = Permissions()
   # bob reads a and its subprojects
   permissions.grant('a', 'project.read')
   permissions.grant('a/b', 'project.read')
   user = {'is_authenticated': True, 'user_id': 2, 'user_name': 'bob', 'is_admin': False}
-  modules = (inputs, collections, input_facts)
+  modules = (inputs, collections, input_annotations)
   for module in modules:
     monkeypatch.setattr(module, 'require_project_access', permissions.require)
     monkeypatch.setattr(module, 'can', permissions.can, raising=False)
@@ -61,22 +61,22 @@ def apis(monkeypatch):
     monkeypatch.setattr(module, 'db_session', db_session)
     monkeypatch.setattr(module, 'audit', lambda *args, **kwargs: audited.append((args, kwargs)))
   actor = SimpleNamespace(value=None)
-  monkeypatch.setattr(input_facts, 'current_actor', lambda: actor.value)
+  monkeypatch.setattr(input_annotations, 'current_actor', lambda: actor.value)
   # like the real one: what the caller can't see answers like what doesn't exist
-  for module in (collections, input_facts):
+  for module in (collections, input_annotations):
     monkeypatch.setattr(module, 'hidden_refusal', lambda project_id, not_found: None if permissions.can('project.read', project_id) else not_found)
   fake = SimpleNamespace()
   for name in ('scope_projects', 'inputs_outside', 'in_collections_of', 'input_by_id', 'group_ids_of', 'groups_of', 'project_exists',
-               'list_inputs', 'list_input_ids', 'input_in_scope', 'image_size_of', 'record_image_size', 'facts_changed'):
+               'list_inputs', 'list_input_ids', 'input_in_scope', 'image_size_of', 'record_image_size', 'annotations_changed'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(catalog, name, mock)
     setattr(fake, name, mock)
-  facts = SimpleNamespace()
-  for name in ('sets_of', 'set_by_id', 'set_name_taken', 'create_set', 'update_set', 'facts_of_input', 'sets_on_input', 'sets_named', 'annotators', 'annotated_inputs',
-               'fact_counts', 'inputs_named', 'inputs_seen', 'sets_on_inputs', 'find_facts', 'count_live', 'fact_by_id', 'create_fact', 'change_fact', 'history', 'labels_of_set'):
+  annotations = SimpleNamespace()
+  for name in ('sets_of', 'set_by_id', 'set_name_taken', 'create_set', 'update_set', 'annotations_of_input', 'sets_on_input', 'sets_named', 'annotators', 'annotated_inputs',
+               'annotation_counts', 'inputs_named', 'inputs_seen', 'sets_on_inputs', 'find_annotations', 'count_live', 'annotation_by_id', 'create_annotation', 'change_annotation', 'history', 'labels_of_set'):
     mock = MagicMock(name=name)
-    monkeypatch.setattr(fact_catalog, name, mock)
-    setattr(facts, name, mock)
+    monkeypatch.setattr(annotation_catalog, name, mock)
+    setattr(annotations, name, mock)
   fake.scope_projects.side_effect = lambda project: [project, f"{project}/b", f"{project}/secret"]
   fake.inputs_outside.return_value = []
   # an input is seen from a project when no run of it used it... as inputs_outside says (api/inputs.py input_seen_from)
@@ -87,21 +87,21 @@ def apis(monkeypatch):
   fake.group_ids_of.return_value = []
   fake.groups_of.return_value = []
   fake.project_exists.return_value = True
-  facts.sets_of.return_value = [set_row()]
+  annotations.sets_of.return_value = [set_row()]
   # alice's: others edit it
-  facts.set_by_id.return_value = set_row(others_can_edit=True)
-  facts.set_name_taken.return_value = None
-  facts.fact_by_id.return_value = fact_row()
-  facts.fact_counts.return_value = {}
-  facts.sets_on_input.return_value = []
-  facts.sets_named.return_value = []
-  facts.inputs_named.return_value = []
-  facts.sets_on_inputs.return_value = []
-  facts.find_facts.return_value = []
-  facts.count_live.return_value = 0
+  annotations.set_by_id.return_value = set_row(others_can_edit=True)
+  annotations.set_name_taken.return_value = None
+  annotations.annotation_by_id.return_value = annotation_row()
+  annotations.annotation_counts.return_value = {}
+  annotations.sets_on_input.return_value = []
+  annotations.sets_named.return_value = []
+  annotations.inputs_named.return_value = []
+  annotations.sets_on_inputs.return_value = []
+  annotations.find_annotations.return_value = []
+  annotations.count_live.return_value = 0
   probed = []
-  monkeypatch.setattr(input_facts, 'probe_image_size', lambda row: probed.append(row['id']) or None)
-  yield SimpleNamespace(api=input_facts, inputs=inputs, sql=fake, facts=facts, permissions=permissions, user=user,
+  monkeypatch.setattr(input_annotations, 'probe_image_size', lambda row: probed.append(row['id']) or None)
+  yield SimpleNamespace(api=input_annotations, inputs=inputs, sql=fake, annotations=annotations, permissions=permissions, user=user,
                         db=db_session, audited=audited, actor=actor, probed=probed)
 
 
@@ -114,16 +114,16 @@ def actions(apis):
 # ==========================================
 
 def test_set_names():
-  from backend.inputs.facts import normalize_set_name, FactError
+  from backend.inputs.annotations import normalize_set_name, AnnotationError
   assert normalize_set_name(' review / flare ') == 'review/flare'
   for name in ('a:b', '', ' / ', None, 3, 'x' * 201):
-    with pytest.raises(FactError) as e:
+    with pytest.raises(AnnotationError) as e:
       normalize_set_name(name)
     assert e.value.status == 400, name
 
 
 def test_regions():
-  from backend.inputs.facts import clean_region, with_input_size, FactError
+  from backend.inputs.annotations import clean_region, with_input_size, AnnotationError
   assert clean_region({'x': 0, 'y': 1, 'w': 2, 'h': 3.0}) == {'type': 'bbox', 'x': 0, 'y': 1, 'w': 2, 'h': 3}
   assert clean_region({'x': 0, 'y': 0, 'w': 640, 'h': 480, 'image_width': 640, 'image_height': 480})['image_width'] == 640
   for region in ({'x': 0, 'y': 0, 'w': 0, 'h': 1}, {'x': -1, 'y': 0, 'w': 1, 'h': 1}, {'x': 0, 'y': 0, 'w': 0.001, 'h': 1},
@@ -131,12 +131,12 @@ def test_regions():
                  {'x': 1, 'y': 0, 'w': 640, 'h': 1, 'image_width': 640, 'image_height': 480},
                  {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'image_width': 640}, {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'image_width': 0, 'image_height': 1},
                  {'x': 0, 'y': 0, 'w': 10**7, 'h': 1}, {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'color': 'red'}, [0, 0, 1, 1], None):
-    with pytest.raises(FactError):
+    with pytest.raises(AnnotationError):
       clean_region(region)
   # edits: what's sent over the current region, inside the image it was drawn on, whose size stays
   current = dict(REGION)
   assert clean_region({'x': 600}, current) == {**REGION, 'x': 600}
-  with pytest.raises(FactError, match='out of the image'):
+  with pytest.raises(AnnotationError, match='out of the image'):
     clean_region({'x': 611}, current)
   assert clean_region({'w': 5, 'image_width': 10, 'image_height': 10}, current) == {**REGION, 'w': 5}
   assert clean_region({'x': 10**6 - 10}, {'x': 0, 'y': 0, 'w': 1, 'h': 1}) == {'type': 'bbox', 'x': 10**6 - 10, 'y': 0, 'w': 1, 'h': 1}
@@ -148,23 +148,23 @@ def test_regions():
   # the input's size, as the server recorded it
   assert with_input_size({'x': 0, 'y': 0, 'w': 1, 'h': 1}, 640, 480) == {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'image_width': 640, 'image_height': 480}
   assert with_input_size({'x': 0, 'y': 0, 'w': 1, 'h': 1}, None, None) == {'x': 0, 'y': 0, 'w': 1, 'h': 1}
-  with pytest.raises(FactError) as e:
+  with pytest.raises(AnnotationError) as e:
     with_input_size(dict(REGION), 1024, 768)
   assert e.value.reason == 'image_size_mismatch'
-  with pytest.raises(FactError) as e:
+  with pytest.raises(AnnotationError) as e:
     with_input_size({'x': 630, 'y': 0, 'w': 20, 'h': 1}, 640, 480)
   assert e.value.reason == 'invalid_region'
 
 
 def test_regions_are_typed():
   """Every region says what it is, a box when clients don't say; those we don't have are refused by name"""
-  from backend.inputs.facts import clean_region, FactError
+  from backend.inputs.annotations import clean_region, AnnotationError
   from backend.inputs.collections import clean_region as clean_member_region, CollectionError
   box = {'x': 0, 'y': 1, 'w': 2, 'h': 3}
   for sent in (box, {**box, 'type': 'bbox'}):
     assert clean_region(sent) == clean_member_region(sent) == {'type': 'bbox', **box}
   assert clean_region({'x': 5}, {'type': 'bbox', **box}) == {'type': 'bbox', **box, 'x': 5}
-  for clean, error in ((clean_region, FactError), (clean_member_region, CollectionError)):
+  for clean, error in ((clean_region, AnnotationError), (clean_member_region, CollectionError)):
     for kind in ('polygon', ['bbox'], 1):
       with pytest.raises(error) as e:
         clean({**box, 'type': kind})
@@ -173,12 +173,12 @@ def test_regions_are_typed():
 
 def test_intervals():
   """Some time of a sound or a video, in seconds, with a box or not: the same rules for annotations and collections' members"""
-  from backend.inputs.facts import clean_region, FactError
+  from backend.inputs.annotations import clean_region, AnnotationError
   from backend.inputs.collections import clean_region as clean_member_region, region_key, CollectionError
   time = {'type': 'interval', 'start': 12.4, 'end': 15.0}
   box = {'x': 0, 'y': 1, 'w': 2, 'h': 3}
   size = {'image_width': 640, 'image_height': 480}
-  for clean, error in ((clean_region, FactError), (clean_member_region, CollectionError)):
+  for clean, error in ((clean_region, AnnotationError), (clean_member_region, CollectionError)):
     assert clean(time) == time
     # floats, to the microsecond
     cleaned = clean({'type': 'interval', 'start': 0, 'end': 1.23456789})
@@ -197,7 +197,7 @@ def test_intervals():
     with pytest.raises(error) as e:
       clean({**box, 'start': 1, 'end': 2})
     assert 'unknown keys: start, end' in str(e.value)
-  with pytest.raises(FactError) as e:
+  with pytest.raises(AnnotationError) as e:
     clean_region({'type': 'interval', 'start': 1})
   assert '`region.end` is required' in str(e.value)
   # members: the same input at two times, or with two boxes, is two members
@@ -206,7 +206,7 @@ def test_intervals():
 
 def test_edited_intervals():
   """PATCH merges: what isn't sent stays"""
-  from backend.inputs.facts import clean_region, with_input_size, changes_since, FactError
+  from backend.inputs.annotations import clean_region, with_input_size, changes_since, AnnotationError
   time = {'type': 'interval', 'start': 12.4, 'end': 15.0}
   box = {'x': 0, 'y': 1, 'w': 20, 'h': 3}
   size = {'image_width': 640, 'image_height': 480}
@@ -220,54 +220,55 @@ def test_edited_intervals():
   assert clean_region({**dict.fromkeys('xywh'), 'start': 1}, both) == {**time, 'start': 1.0}
   for sent, current in (({'x': 5}, time), ({'x': None}, both), ({'x': None, 'y': 2}, both), ({'end': 12}, time), ({'start': 'x'}, time), ({'x': 630}, both),
                         ({'type': 'bbox', **box}, time), ({'type': 'interval', 'start': 1, 'end': 2}, {'type': 'bbox', **box}), ({'start': 1}, {'type': 'bbox', **box})):
-    with pytest.raises(FactError) as e:
+    with pytest.raises(AnnotationError) as e:
       clean_region(sent, current)
     assert e.value.reason == 'invalid_region', sent
   # the input's size is about boxes
   assert with_input_size(dict(time), 640, 480) == time
   assert with_input_size({**time, **box}, 640, 480) == both
   # what collections say changed since
-  fact = lambda region: {'region': region, 'key': 'car', 'value': None, 'version': 1, 'deleted_at': None}
+  annotation = lambda region: {'id': 1, 'region': region, 'labels': ['car'], 'version': 1, 'deleted_at': None}
   saved = lambda region: {**region, 'annotation': {'labels': ['car'], 'version': 1}}
-  assert changes_since(saved(time), fact(time)) == []
-  assert changes_since(saved(time), fact({**time, 'end': 16.0})) == changes_since(saved(time), fact(both)) == changes_since(saved(both), fact(time)) == ['moved']
+  assert changes_since(saved(time), annotation(time)) == []
+  assert changes_since(saved(time), annotation({**time, 'end': 16.0})) == changes_since(saved(time), annotation(both)) == changes_since(saved(both), annotation(time)) == ['moved']
 
 
 def test_attributes():
   """What tools and scripts say besides labels and a description: kept as sent"""
-  from backend.inputs.facts import clean_key_value, FactError
+  from backend.inputs.annotations import clean_said, AnnotationError
   attributes = {'occluded': True, 'score': 0.9, 'track': {'id': 7}, 'note': 'été'}
-  assert clean_key_value('car', {'attributes': attributes, 'description': 'n'}) == ('car', {'description': 'n', 'attributes': attributes})
-  assert clean_key_value('car', {'attributes': {}}) == clean_key_value('car', {'attributes': None}) == ('car', None)
+  assert clean_said({'attributes': attributes, 'description': 'n'}) == {'description': 'n', 'attributes': attributes}
+  assert clean_said({'attributes': {}}) == clean_said({'attributes': None}) == {'attributes': None}
   for bad in ([1], 'x', {'': 1}, {'a' * 101: 1}, {'a': float('nan')}, {'a': '\x00'}, {'a': '\ud800'},
               {f'a{i}': i for i in range(51)}, {'a': 'x' * 10_001}):
-    with pytest.raises(FactError):
-      clean_key_value('car', {'attributes': bad})
+    with pytest.raises(AnnotationError):
+      clean_said({'attributes': bad})
 
 
 def test_colors():
-  from backend.inputs.facts import clean_color, clean_key_value, FactError
+  from backend.inputs.annotations import clean_color, clean_said, AnnotationError
   assert [clean_color(color) for color in (' #E5484D ', '#abc', 'Tomato', '', None)] == ['#e5484d', '#abc', 'tomato', None, None]
   for color in ('#12', '#12345', '#ggg', 'blurple', 'url(http://x)', 'rgb(1,2,3)', 3, ['red']):
-    with pytest.raises(FactError):
+    with pytest.raises(AnnotationError):
       clean_color(color)
-  assert clean_key_value('car', {'color': 'RED', 'description': 'Look at\nthe roof'}) == ('car', {'description': 'Look at\nthe roof', 'color': 'red'})
+  assert clean_said({'color': 'RED', 'description': 'Look at\nthe roof'}) == {'description': 'Look at\nthe roof', 'color': 'red'}
 
 
 def test_what_is_kept_of_a_box():
   """Its color, else its set's, so that a run shows it as people saw it"""
-  from backend.inputs.facts import said_of_box, annotations_of_run
-  box = {'key': 'car', 'value': {'labels': ['red'], 'description': 'why', 'color': 'tomato'}, 'version': 2}
-  assert said_of_box(box, {'color': '#abc'}) == {'labels': ['car', 'red'], 'description': 'why', 'color': 'tomato', 'version': 2}
-  assert said_of_box({**box, 'value': None}, {'color': '#abc'}) == {'labels': ['car'], 'color': '#abc', 'version': 2}
-  assert said_of_box({**box, 'value': None}, {}) == {'labels': ['car'], 'version': 2}
-  run = {'id': 'abcdefghijklmnop', 'labels': ['car'], 'description': 'why', 'color': 'tomato', 'version': 2}
+  from backend.inputs.annotations import said_of_box, annotations_of_run
+  box = {'id': 1, 'labels': ['car', 'red'], 'description': 'why', 'color': 'tomato', 'attributes': {'score': 0.5}, 'version': 2}
+  bare = {'id': 1, 'public_id': 'abcdefghijklmnop', 'labels': ['car'], 'description': '', 'color': None, 'attributes': None, 'version': 2}
+  assert said_of_box(box, {'color': '#abc'}) == box
+  assert said_of_box(bare, {'color': '#abc'}) == {'id': 'abcdefghijklmnop', 'labels': ['car'], 'color': '#abc', 'version': 2}
+  assert said_of_box(bare, {}) == {'id': 'abcdefghijklmnop', 'labels': ['car'], 'version': 2}
+  run = {'id': 'abcdefghijklmnop', 'labels': ['car'], 'description': 'why', 'color': 'tomato', 'attributes': {'score': 0.5}, 'version': 2}
   assert annotations_of_run([run]) == [run]
-  assert annotations_of_run([{**run, 'description': 4, 'color': 'url(x)'}]) == [{'id': 'abcdefghijklmnop', 'labels': ['car'], 'version': 2}]
+  assert annotations_of_run([{**run, 'description': 4, 'color': 'url(x)', 'attributes': {'a': 'x' * 2000}}]) == [{'id': 'abcdefghijklmnop', 'labels': ['car'], 'version': 2}]
 
 
 def test_what_a_run_says_of_all_its_annotations():
-  from backend.inputs.facts import annotations_used_of_run
+  from backend.inputs.annotations import annotations_used_of_run
   used = {'version': 1, 'digest': '0123456789abcdef', 'count': 300}
   assert annotations_used_of_run({**used, 'more': 1}) == used
   for wrong in (None, 'x', {}, {**used, 'digest': '<b>'}, {**used, 'count': -1}, {**used, 'count': True}, {**used, 'version': '1'}, {'digest': used['digest'], 'count': 300}):
@@ -275,32 +276,31 @@ def test_what_a_run_says_of_all_its_annotations():
 
 
 def test_labels_descriptions_methods():
-  from backend.inputs.facts import clean_key_value, clean_method, labels_of, FactError
-  # the main label in key, the others, a description and a color in value
-  assert clean_key_value(' car ', {'labels': ['car', '', 'red  car', '\x00x'], 'description': ' Zoé '}) == ('car', {'labels': ['red car', 'x'], 'description': 'Zoé'})
-  # a box without labels: key ''; value null without labels nor description
-  assert clean_key_value(None, None) == ('', None) and clean_key_value('', {'labels': [], 'description': ''}) == ('', None)
-  # labels without a key: the first becomes it
-  assert clean_key_value('', {'labels': ['bus', 'red']}) == ('bus', {'labels': ['red']})
-  assert clean_key_value('', {'description': 'n'}) == ('', {'description': 'n'})
-  assert labels_of({'key': 'car', 'value': {'labels': ['red']}}) == ['car', 'red'] and labels_of({'key': '', 'value': None}) == []
-  key, value = clean_key_value('l0', {'labels': [f"l{i}" for i in range(50)]})
-  assert key == 'l0' and len(value['labels']) == 49
-  for key, value in (('car', 'red'), ('car', {'labels': 'red'}), (3, None), ('car', {'labels': [1]}), ('x' * 101, None),
-                     ('l', {'labels': [f"l{i}" for i in range(51)]}), ('car', {'fields': {}}), ('car', {'description': 3}), ('car', [1])):
-    with pytest.raises(FactError):
-      clean_key_value(key, value)
-  with pytest.raises(FactError) as e:
-    clean_key_value('car', {'description': 'x' * 10_001})
+  from backend.inputs.annotations import clean_said, clean_method, AnnotationError
+  # the main label first, each once
+  assert clean_said({'labels': [' car ', 'car', '', 'red  car', '\x00x'], 'description': ' Zoé '}) == {'labels': ['car', 'red car', 'x'], 'description': 'Zoé'}
+  # only what's sent: an edit keeps the rest
+  assert clean_said({}) == {} and clean_said({'labels': None, 'description': None, 'color': None}) == {'labels': [], 'description': '', 'color': None}
+  assert len(clean_said({'labels': [f"l{i}" for i in range(50)]})['labels']) == 50
+  for body in ({'labels': 'red'}, {'labels': [1]}, {'labels': ['x' * 101]}, {'labels': [f"l{i}" for i in range(51)]}, {'description': 3}):
+    with pytest.raises(AnnotationError):
+      clean_said(body)
+  # what annotations had before
+  for body in ({'key': 'car'}, {'value': {'labels': ['car']}}):
+    with pytest.raises(AnnotationError) as e:
+      clean_said(body)
+    assert e.value.reason == 'unknown_field'
+  with pytest.raises(AnnotationError) as e:
+    clean_said({'description': 'x' * 10_001})
   assert e.value.status == 413
   assert [clean_method(m) for m in (None, 'manual', 'script', 'import', ' model: yolo-v8 ')] == ['manual', 'manual', 'script', 'import', 'model:yolo-v8']
   for method in ('model:', 'model:' + 'x' * 101, 'human', 3):
-    with pytest.raises(FactError):
+    with pytest.raises(AnnotationError):
       clean_method(method)
 
 
 def test_who_sees_and_edits():
-  from backend.inputs.facts import can_edit, can_share, sees
+  from backend.inputs.annotations import can_edit, can_share, sees
   restricted, everyone, mine = set_row(), everyones(), personal()
   # from its project and those under it, or from every project
   assert sees(restricted, 'a', 2) and sees(restricted, 'a/b', None) and not sees(restricted, 'ab', 1)
@@ -309,9 +309,9 @@ def test_who_sees_and_edits():
   # personal, made from a project before sets were seen from everywhere: still from there
   assert sees(personal(project_id='a'), 'a/b', 1) and not sees(personal(project_id='a'), 'c', 1)
   # who created it, unless they let the others
-  for fact_set in (restricted, everyone):
-    assert can_edit(fact_set, 1) and not can_edit(fact_set, 2) and not can_edit(fact_set, None)
-    open_to_all = {**fact_set, 'others_can_edit': True}
+  for annotation_set in (restricted, everyone):
+    assert can_edit(annotation_set, 1) and not can_edit(annotation_set, 2) and not can_edit(annotation_set, None)
+    open_to_all = {**annotation_set, 'others_can_edit': True}
     assert can_edit(open_to_all, 2) and not can_edit(open_to_all, None)
     assert can_share(open_to_all, 1) and not can_share(open_to_all, 2)
   # server admins too, e.g. when its creator left
@@ -319,7 +319,7 @@ def test_who_sees_and_edits():
 
 
 def test_own_set_names():
-  from backend.inputs.facts import own_set_name, normalize_set_name
+  from backend.inputs.annotations import own_set_name, normalize_set_name
   for user_name, expected in (('alice', 'alice/annotations'), ('alice.b@example.com', 'alice.b/annotations'), ('DOMAIN\\zoé m', 'DOMAIN-zo-m/annotations'),
                               ('..', 'user-7/annotations'), (None, 'user-7/annotations'), ('x' * 300, 'x' * 100 + '/annotations')):
     assert own_set_name(user_name, 7) == expected == normalize_set_name(expected)
@@ -330,10 +330,10 @@ def test_own_set_names():
 # ==========================================
 
 def test_list_sets(apis, dummy_app):
-  apis.facts.sets_of.return_value = [set_row(public_id='aaaaaaaaaaaaaaaa'), everyones(id=8, name='mine', created_by_id=2), everyones(id=9, others_can_edit=True)]
-  data = call(dummy_app, apis.api.list_fact_sets, url='/api/v1/fact-sets?project=a/b').get_json()
+  apis.annotations.sets_of.return_value = [set_row(public_id='aaaaaaaaaaaaaaaa'), everyones(id=8, name='mine', created_by_id=2), everyones(id=9, others_can_edit=True)]
+  data = call(dummy_app, apis.api.list_annotation_sets, url='/api/v1/annotation-sets?project=a/b').get_json()
   # the project and its ancestors, and the projects whose inputs bob sees from there
-  assert apis.facts.sets_of.call_args == ((['a/b', 'a'], ['a/b'], 2), {'archived': False})
+  assert apis.annotations.sets_of.call_args == ((['a/b', 'a'], ['a/b'], 2), {'archived': False})
   first, second, third = data['sets']
   assert first == {
     'id': 7, 'public_id': 'aaaaaaaaaaaaaaaa', 'project': 'a', 'name': 'isp/cars', 'kind': 'project', 'shared': True, 'others_can_edit': False, 'mine': False,
@@ -344,39 +344,39 @@ def test_list_sets(apis, dummy_app):
   assert (second['project'], second['mine'], second['can_edit'], second['can_share'], second['inherited'], 'count' in second) == (None, True, True, True, False, False)
   assert (third['mine'], third['can_edit'], third['can_share']) == (False, True, False)
   assert (data['can_create'], data['own_set_name']) == (True, 'bob/annotations')
-  call(dummy_app, apis.api.list_fact_sets, url='/api/v1/fact-sets?project=a&archived=1')
-  assert apis.facts.sets_of.call_args[1]['archived'] is True
-  assert call(dummy_app, apis.api.list_fact_sets, url='/api/v1/fact-sets?project=other').status_code == 403
-  assert call(dummy_app, apis.api.list_fact_sets, url='/api/v1/fact-sets').status_code == 400
+  call(dummy_app, apis.api.list_annotation_sets, url='/api/v1/annotation-sets?project=a&archived=1')
+  assert apis.annotations.sets_of.call_args[1]['archived'] is True
+  assert call(dummy_app, apis.api.list_annotation_sets, url='/api/v1/annotation-sets?project=other').status_code == 403
+  assert call(dummy_app, apis.api.list_annotation_sets, url='/api/v1/annotation-sets').status_code == 400
   apis.user['is_authenticated'] = False
-  data = call(dummy_app, apis.api.list_fact_sets, url='/api/v1/fact-sets?project=a').get_json()
+  data = call(dummy_app, apis.api.list_annotation_sets, url='/api/v1/annotation-sets?project=a').get_json()
   assert (data['can_create'], data['own_set_name'], data['sets'][2]['can_edit']) == (False, None, False)
 
 
 def create_set(dummy_app, apis, body):
-  return call(dummy_app, apis.api.create_fact_set, url='/api/v1/fact-sets', method='POST', json=body)
+  return call(dummy_app, apis.api.create_annotation_set, url='/api/v1/annotation-sets', method='POST', json=body)
 
 
 def test_create_sets(apis, dummy_app):
-  apis.facts.create_set.return_value = 7
+  apis.annotations.create_set.return_value = 7
   # seen by everyone by default, edited by who created it: who reads the project makes them
-  apis.facts.set_by_id.return_value = everyones(created_by_id=2)
+  apis.annotations.set_by_id.return_value = everyones(created_by_id=2)
   response = create_set(dummy_app, apis, {'project': 'a/b', 'name': ' review / flare ', 'description': 'Flares'})
   assert response.status_code == 201, response.get_json()
-  assert apis.facts.create_set.call_args[0] == ('review/flare', 'Flares', 'everyone', None, False, 2) and apis.facts.create_set.call_args[1] == {'color': None}
-  assert apis.facts.set_name_taken.call_args[0] == ('review/flare', 'everyone', 'a/b', 2)
+  assert apis.annotations.create_set.call_args[0] == ('review/flare', 'Flares', 'everyone', None, False, 2) and apis.annotations.create_set.call_args[1] == {'color': None}
+  assert apis.annotations.set_name_taken.call_args[0] == ('review/flare', 'everyone', 'a/b', 2)
   answer = response.get_json()
   assert (answer['kind'], answer['project'], answer['mine'], answer['can_edit']) == ('everyone', None, True, True)
-  assert actions(apis) == ['fact_set.create'] and apis.audited[0][1] == {'project_id': 'a/b', 'meta': {'kind': 'everyone', 'others_can_edit': False}}
+  assert actions(apis) == ['annotation_set.create'] and apis.audited[0][1] == {'project_id': 'a/b', 'meta': {'kind': 'everyone', 'others_can_edit': False}}
   apis.db.commit.assert_called_once()
   # restricted to a project, edited by who sees it
   assert create_set(dummy_app, apis, {'project': 'a/b', 'name': 'x', 'kind': 'project', 'others_can_edit': True}).status_code == 201
-  assert apis.facts.create_set.call_args[0] == ('x', '', 'project', 'a/b', True, 2)
+  assert apis.annotations.create_set.call_args[0] == ('x', '', 'project', 'a/b', True, 2)
   # personal: nobody else to edit it
   assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', 'kind': 'personal', 'others_can_edit': True}).status_code == 201
-  assert apis.facts.create_set.call_args[0] == ('x', '', 'personal', None, False, 2)
+  assert apis.annotations.create_set.call_args[0] == ('x', '', 'personal', None, False, 2)
   assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', 'color': '#E5484D'}).status_code == 201
-  assert apis.facts.create_set.call_args[1] == {'color': '#e5484d'}
+  assert apis.annotations.create_set.call_args[1] == {'color': '#e5484d'}
   for wrong in ({'color': 'blurple'}, {'kind': 'base'}, {'kind': True}, {'others_can_edit': 'yes'}):
     assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x', **wrong}).status_code == 400
   assert create_set(dummy_app, apis, {'project': 'other', 'name': 'x'}).status_code == 403
@@ -384,10 +384,10 @@ def test_create_sets(apis, dummy_app):
 
 def test_a_name_taken_by_an_archived_set(apis, dummy_app):
   import datetime
-  apis.facts.set_name_taken.return_value = 9
+  apis.annotations.set_name_taken.return_value = 9
   archived = {'archived_at': datetime.datetime(2026, 11, 1)}
   def error(**kwargs):
-    apis.facts.set_by_id.return_value = everyones(name='isp/x', **archived, **kwargs)
+    apis.annotations.set_by_id.return_value = everyones(name='isp/x', **archived, **kwargs)
     response = create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/x'})
     assert response.status_code == 409 and response.get_json()['set']['archived']
     return response.get_json()['error']
@@ -401,31 +401,31 @@ def test_a_name_taken_by_an_archived_set(apis, dummy_app):
 def test_a_name_of_their_own_archived_set(apis, dummy_app):
   # "Only me", archived: a set seen by everyone doesn't take its name silently
   mine = personal(id=9, name='isp/x', created_by_id=2, archived_at=DATE)
-  apis.facts.sets_named.return_value = [mine]
-  apis.facts.set_by_id.return_value = mine
+  apis.annotations.sets_named.return_value = [mine]
+  apis.annotations.set_by_id.return_value = mine
   answer = create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/x'})
   assert (answer.status_code, answer.get_json()['reason']) == (409, 'name_taken')
   assert answer.get_json()['error'] == 'You already have a set named isp/x (archived).'
   assert (answer.get_json()['set']['id'], answer.get_json()['set']['archived']) == (9, True)
-  apis.facts.create_set.assert_not_called()
+  apis.annotations.create_set.assert_not_called()
   # not archived, or restricted to a project it isn't seen from: they can't bring it back from here
   for row in (personal(id=9, name='isp/x', created_by_id=2), set_row(id=9, name='isp/x', created_by_id=2, kind='project', project_id='elsewhere', archived_at=DATE)):
-    apis.facts.sets_named.return_value = [row]
+    apis.annotations.sets_named.return_value = [row]
     assert create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/x'}).status_code == 201
 
 
 def test_create_sets_checks(apis, dummy_app):
   # taken: the answer says who has it, and what to do
-  apis.facts.set_name_taken.return_value = 7
-  apis.facts.set_by_id.return_value = everyones()
+  apis.annotations.set_name_taken.return_value = 7
+  apis.annotations.set_by_id.return_value = everyones()
   answer = create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/cars'}).get_json()
   assert (answer['error'], answer['reason']) == ('Alice A already has a set named isp/cars: pick another name, or ask them to let others edit it.', 'name_taken')
   assert (answer['set']['id'], answer['set']['can_edit']) == (7, False)
-  apis.facts.set_by_id.return_value = everyones(others_can_edit=True)
+  apis.annotations.set_by_id.return_value = everyones(others_can_edit=True)
   assert 'use it, or pick another name' in create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/cars'}).get_json()['error']
-  apis.facts.set_by_id.return_value = everyones(created_by_id=2, archived_at=DATE)
+  apis.annotations.set_by_id.return_value = everyones(created_by_id=2, archived_at=DATE)
   assert create_set(dummy_app, apis, {'project': 'a', 'name': 'isp/cars'}).get_json()['error'] == 'You already have a set named isp/cars (archived).'
-  apis.facts.set_name_taken.return_value = None
+  apis.annotations.set_name_taken.return_value = None
   apis.sql.project_exists.return_value = False
   assert create_set(dummy_app, apis, {'project': 'a', 'name': 'x'}).status_code == 404
   # tokens need the act scope
@@ -438,7 +438,7 @@ def test_create_sets_checks(apis, dummy_app):
 
 
 def edit_set(dummy_app, apis, body, set_id=7):
-  return call(dummy_app, apis.api.edit_fact_set, set_id, url=f'/api/v1/fact-sets/{set_id}', method='PATCH', json=body)
+  return call(dummy_app, apis.api.edit_annotation_set, set_id, url=f'/api/v1/annotation-sets/{set_id}', method='PATCH', json=body)
 
 
 def test_edit_sets(apis, dummy_app):
@@ -446,23 +446,23 @@ def test_edit_sets(apis, dummy_app):
   for body in ({'name': 'isp/vehicles'}, {'description': 'All'}, {'color': 'tomato'}, {'archived': True}, {'kind': 'everyone'}, {'kind': 'personal'}, {'others_can_edit': False}):
     response = edit_set(dummy_app, apis, body)
     assert (response.status_code, response.get_json()['reason']) == (403, 'not_the_owner'), body
-  apis.facts.update_set.assert_not_called()
+  apis.annotations.update_set.assert_not_called()
   # bob's
-  apis.facts.set_by_id.return_value = set_row(created_by_id=2, others_can_edit=True)
+  apis.annotations.set_by_id.return_value = set_row(created_by_id=2, others_can_edit=True)
   response = edit_set(dummy_app, apis, {'name': 'isp/vehicles', 'description': 'All', 'archived': True})
   assert response.status_code == 200, response.get_json()
-  assert apis.facts.update_set.call_args[0] == (7, {'name': 'isp/vehicles', 'description': 'All', 'archived': True})
+  assert apis.annotations.update_set.call_args[0] == (7, {'name': 'isp/vehicles', 'description': 'All', 'archived': True})
   (action, *_), kwargs = apis.audited[-1]
-  assert action == 'fact_set.update' and kwargs['changes']['name'] == {'from': 'isp/cars', 'to': 'isp/vehicles'}
+  assert action == 'annotation_set.update' and kwargs['changes']['name'] == {'from': 'isp/cars', 'to': 'isp/vehicles'}
   assert edit_set(dummy_app, apis, {'archived': 'yes'}).status_code == 400
-  assert edit_set(dummy_app, apis, {'color': 'Tomato'}).status_code == 200 and apis.facts.update_set.call_args[0] == (7, {'color': 'tomato'})
-  assert edit_set(dummy_app, apis, {'color': None}).status_code == 200 and apis.facts.update_set.call_args[0] == (7, {'color': None})
-  apis.facts.set_name_taken.return_value = 7
+  assert edit_set(dummy_app, apis, {'color': 'Tomato'}).status_code == 200 and apis.annotations.update_set.call_args[0] == (7, {'color': 'tomato'})
+  assert edit_set(dummy_app, apis, {'color': None}).status_code == 200 and apis.annotations.update_set.call_args[0] == (7, {'color': None})
+  apis.annotations.set_name_taken.return_value = 7
   assert edit_set(dummy_app, apis, {'name': 'taken'}).get_json()['reason'] == 'name_taken'
-  assert apis.facts.set_name_taken.call_args == (('taken', 'project', 'a', 2), {'except_id': 7})
-  apis.facts.set_name_taken.return_value = None
+  assert apis.annotations.set_name_taken.call_args == (('taken', 'project', 'a', 2), {'except_id': 7})
+  apis.annotations.set_name_taken.return_value = None
   # alice's, that only she edits
-  apis.facts.set_by_id.return_value = set_row()
+  apis.annotations.set_by_id.return_value = set_row()
   answer = edit_set(dummy_app, apis, {'description': 'x'}).get_json()
   assert answer == {'error': 'Only Alice A edits isp/cars. Draw in a set of yours, or ask them to let others edit it.', 'reason': 'not_allowed'}
   # server admins do, but don't make it personal: nobody but alice would see it
@@ -473,129 +473,129 @@ def test_edit_sets(apis, dummy_app):
 
 def test_who_sees_a_set_is_its_creators_choice(apis, dummy_app):
   # someone else's personal set: as if it didn't exist
-  apis.facts.set_by_id.return_value = personal()
+  apis.annotations.set_by_id.return_value = personal()
   assert edit_set(dummy_app, apis, {'description': 'x', 'project': 'a'}).status_code == 404
-  assert call(dummy_app, apis.api.fact_set_labels, 7, url='/api/v1/fact-sets/7/labels?project=a').status_code == 404
+  assert call(dummy_app, apis.api.annotation_set_labels, 7, url='/api/v1/annotation-sets/7/labels?project=a').status_code == 404
   # bob's, seen from everywhere: restricted to the project he's in
-  apis.facts.set_by_id.return_value = everyones(created_by_id=2)
+  apis.annotations.set_by_id.return_value = everyones(created_by_id=2)
   response = edit_set(dummy_app, apis, {'kind': 'project', 'project': 'a/b'})
   assert response.status_code == 200, response.get_json()
-  assert apis.facts.update_set.call_args[0] == (7, {'kind': 'project', 'project_id': 'a/b'})
+  assert apis.annotations.update_set.call_args[0] == (7, {'kind': 'project', 'project_id': 'a/b'})
   assert apis.audited[-1][1] == {'project_id': 'a/b', 'changes': {'kind': {'from': 'everyone', 'to': 'project'}, 'project_id': {'from': None, 'to': 'a/b'}}}
-  apis.sql.facts_changed.assert_called_once_with()
-  assert apis.facts.set_name_taken.call_args == (('isp/cars', 'project', 'a/b', 2), {'except_id': 7})
+  apis.sql.annotations_changed.assert_called_once_with()
+  assert apis.annotations.set_name_taken.call_args == (('isp/cars', 'project', 'a/b', 2), {'except_id': 7})
   # which project he's in must be said: its set has none
   response = edit_set(dummy_app, apis, {'kind': 'project'})
   assert response.status_code == 404 and '`project`' in response.get_json()['error']
   # the same kind again: nothing changes, from a subproject either
-  apis.facts.set_by_id.return_value = set_row(created_by_id=2)
+  apis.annotations.set_by_id.return_value = set_row(created_by_id=2)
   assert edit_set(dummy_app, apis, {'kind': 'project', 'project': 'a/b'}).status_code == 200
-  assert apis.facts.update_set.call_args[0] == (7, {})
+  assert apis.annotations.update_set.call_args[0] == (7, {})
   # to everyone, and others edit it; then only his: others don't edit it anymore
   assert edit_set(dummy_app, apis, {'kind': 'everyone', 'others_can_edit': True}).status_code == 200
-  assert apis.facts.update_set.call_args[0] == (7, {'kind': 'everyone', 'project_id': None, 'others_can_edit': True})
-  apis.facts.set_by_id.return_value = set_row(created_by_id=2, others_can_edit=True)
+  assert apis.annotations.update_set.call_args[0] == (7, {'kind': 'everyone', 'project_id': None, 'others_can_edit': True})
+  apis.annotations.set_by_id.return_value = set_row(created_by_id=2, others_can_edit=True)
   assert edit_set(dummy_app, apis, {'kind': 'personal'}).status_code == 200
-  assert apis.facts.update_set.call_args[0] == (7, {'kind': 'personal', 'project_id': None, 'others_can_edit': False})
+  assert apis.annotations.update_set.call_args[0] == (7, {'kind': 'personal', 'project_id': None, 'others_can_edit': False})
   assert edit_set(dummy_app, apis, {'kind': 'team'}).status_code == 400
 
 
 def test_who_annotated_in_a_set(apis, dummy_app):
-  apis.facts.set_by_id.return_value = everyones(created_by_id=2)
-  apis.facts.annotators.return_value = [{'count': 3, 'created_by_id': 1, 'created_by_user_name': 'alice', 'created_by_full_name': 'Alice A'}, {'count': 1, 'created_by_id': None}]
-  data = call(dummy_app, apis.api.get_one_fact_set, 7, url='/api/v1/fact-sets/7?project=a').get_json()
+  apis.annotations.set_by_id.return_value = everyones(created_by_id=2)
+  apis.annotations.annotators.return_value = [{'count': 3, 'created_by_id': 1, 'created_by_user_name': 'alice', 'created_by_full_name': 'Alice A'}, {'count': 1, 'created_by_id': None}]
+  data = call(dummy_app, apis.api.get_one_annotation_set, 7, url='/api/v1/annotation-sets/7?project=a').get_json()
   assert data['name'] == 'isp/cars' and [(a['user'] and a['user']['user_name'], a['count']) for a in data['annotators']] == [('alice', 3), (None, 1)]
-  assert call(dummy_app, apis.api.get_one_fact_set, 7, url='/api/v1/fact-sets/7').status_code == 404
+  assert call(dummy_app, apis.api.get_one_annotation_set, 7, url='/api/v1/annotation-sets/7').status_code == 404
 
 
 def test_labels(apis, dummy_app):
-  apis.facts.labels_of_set.return_value = [{'label': 'car', 'count': 3}]
-  data = call(dummy_app, apis.api.fact_set_labels, 7, url='/api/v1/fact-sets/7/labels?q=%20ca%20&limit=500').get_json()
+  apis.annotations.labels_of_set.return_value = [{'label': 'car', 'count': 3}]
+  data = call(dummy_app, apis.api.annotation_set_labels, 7, url='/api/v1/annotation-sets/7/labels?q=%20ca%20&limit=500').get_json()
   assert data == {'labels': [{'label': 'car', 'count': 3}]}
-  assert apis.facts.labels_of_set.call_args[0] == (7, 'ca', 200)
+  assert apis.annotations.labels_of_set.call_args[0] == (7, 'ca', 200)
   # from a project bob doesn't see: like a set that doesn't exist (its name isn't said)
-  assert call(dummy_app, apis.api.fact_set_labels, 7, url='/api/v1/fact-sets/7/labels?project=ab').status_code == 404
+  assert call(dummy_app, apis.api.annotation_set_labels, 7, url='/api/v1/annotation-sets/7/labels?project=ab').status_code == 404
   apis.permissions.grant('ab', 'project.read')
-  assert call(dummy_app, apis.api.fact_set_labels, 7, url='/api/v1/fact-sets/7/labels?project=ab').status_code == 404
-  assert call(dummy_app, apis.api.fact_set_labels, 7, url='/api/v1/fact-sets/7/labels?project=a/b').status_code == 200
+  assert call(dummy_app, apis.api.annotation_set_labels, 7, url='/api/v1/annotation-sets/7/labels?project=ab').status_code == 404
+  assert call(dummy_app, apis.api.annotation_set_labels, 7, url='/api/v1/annotation-sets/7/labels?project=a/b').status_code == 200
 
 
 # ==========================================
-# Facts
+# Annotations
 # ==========================================
 
-def test_an_inputs_facts(apis, dummy_app):
-  apis.facts.sets_on_input.return_value = [set_row(count=1, others_can_edit=True), everyones(id=8, name='old', archived_at=DATE, count=1)]
-  apis.facts.facts_of_input.return_value = [fact_row(), fact_row(id=41, set_id=8)]
-  data = call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts?project=a/b').get_json()
-  assert apis.facts.sets_on_input.call_args[0] == (5, ['a/b', 'a'], 2)
+def test_an_inputs_annotations(apis, dummy_app):
+  apis.annotations.sets_on_input.return_value = [set_row(count=1, others_can_edit=True), everyones(id=8, name='old', archived_at=DATE, count=1)]
+  apis.annotations.annotations_of_input.return_value = [annotation_row(), annotation_row(id=41, set_id=8)]
+  data = call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a/b').get_json()
+  assert apis.annotations.sets_on_input.call_args[0] == (5, ['a/b', 'a'], 2)
   assert [(s['id'], s['count'], s['can_edit']) for s in data['sets']] == [(7, 1, True), (8, 1, False)]
-  assert apis.facts.facts_of_input.call_args[0] == (5, [7, 8]) and [f['can_edit'] for f in data['facts']] == [True, False]
-  assert data['facts'][0] == {
+  assert apis.annotations.annotations_of_input.call_args[0] == (5, [7, 8]) and [f['can_edit'] for f in data['annotations']] == [True, False]
+  assert data['annotations'][0] == {
     'id': 40, 'public_id': None, 'set_id': 7, 'set_public_id': None, 'input_id': 5, 'input_public_id': None, 'region': REGION,
-    'key': 'car', 'value': None, 'method': 'manual', 'output_id': None, 'output_public_id': None,
+    'labels': ['car'], 'description': '', 'color': None, 'attributes': None, 'method': 'manual', 'output_id': None, 'output_public_id': None,
     'created_by': {'id': 1, 'public_id': None, 'user_name': 'alice', 'full_name': 'Alice A'}, 'created_at': '2026-11-26T10:30:00Z',
     'updated_by': {'id': 2, 'public_id': None, 'user_name': 'bob', 'full_name': 'Bob B'}, 'updated_at': '2026-11-26T10:30:00Z',
     'deleted_at': None, 'version': 3, 'can_edit': True,
   }
   # by their public ids, when they have one
-  apis.facts.facts_of_input.return_value = [fact_row(public_id='bbbbbbbbbbbbbbbb', set_public_id='aaaaaaaaaaaaaaaa', input_public_id='cccccccccccccccc')]
-  data = call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts?project=a/b').get_json()
-  assert [(f['public_id'], f['set_public_id'], f['input_public_id']) for f in data['facts']] == [('bbbbbbbbbbbbbbbb', 'aaaaaaaaaaaaaaaa', 'cccccccccccccccc')]
+  apis.annotations.annotations_of_input.return_value = [annotation_row(public_id='bbbbbbbbbbbbbbbb', set_public_id='aaaaaaaaaaaaaaaa', input_public_id='cccccccccccccccc')]
+  data = call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a/b').get_json()
+  assert [(f['public_id'], f['set_public_id'], f['input_public_id']) for f in data['annotations']] == [('bbbbbbbbbbbbbbbb', 'aaaaaaaaaaaaaaaa', 'cccccccccccccccc')]
   # what servers that hide integer ids answer: every id is the public one, the sets' too
   from backend.integer_ids import scrub
   hidden = scrub({**data, 'sets': [{'id': 7, 'public_id': 'aaaaaaaaaaaaaaaa'}]})
-  assert (hidden['facts'][0]['set_id'], hidden['sets'][0]['id'], hidden['facts'][0]['input_id']) == ('aaaaaaaaaaaaaaaa', 'aaaaaaaaaaaaaaaa', 'cccccccccccccccc')
+  assert (hidden['annotations'][0]['set_id'], hidden['sets'][0]['id'], hidden['annotations'][0]['input_id']) == ('aaaaaaaaaaaaaaaa', 'aaaaaaaaaaaaaaaa', 'cccccccccccccccc')
   # the input's size, when the server knows it
   assert (data['image_width'], data['image_height']) == (None, None)
   apis.sql.image_size_of.return_value = (4000, 3000)
-  data = call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts?project=a/b').get_json()
+  data = call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a/b').get_json()
   assert (data['image_width'], data['image_height']) == (4000, 3000)
   # some sets
-  call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts?project=a&sets=8,99')
-  assert apis.facts.facts_of_input.call_args[0] == (5, [8])
-  assert call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts?project=a&sets=x').status_code == 400
+  call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a&sets=8,99')
+  assert apis.annotations.annotations_of_input.call_args[0] == (5, [8])
+  assert call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a&sets=x').status_code == 400
 
 
 def found_row(**kwargs):
-  return fact_row(**{'public_id': None, 'input_public_id': None, 'input_database': '/d', 'input_path': 'x.png', 'input_metadata': {'iso': 800}, **kwargs})
+  return annotation_row(**{'public_id': None, 'input_public_id': None, 'input_database': '/d', 'input_path': 'x.png', 'input_metadata': {'iso': 800}, **kwargs})
 
 
 def find(apis, dummy_app, **body):
-  return call(dummy_app, apis.api.find_facts, url='/api/v1/facts/find', method='POST', json={'project': 'a', **body})
+  return call(dummy_app, apis.api.find_annotations, url='/api/v1/annotations/find', method='POST', json={'project': 'a', **body})
 
 
-def test_find_facts(apis, dummy_app):
-  apis.facts.sets_of.return_value = [set_row(others_can_edit=True), everyones(id=8, name='noise/hum'), everyones(id=9, name='noise/click'), everyones(id=10, name='noise/old', archived_at=DATE)]
-  apis.facts.find_facts.return_value = [found_row(), found_row(id=41, set_id=8), found_row(id=42, set_id=8, input_id=6, input_path='y.png')]
+def test_find_annotations(apis, dummy_app):
+  apis.annotations.sets_of.return_value = [set_row(others_can_edit=True), everyones(id=8, name='noise/hum'), everyones(id=9, name='noise/click'), everyones(id=10, name='noise/old', archived_at=DATE)]
+  apis.annotations.find_annotations.return_value = [found_row(), found_row(id=41, set_id=8), found_row(id=42, set_id=8, input_id=6, input_path='y.png')]
   data = find(apis, dummy_app, sets=['isp/cars', 'noise/*', 'typo', 'no*'], labels='car', limit=2).get_json()
-  args, kwargs = apis.facts.find_facts.call_args
+  args, kwargs = apis.annotations.find_annotations.call_args
   assert args == ([7, 8, 9], ['a', 'a/b'], ['a'], 2) and kwargs == {'input_ids': None, 'labels': ['car'], 'after': None, 'limit': 3}
-  assert [(f['id'], f['can_edit']) for f in data['facts']] == [(40, True), (41, False)]
+  assert [(f['id'], f['can_edit']) for f in data['annotations']] == [(40, True), (41, False)]
   # the sets and the inputs of the page only
   assert [s['name'] for s in data['sets']] == ['isp/cars', 'noise/hum']
   assert data['inputs'] == [{'id': 5, 'public_id': None, 'database': '/d', 'path': 'x.png', 'metadata': {'iso': 800}}]
   assert (data['missing'], data['next']) == (['typo'], 41)
   # the next page, the last
-  apis.facts.find_facts.return_value = [found_row(id=42)]
+  apis.annotations.find_annotations.return_value = [found_row(id=42)]
   assert find(apis, dummy_app, after=41, limit=2).get_json()['next'] is None
-  assert apis.facts.find_facts.call_args[1]['after'] == 41 and apis.facts.find_facts.call_args[0][0] == [7, 8, 9]
-  apis.facts.find_facts.return_value = None
+  assert apis.annotations.find_annotations.call_args[1]['after'] == 41 and apis.annotations.find_annotations.call_args[0][0] == [7, 8, 9]
+  apis.annotations.find_annotations.return_value = None
   assert find(apis, dummy_app, after=41).get_json()['reason'] == 'invalid_after'
   # no labels asked for is none, not all
-  assert find(apis, dummy_app, labels=[]).get_json()['facts'] == []
+  assert find(apis, dummy_app, labels=[]).get_json()['annotations'] == []
 
 
-def test_find_facts_when_the_server_lists_a_batch(apis, dummy_app):
+def test_find_annotations_when_the_server_lists_a_batch(apis, dummy_app):
   """In-process, for qaboard.annotations.find(): as the current user, from the project whose batches are listed"""
   from qaboard.input_collections import CollectionError
-  apis.facts.sets_of.return_value = [set_row(others_can_edit=True)]
-  apis.facts.find_facts.return_value = [found_row()]
+  apis.annotations.sets_of.return_value = [set_row(others_can_edit=True)]
+  apis.annotations.find_annotations.return_value = [found_row()]
   with dummy_app.test_request_context('/'):
     ask = apis.api.in_process_finder('a')
     # whatever the batch's project says it is
-    assert [f['id'] for f in ask({'project': 'a/secret'})['facts']] == [40]
-    assert apis.facts.sets_of.call_args[0][0] == ['a'] or 'a/secret' not in str(apis.facts.sets_of.call_args)
+    assert [f['id'] for f in ask({'project': 'a/secret'})['annotations']] == [40]
+    assert apis.annotations.sets_of.call_args[0][0] == ['a'] or 'a/secret' not in str(apis.annotations.sets_of.call_args)
     with pytest.raises(CollectionError, match='limit'):
       ask({'limit': 0})
     with pytest.raises(CollectionError) as refused:
@@ -603,31 +603,31 @@ def test_find_facts_when_the_server_lists_a_batch(apis, dummy_app):
     assert refused.value.status in (403, 404)
 
 
-def test_find_facts_of_files(apis, dummy_app):
-  """However a run split a file's path. Who could make the project see an input finds the facts of those it never ran on"""
-  apis.facts.inputs_named.side_effect = lambda names, scopes: [5, 6] if ('/d', 'x.png') in names else [9]
-  apis.facts.inputs_seen.side_effect = lambda ids, *args: [i for i in ids if i == 5]
+def test_find_annotations_of_files(apis, dummy_app):
+  """However a run split a file's path. Who could make the project see an input finds the annotations of those it never ran on"""
+  apis.annotations.inputs_named.side_effect = lambda names, scopes: [5, 6] if ('/d', 'x.png') in names else [9]
+  apis.annotations.inputs_seen.side_effect = lambda ids, *args: [i for i in ids if i == 5]
   asked = [{'database': '/', 'path': 'd/x.png'}, {'database': 'data', 'path': 'in/repo.png'}]
-  apis.facts.sets_on_inputs.return_value = [everyones(id=8, name='truth')]
+  apis.annotations.sets_on_inputs.return_value = [everyones(id=8, name='truth')]
   assert find(apis, dummy_app, inputs=asked).status_code == 200
-  assert [c[0] for c in apis.facts.inputs_named.call_args_list] == [([('data', 'in/repo.png')], ['']), ([('/', 'd/x.png'), ('/d', 'x.png')], [''])]
-  assert apis.facts.find_facts.call_args[1]['input_ids'] == [5] and apis.facts.find_facts.call_args[0][0] == [8]
+  assert [c[0] for c in apis.annotations.inputs_named.call_args_list] == [([('data', 'in/repo.png')], ['']), ([('/', 'd/x.png'), ('/d', 'x.png')], [''])]
+  assert apis.annotations.find_annotations.call_args[1]['input_ids'] == [5] and apis.annotations.find_annotations.call_args[0][0] == [8]
   # every set: those of the inputs are enough
-  apis.facts.sets_of.assert_not_called()
-  # a set without facts on these inputs isn't missing
+  apis.annotations.sets_of.assert_not_called()
+  # a set without annotations on these inputs isn't missing
   assert find(apis, dummy_app, inputs=asked, sets=['truth', 'isp/cars', 'x']).get_json()['missing'] == ['x']
   for permission in ('runs.ingest', 'collections.write'):
     apis.permissions.grant('a', permission)
     find(apis, dummy_app, inputs=asked)
     # 9, a file of a repository, may be another's
-    assert apis.facts.find_facts.call_args[1]['input_ids'] == [5, 6]
+    assert apis.annotations.find_annotations.call_args[1]['input_ids'] == [5, 6]
     apis.permissions.allowed.discard(('a', permission))
   # no files: nothing, not everything
   find(apis, dummy_app, inputs=[])
-  assert apis.facts.find_facts.call_args[1]['input_ids'] == []
+  assert apis.annotations.find_annotations.call_args[1]['input_ids'] == []
 
 
-def test_find_facts_refusals(apis, dummy_app):
+def test_find_annotations_refusals(apis, dummy_app):
   for body, reason in [({'sets': [1]}, 'invalid_sets'), ({'sets': ['']}, 'invalid_sets'), ({'labels': {}}, 'invalid_labels'), ({'labels': ['a\0']}, 'invalid_labels'),
                        ({'inputs': ['/d/x.png']}, 'invalid_inputs'), ({'inputs': [{'database': '/d', 'path': ''}]}, 'invalid_inputs'), ({'inputs': [{'database': '/d', 'path': 'a\0'}]}, 'invalid_inputs')]:
     response = find(apis, dummy_app, **body)
@@ -637,11 +637,11 @@ def test_find_facts_refusals(apis, dummy_app):
   assert find(apis, dummy_app, inputs=[{'database': '/d', 'path': str(i)} for i in range(5001)]).status_code == 413
   assert find(apis, dummy_app, sets=['x'] * 201).status_code == 413
   assert find(apis, dummy_app, project='secret').status_code == 403
-  apis.facts.find_facts.assert_not_called()
+  apis.annotations.find_annotations.assert_not_called()
 
 
 def test_choose_sets():
-  from backend.inputs.facts import choose_sets
+  from backend.inputs.annotations import choose_sets
   rows = [set_row(id=1, name='truth'), everyones(id=2, name='truth'), everyones(id=3, name='truth', archived_at=DATE), everyones(id=4, name='old', archived_at=DATE),
           everyones(id=5, name='a[1]'), everyones(id=6, name='noise/a/hum')]
   chosen = lambda names: ([row['id'] for row in choose_sets(rows, names)[0]], choose_sets(rows, names)[1])
@@ -652,7 +652,7 @@ def test_choose_sets():
 
 
 def test_batches_personal_sets_only_by_their_name():
-  from backend.inputs.facts import choose_sets
+  from backend.inputs.annotations import choose_sets
   rows = [everyones(id=1, name='labels/cars'), personal(id=2, name='labels/mine'), personal(id=3, name='labels/cars')]
   chosen = lambda names: [row['id'] for row in choose_sets(rows, names, 'named')[0]]
   # not with a pattern, nor instead of a shared one with the same name
@@ -662,7 +662,7 @@ def test_batches_personal_sets_only_by_their_name():
 
 
 def test_names_of_file():
-  from backend.inputs.facts import names_of_file
+  from backend.inputs.annotations import names_of_file
   assert names_of_file('/data', 'a/b.raw') == [('/data', 'a/b.raw'), ('/', 'data/a/b.raw'), ('/data/a', 'b.raw')]
   assert names_of_file('/', 'b.raw') == [('/', 'b.raw')]
   # as it was sent too: rows keep it
@@ -672,17 +672,17 @@ def test_names_of_file():
 
 
 def test_the_inputs_size_is_read_only_when_its_needed(apis, dummy_app):
-  """Signed out, without facts: nothing to show, nor anyone to draw. The input's file isn't read (NFS, site formats)"""
+  """Signed out, without annotations: nothing to show, nor anyone to draw. The input's file isn't read (NFS, site formats)"""
   apis.user['is_authenticated'] = False
-  data = call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts?project=a').get_json()
-  assert data == {'facts': [], 'sets': [], 'image_width': None, 'image_height': None}
+  data = call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a').get_json()
+  assert data == {'annotations': [], 'sets': [], 'image_width': None, 'image_height': None}
   assert apis.probed == []
   apis.user['is_authenticated'] = True
-  call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts?project=a')
+  call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a')
   assert apis.probed == [5]
   # known: not read
   apis.sql.image_size_of.return_value = (640, 480)
-  call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts?project=a')
+  call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a')
   assert apis.probed == [5]
 
 
@@ -704,126 +704,126 @@ def test_failed_probes_are_remembered(apis, dummy_app, tmp_path, monkeypatch):
   assert inputs.probe_image_size(row) is None and len(read) == 2
 
 
-def test_facts_of_inputs_the_user_cant_see(apis, dummy_app):
+def test_annotations_of_inputs_the_user_cant_see(apis, dummy_app):
   # no project bob reads used it, nor has it in a collection
   apis.sql.inputs_outside.return_value = [5]
-  response = call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts?project=a')
+  response = call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a')
   assert (response.status_code, response.get_json()['reason']) == (404, 'input_not_found')
-  apis.facts.facts_of_input.assert_not_called()
+  apis.annotations.annotations_of_input.assert_not_called()
   # a/secret isn't in bob's scope
   assert apis.sql.inputs_outside.call_args[0] == ([5], ['a', 'a/b'])
   apis.sql.in_collections_of.return_value = True
-  assert call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts?project=a').status_code == 200
+  assert call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=a').status_code == 200
   assert apis.sql.in_collections_of.call_args[0] == (5, ['a'], 2)
-  assert call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts?project=other').status_code == 403
-  assert call(dummy_app, apis.api.input_facts, 5, url='/api/v1/inputs/5/facts').status_code == 400
+  assert call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations?project=other').status_code == 403
+  assert call(dummy_app, apis.api.input_annotations, 5, url='/api/v1/inputs/5/annotations').status_code == 400
 
 
 def add(dummy_app, apis, body, input_id=5):
-  return call(dummy_app, apis.api.create_fact, input_id, url=f'/api/v1/inputs/{input_id}/facts', method='POST', json=body)
+  return call(dummy_app, apis.api.create_annotation, input_id, url=f'/api/v1/inputs/{input_id}/annotations', method='POST', json=body)
 
 
 def test_add_boxes(apis, dummy_app):
-  apis.facts.create_fact.return_value = 40
-  body = {'set': 7, 'region': REGION, 'key': ' car ', 'value': {'labels': ['car', 'red'], 'description': 'n'}, 'method': 'model:yolo'}
+  apis.annotations.create_annotation.return_value = 40
+  body = {'set': 7, 'region': REGION, 'labels': [' car ', 'car', 'red'], 'description': 'n', 'method': 'model:yolo'}
   response = add(dummy_app, apis, body)
   assert response.status_code == 201, response.get_json()
-  assert apis.facts.create_fact.call_args[0] == (7, 5, {'region': REGION, 'key': 'car', 'value': {'labels': ['red'], 'description': 'n'}, 'method': 'model:yolo'}, 2)
+  assert apis.annotations.create_annotation.call_args[0] == (7, 5, {'region': REGION, 'labels': ['car', 'red'], 'description': 'n', 'method': 'model:yolo'}, 2)
   assert response.get_json()['id'] == 40 and response.get_json()['can_edit'] is True
   (action, kind, target, label), kwargs = apis.audited[-1]
-  assert (action, kind, target, label, kwargs['project_id'], kwargs['meta']['input_id'], kwargs['meta']['labels']) == ('fact.create', 'fact', 40, 'isp/cars', 'a', 5, ['car', 'red'])
+  assert (action, kind, target, label, kwargs['project_id'], kwargs['meta']['input_id'], kwargs['meta']['labels']) == ('annotation.create', 'annotation', 40, 'isp/cars', 'a', 5, ['car', 'red'])
   apis.db.commit.assert_called_once()
-  apis.sql.facts_changed.assert_called_once_with()
+  apis.sql.annotations_changed.assert_called_once_with()
   # the input must be seen from the set's project
   assert apis.sql.inputs_outside.call_args[0] == ([5], ['a', 'a/b'])
 
 
 def test_add_boxes_checks(apis, dummy_app):
   body = {'set': 7, 'region': {'x': 10, 'y': 20, 'w': 30, 'h': 40}}
-  for bad in ({'region': {'x': 0, 'y': 0, 'w': 0, 'h': 1}}, {'region': None}, {'set': None}, {'set': True}, {'value': 'car'}, {'method': 'human'},
-              {'region': {'x': 700, 'y': 0, 'w': 1, 'h': 1, 'image_width': 640, 'image_height': 480}}, {'value': {'description': 'a\x00', 'fields': {}}}):
+  for bad in ({'region': {'x': 0, 'y': 0, 'w': 0, 'h': 1}}, {'region': None}, {'set': None}, {'set': True}, {'labels': 'car'}, {'key': 'car'}, {'value': None}, {'method': 'human'},
+              {'region': {'x': 700, 'y': 0, 'w': 1, 'h': 1, 'image_width': 640, 'image_height': 480}}, {'description': 3}):
     assert add(dummy_app, apis, {**body, **bad}).status_code == 400, bad
-  assert add(dummy_app, apis, {**body, 'value': {'description': 'x' * 10_001}}).status_code == 413
-  apis.facts.count_live.return_value = 10_000
-  assert add(dummy_app, apis, body).get_json()['reason'] == 'too_many_facts'
-  apis.facts.count_live.return_value = 0
+  assert add(dummy_app, apis, {**body, 'description': 'x' * 10_001}).status_code == 413
+  apis.annotations.count_live.return_value = 10_000
+  assert add(dummy_app, apis, body).get_json()['reason'] == 'too_many_annotations'
+  apis.annotations.count_live.return_value = 0
   apis.sql.inputs_outside.return_value = [5]
   assert add(dummy_app, apis, body).status_code == 404
   apis.sql.inputs_outside.return_value = []
-  apis.facts.set_by_id.return_value = set_row(created_by_id=2, archived_at=DATE)
+  apis.annotations.set_by_id.return_value = set_row(created_by_id=2, archived_at=DATE)
   assert add(dummy_app, apis, body).get_json()['reason'] == 'archived_set'
   # alice's
-  apis.facts.set_by_id.return_value = set_row()
+  apis.annotations.set_by_id.return_value = set_row()
   assert add(dummy_app, apis, body).get_json()['reason'] == 'not_allowed'
   # his
-  apis.facts.set_by_id.return_value = set_row(created_by_id=2)
-  apis.facts.create_fact.return_value = 40
+  apis.annotations.set_by_id.return_value = set_row(created_by_id=2)
+  apis.annotations.create_annotation.return_value = 40
   assert add(dummy_app, apis, body).status_code == 201
-  apis.facts.set_by_id.return_value = None
+  apis.annotations.set_by_id.return_value = None
   assert add(dummy_app, apis, body).status_code == 404
-  assert actions(apis) == ['fact.create']
+  assert actions(apis) == ['annotation.create']
 
 
 def test_the_first_box_needs_no_set(apis, dummy_app):
   """Without a set, it goes to one's own, made the first time and seen by everyone"""
   own = lambda **kwargs: everyones(id=9, name='bob/annotations', created_by_id=2, **kwargs)
   body = {'project': 'a/b', 'region': {'x': 1, 'y': 2, 'w': 3, 'h': 4}}
-  apis.facts.create_set.return_value = 9
-  apis.facts.create_fact.return_value = 40
-  apis.facts.set_by_id.return_value = own()
+  apis.annotations.create_set.return_value = 9
+  apis.annotations.create_annotation.return_value = 40
+  apis.annotations.set_by_id.return_value = own()
   assert add(dummy_app, apis, body).status_code == 201
-  assert apis.facts.create_set.call_args[0] == ('bob/annotations', '', 'everyone', None, False, 2) and apis.facts.create_fact.call_args[0][0] == 9
-  assert actions(apis) == ['fact_set.create', 'fact.create'] and [kwargs['project_id'] for _, kwargs in apis.audited] == ['a/b', 'a/b']
+  assert apis.annotations.create_set.call_args[0] == ('bob/annotations', '', 'everyone', None, False, 2) and apis.annotations.create_annotation.call_args[0][0] == 9
+  assert actions(apis) == ['annotation_set.create', 'annotation.create'] and [kwargs['project_id'] for _, kwargs in apis.audited] == ['a/b', 'a/b']
   # then it's there, as he left it: e.g. personal
-  apis.facts.sets_named.return_value = [personal(id=9, created_by_id=2)]
-  assert add(dummy_app, apis, body).status_code == 201 and apis.facts.create_set.call_count == 1
+  apis.annotations.sets_named.return_value = [personal(id=9, created_by_id=2)]
+  assert add(dummy_app, apis, body).status_code == 201 and apis.annotations.create_set.call_count == 1
   # someone else's name, or one he archived or restricted to another project: the next one
   taken = {'bob/annotations': [everyones(id=8)], 'bob/annotations-2': [own(archived_at=DATE)], 'bob/annotations-3': [set_row(created_by_id=2, project_id='z')]}
-  apis.facts.sets_named.side_effect = lambda name, user_id: taken.get(name, [])
+  apis.annotations.sets_named.side_effect = lambda name, user_id: taken.get(name, [])
   assert add(dummy_app, apis, body).status_code == 201
-  assert apis.facts.create_set.call_args[0][0] == 'bob/annotations-4'
+  assert apis.annotations.create_set.call_args[0][0] == 'bob/annotations-4'
   # nothing is made for a box that's refused
-  apis.facts.create_set.reset_mock()
+  apis.annotations.create_set.reset_mock()
   assert add(dummy_app, apis, {**body, 'region': {'x': 1}}).status_code == 400
   assert add(dummy_app, apis, {'region': body['region']}).get_json()['reason'] == 'set_required'
   assert add(dummy_app, apis, {**body, 'project': 'other'}).status_code == 403
   apis.sql.inputs_outside.return_value = [5]
   assert add(dummy_app, apis, body).status_code == 404
-  apis.facts.create_set.assert_not_called()
+  apis.annotations.create_set.assert_not_called()
 
 
-def test_the_inputs_with_facts(apis, dummy_app, monkeypatch):
-  apis.facts.annotated_inputs.return_value = ['aaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbb']
-  ask = lambda project='a': call(dummy_app, apis.api.inputs_with_facts, url=f'/api/v1/inputs/annotated?project={project}')
+def test_the_inputs_with_annotations(apis, dummy_app, monkeypatch):
+  apis.annotations.annotated_inputs.return_value = ['aaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbb']
+  ask = lambda project='a': call(dummy_app, apis.api.inputs_with_annotations, url=f'/api/v1/inputs/annotated?project={project}')
   assert ask().get_json() == {'inputs': ['aaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbb']}
-  assert apis.facts.annotated_inputs.call_args[0] == (['a'], ['a', 'a/b'], 2)
+  assert apis.annotations.annotated_inputs.call_args[0] == (['a'], ['a', 'a/b'], 2)
   monkeypatch.setattr(apis.api, 'MAX_ANNOTATED_INPUTS', 1)
   assert ask().get_json() == {'inputs': None}
   assert ask('other').status_code == 403
 
 
-def edit(dummy_app, apis, body, fact_id=40):
-  return call(dummy_app, apis.api.edit_fact, fact_id, url=f'/api/v1/facts/{fact_id}', method='PATCH', json=body)
+def edit(dummy_app, apis, body, annotation_id=40):
+  return call(dummy_app, apis.api.edit_annotation, annotation_id, url=f'/api/v1/annotations/{annotation_id}', method='PATCH', json=body)
 
 
 def test_edit_boxes(apis, dummy_app):
-  response = edit(dummy_app, apis, {'version': 3, 'region': {'x': 12, 'y': 20}, 'value': {'labels': ['red']}})
+  response = edit(dummy_app, apis, {'version': 3, 'region': {'x': 12, 'y': 20}, 'labels': ['red']})
   assert response.status_code == 200, response.get_json()
-  current, action, values, user_id = apis.facts.change_fact.call_args[0]
+  current, action, values, user_id = apis.annotations.change_annotation.call_args[0]
   # only what changed
-  assert (current['id'], action, values, user_id) == (40, 'update', {'region': {**REGION, 'x': 12}, 'value': {'labels': ['red']}}, 2)
-  assert apis.facts.fact_by_id.call_args_list[0][1] == {'for_update': True}
+  assert (current['id'], action, values, user_id) == (40, 'update', {'region': {**REGION, 'x': 12}, 'labels': ['red']}, 2)
+  assert apis.annotations.annotation_by_id.call_args_list[0][1] == {'for_update': True}
   (name, *_), kwargs = apis.audited[-1]
-  assert name == 'fact.update' and set(kwargs['changes']) == {'region', 'value'}
-  apis.sql.facts_changed.assert_called_once_with()
-  # the key alone keeps the value; the old key isn't in the labels
-  apis.facts.fact_by_id.return_value = fact_row(value={'labels': ['red'], 'description': 'n'})
-  assert edit(dummy_app, apis, {'version': 3, 'key': 'bus'}).status_code == 200
-  assert apis.facts.change_fact.call_args[0][2] == {'key': 'bus'}
+  assert name == 'annotation.update' and set(kwargs['changes']) == {'region', 'labels'}
+  apis.sql.annotations_changed.assert_called_once_with()
+  # what isn't sent stays as it is
+  apis.annotations.annotation_by_id.return_value = annotation_row(labels=['car', 'red'], description='n')
+  assert edit(dummy_app, apis, {'version': 3, 'labels': ['bus']}).status_code == 200
+  assert apis.annotations.change_annotation.call_args[0][2] == {'labels': ['bus']}
   # nothing changed: no new version
-  apis.facts.change_fact.reset_mock()
+  apis.annotations.change_annotation.reset_mock()
   assert edit(dummy_app, apis, {'version': 3, 'region': {'x': 10}}).status_code == 200
-  apis.facts.change_fact.assert_not_called()
+  apis.annotations.change_annotation.assert_not_called()
   assert len(apis.audited) == 2
 
 
@@ -834,41 +834,41 @@ def test_moved_boxes_are_checked_against_the_inputs_size(apis, dummy_app):
   response = edit(dummy_app, apis, {'version': 3, 'region': {'x': 611}})
   assert (response.status_code, response.get_json()['reason']) == (400, 'invalid_region')
   # drawn without a size: it gets the input's, and stays inside it
-  apis.facts.fact_by_id.return_value = fact_row(region={'x': 10, 'y': 20, 'w': 30, 'h': 40})
+  apis.annotations.annotation_by_id.return_value = annotation_row(region={'x': 10, 'y': 20, 'w': 30, 'h': 40})
   assert edit(dummy_app, apis, {'version': 3, 'region': {'x': 12}}).status_code == 200
-  assert apis.facts.change_fact.call_args[0][2]['region'] == {'type': 'bbox', 'x': 12, 'y': 20, 'w': 30, 'h': 40, 'image_width': 640, 'image_height': 480}
+  assert apis.annotations.change_annotation.call_args[0][2]['region'] == {'type': 'bbox', 'x': 12, 'y': 20, 'w': 30, 'h': 40, 'image_width': 640, 'image_height': 480}
   response = edit(dummy_app, apis, {'version': 3, 'region': {'x': 620}})
   assert (response.status_code, response.get_json()['reason']) == (400, 'invalid_region')
   # drawn on another size than the input's now
-  apis.facts.fact_by_id.return_value = fact_row(region={**REGION, 'image_width': 1024, 'image_height': 768})
+  apis.annotations.annotation_by_id.return_value = annotation_row(region={**REGION, 'image_width': 1024, 'image_height': 768})
   response = edit(dummy_app, apis, {'version': 3, 'region': {'x': 12}})
   assert (response.status_code, response.get_json()['reason']) == (400, 'image_size_mismatch')
-  # facts about the whole input have no box to move
-  apis.facts.fact_by_id.return_value = fact_row(region=None)
+  # annotations about the whole input have no box to move
+  apis.annotations.annotation_by_id.return_value = annotation_row(region=None)
   assert edit(dummy_app, apis, {'version': 3, 'region': {'x': 12}}).get_json()['reason'] == 'invalid_region'
 
 
 def test_edit_intervals(apis, dummy_app):
   time = {'type': 'interval', 'start': 1.5, 'end': 4.0}
-  apis.facts.create_fact.return_value = 41
+  apis.annotations.create_annotation.return_value = 41
   apis.sql.image_size_of.return_value = (640, 480)
   assert add(dummy_app, apis, {'set': 7, 'region': time}).status_code == 201
-  assert apis.facts.create_fact.call_args[0][2]['region'] == time
-  apis.facts.fact_by_id.return_value = fact_row(region=time)
+  assert apis.annotations.create_annotation.call_args[0][2]['region'] == time
+  apis.annotations.annotation_by_id.return_value = annotation_row(region=time)
   def moved(region):
     response = edit(dummy_app, apis, {'version': 3, 'region': region})
-    return apis.facts.change_fact.call_args[0][2]['region'] if response.status_code == 200 else response.get_json()['reason']
+    return apis.annotations.change_annotation.call_args[0][2]['region'] if response.status_code == 200 else response.get_json()['reason']
   assert moved({'end': 5}) == {**time, 'end': 5.0}
   assert moved({'end': 1}) == 'invalid_region'
   boxed = moved({'x': 10, 'y': 20, 'w': 30, 'h': 40})
   assert boxed == {**time, **REGION, 'type': 'interval'}
-  apis.facts.fact_by_id.return_value = fact_row(region=boxed)
+  apis.annotations.annotation_by_id.return_value = annotation_row(region=boxed)
   assert moved({'x': None, 'y': None, 'w': None, 'h': None}) == time
 
 
 def test_the_size_of_videos_recorded_sideways(apis, dummy_app, monkeypatch):
   """Bug: servers recorded the size of phones' videos before they're turned. Boxes drawn on them were refused: it's read again"""
-  apis.facts.create_fact.return_value = 41
+  apis.annotations.create_annotation.return_value = 41
   apis.sql.image_size_of.return_value = (640, 480)
   read, recorded = [], []
   monkeypatch.setattr(apis.inputs, 'probe_image_size', lambda row: read.append(row['path']) or (480, 640))
@@ -877,11 +877,11 @@ def test_the_size_of_videos_recorded_sideways(apis, dummy_app, monkeypatch):
   apis.sql.input_by_id.return_value = {'id': 5, 'database': '/d', 'path': 'phone.mp4'}
   assert add(dummy_app, apis, {'set': 7, 'region': upright}).status_code == 201
   assert (read, recorded) == (['phone.mp4'], [(5, (480, 640))])
-  assert apis.facts.create_fact.call_args[0][2]['region'] == upright
+  assert apis.annotations.create_annotation.call_args[0][2]['region'] == upright
   # a box that doesn't say its size, and goes out of the one recorded
   box = {key: upright[key] for key in ('x', 'y', 'w', 'h')}
   assert add(dummy_app, apis, {'set': 7, 'region': box}).status_code == 201
-  assert apis.facts.create_fact.call_args[0][2]['region'] == {**box, 'type': 'bbox', 'image_width': 480, 'image_height': 640}
+  assert apis.annotations.create_annotation.call_args[0][2]['region'] == {**box, 'type': 'bbox', 'image_width': 480, 'image_height': 640}
   assert add(dummy_app, apis, {'set': 7, 'region': {**box, 'y': 620}}).get_json()['reason'] == 'invalid_region'
   del read[1:]
   # another size still isn't the input's
@@ -899,10 +899,10 @@ def test_boxes_saved_on_a_video_recorded_sideways_can_be_moved(apis, dummy_app, 
   apis.sql.input_by_id.return_value = {'id': 5, 'database': '/d', 'path': 'phone.mp4'}
   monkeypatch.setattr(apis.inputs, 'probe_image_size', lambda row: (480, 640))
   saved = {'type': 'interval', 'start': 1.0, 'end': 2.0, 'x': 10, 'y': 20, 'w': 30, 'h': 40, 'image_width': 640, 'image_height': 480}
-  apis.facts.fact_by_id.return_value = fact_row(region=saved)
+  apis.annotations.annotation_by_id.return_value = annotation_row(region=saved)
   def moved(region):
     response = edit(dummy_app, apis, {'version': 3, 'region': region})
-    return apis.facts.change_fact.call_args[0][2]['region'] if response.status_code == 200 else response.get_json()['reason']
+    return apis.annotations.change_annotation.call_args[0][2]['region'] if response.status_code == 200 else response.get_json()['reason']
   size = {'image_width': 480, 'image_height': 640}
   assert moved({'y': 500, **size}) == {**saved, 'y': 500, **size}
   assert moved({'y': 620, **size}) == 'invalid_region'
@@ -915,60 +915,60 @@ def test_boxes_saved_on_a_video_recorded_sideways_can_be_moved(apis, dummy_app, 
 def test_stale_and_deleted_boxes(apis, dummy_app):
   response = edit(dummy_app, apis, {'version': 2, 'region': {'x': 12}})
   assert (response.status_code, response.get_json()['reason'], response.get_json()['version']) == (409, 'stale_version', 3)
-  assert response.get_json()['fact']['region']['x'] == 10
+  assert response.get_json()['annotation']['region']['x'] == 10
   assert edit(dummy_app, apis, {'region': {'x': 12}}).get_json()['reason'] == 'version_required'
   assert edit(dummy_app, apis, {'version': 3, 'region': {'x': 700}}).status_code == 400
-  apis.facts.fact_by_id.return_value = fact_row(deleted_at=DATE)
+  apis.annotations.annotation_by_id.return_value = annotation_row(deleted_at=DATE)
   assert edit(dummy_app, apis, {'version': 3, 'region': {'x': 12}}).get_json()['reason'] == 'deleted'
-  apis.facts.change_fact.assert_not_called()
+  apis.annotations.change_annotation.assert_not_called()
   # someone else's personal set
-  apis.facts.fact_by_id.return_value = fact_row()
-  apis.facts.set_by_id.return_value = personal()
+  apis.annotations.annotation_by_id.return_value = annotation_row()
+  apis.annotations.set_by_id.return_value = personal()
   assert edit(dummy_app, apis, {'version': 3, 'region': {'x': 12}}).status_code == 404
   # the input isn't seen from the set's project anymore (its subproject is private)
-  apis.facts.set_by_id.return_value = set_row()
+  apis.annotations.set_by_id.return_value = set_row()
   apis.sql.inputs_outside.return_value = [5]
   assert edit(dummy_app, apis, {'version': 3, 'region': {'x': 12}}).status_code == 404
 
 
 def test_delete_and_restore(apis, dummy_app):
-  delete = lambda url: call(dummy_app, apis.api.delete_fact, 40, url=url, method='DELETE')
-  assert delete('/api/v1/facts/40').get_json()['reason'] == 'version_required'
-  assert delete('/api/v1/facts/40?version=2').get_json()['reason'] == 'stale_version'
-  assert delete('/api/v1/facts/40?version=3').status_code == 200
-  assert apis.facts.change_fact.call_args[0][1:] == ('delete', {}, 2)
-  apis.facts.fact_by_id.return_value = fact_row(deleted_at=DATE, version=4)
-  assert delete('/api/v1/facts/40?version=4').get_json()['reason'] == 'already_deleted'
-  restore = lambda body: call(dummy_app, apis.api.restore_fact, 40, url='/api/v1/facts/40/restore', method='POST', json=body)
+  delete = lambda url: call(dummy_app, apis.api.delete_annotation, 40, url=url, method='DELETE')
+  assert delete('/api/v1/annotations/40').get_json()['reason'] == 'version_required'
+  assert delete('/api/v1/annotations/40?version=2').get_json()['reason'] == 'stale_version'
+  assert delete('/api/v1/annotations/40?version=3').status_code == 200
+  assert apis.annotations.change_annotation.call_args[0][1:] == ('delete', {}, 2)
+  apis.annotations.annotation_by_id.return_value = annotation_row(deleted_at=DATE, version=4)
+  assert delete('/api/v1/annotations/40?version=4').get_json()['reason'] == 'already_deleted'
+  restore = lambda body: call(dummy_app, apis.api.restore_annotation, 40, url='/api/v1/annotations/40/restore', method='POST', json=body)
   assert restore({'version': 3}).get_json()['reason'] == 'stale_version'
   assert restore(None).status_code == 200
-  assert apis.facts.change_fact.call_args[0][1:] == ('restore', {}, 2)
-  assert actions(apis) == ['fact.delete', 'fact.restore']
-  apis.facts.fact_by_id.return_value = fact_row()
+  assert apis.annotations.change_annotation.call_args[0][1:] == ('restore', {}, 2)
+  assert actions(apis) == ['annotation.delete', 'annotation.restore']
+  apis.annotations.annotation_by_id.return_value = annotation_row()
   assert restore({}).get_json()['reason'] == 'not_deleted'
   # viewers don't
-  apis.facts.set_by_id.return_value = set_row(project_id='a/b')
-  assert delete('/api/v1/facts/40?version=3').status_code == 403
+  apis.annotations.set_by_id.return_value = set_row(project_id='a/b')
+  assert delete('/api/v1/annotations/40?version=3').status_code == 403
 
 
 def test_history(apis, dummy_app):
-  apis.facts.history.return_value = [
-    {'version': 2, 'action': 'update', 'changed_at': DATE, 'before': {'key': 'car'}, 'after': {'key': 'bus'},
+  apis.annotations.history.return_value = [
+    {'version': 2, 'action': 'update', 'changed_at': DATE, 'before': {'labels': ['car']}, 'after': {'labels': ['bus']},
      'changed_by_id': 2, 'changed_by_user_name': 'bob', 'changed_by_full_name': 'Bob B'},
-    {'version': 1, 'action': 'create', 'changed_at': DATE, 'before': None, 'after': {'key': 'car'},
+    {'version': 1, 'action': 'create', 'changed_at': DATE, 'before': None, 'after': {'labels': ['car']},
      'changed_by_id': None, 'changed_by_user_name': None, 'changed_by_full_name': None},
   ]
-  data = call(dummy_app, apis.api.fact_history, 40, url='/api/v1/facts/40/history').get_json()
+  data = call(dummy_app, apis.api.annotation_history, 40, url='/api/v1/annotations/40/history').get_json()
   assert data['changes'] == [
-    {'version': 2, 'action': 'update', 'changed_by': {'id': 2, 'public_id': None, 'user_name': 'bob', 'full_name': 'Bob B'}, 'changed_at': '2026-11-26T10:30:00Z', 'before': {'key': 'car'}, 'after': {'key': 'bus'}},
-    {'version': 1, 'action': 'create', 'changed_by': None, 'changed_at': '2026-11-26T10:30:00Z', 'before': None, 'after': {'key': 'car'}},
+    {'version': 2, 'action': 'update', 'changed_by': {'id': 2, 'public_id': None, 'user_name': 'bob', 'full_name': 'Bob B'}, 'changed_at': '2026-11-26T10:30:00Z', 'before': {'labels': ['car']}, 'after': {'labels': ['bus']}},
+    {'version': 1, 'action': 'create', 'changed_by': None, 'changed_at': '2026-11-26T10:30:00Z', 'before': None, 'after': {'labels': ['car']}},
   ]
-  apis.facts.fact_by_id.return_value = None
-  assert call(dummy_app, apis.api.fact_history, 40, url='/api/v1/facts/40/history').status_code == 404
-  apis.facts.fact_by_id.return_value = fact_row()
+  apis.annotations.annotation_by_id.return_value = None
+  assert call(dummy_app, apis.api.annotation_history, 40, url='/api/v1/annotations/40/history').status_code == 404
+  apis.annotations.annotation_by_id.return_value = annotation_row()
   # a project bob doesn't read: as if it didn't exist
-  apis.facts.set_by_id.return_value = set_row(project_id='other')
-  assert call(dummy_app, apis.api.fact_history, 40, url='/api/v1/facts/40/history').status_code == 404
+  apis.annotations.set_by_id.return_value = set_row(project_id='other')
+  assert call(dummy_app, apis.api.annotation_history, 40, url='/api/v1/annotations/40/history').status_code == 404
 
 
 def test_a_set_of_the_parent_project_is_written_from_a_subproject(apis, dummy_app):
@@ -977,31 +977,31 @@ def test_a_set_of_the_parent_project_is_written_from_a_subproject(apis, dummy_ap
   sends `project`).
   """
   apis.permissions.allowed = {('a/b', 'project.read')}
-  apis.facts.labels_of_set.return_value = []
-  assert call(dummy_app, apis.api.fact_set_labels, 7, url='/api/v1/fact-sets/7/labels?project=a/b').status_code == 200
-  assert call(dummy_app, apis.api.fact_set_labels, 7, url='/api/v1/fact-sets/7/labels').status_code == 404
+  apis.annotations.labels_of_set.return_value = []
+  assert call(dummy_app, apis.api.annotation_set_labels, 7, url='/api/v1/annotation-sets/7/labels?project=a/b').status_code == 200
+  assert call(dummy_app, apis.api.annotation_set_labels, 7, url='/api/v1/annotation-sets/7/labels').status_code == 404
   assert edit(dummy_app, apis, {'version': 3, 'region': {'x': 12}, 'project': 'a/b'}).status_code == 200
   assert edit(dummy_app, apis, {'version': 3, 'region': {'x': 12}}).status_code == 404
-  assert call(dummy_app, apis.api.fact_history, 40, url='/api/v1/facts/40/history?project=a/b').status_code == 200
-  response = call(dummy_app, apis.api.delete_fact, 40, url='/api/v1/facts/40?version=3&project=a/b', method='DELETE')
+  assert call(dummy_app, apis.api.annotation_history, 40, url='/api/v1/annotations/40/history?project=a/b').status_code == 200
+  response = call(dummy_app, apis.api.delete_annotation, 40, url='/api/v1/annotations/40?version=3&project=a/b', method='DELETE')
   assert response.status_code == 200
-  apis.facts.fact_by_id.return_value = fact_row(deleted_at=DATE, version=4)
-  response = call(dummy_app, apis.api.restore_fact, 40, url='/api/v1/facts/40/restore', method='POST', json={'project': 'a/b'})
+  apis.annotations.annotation_by_id.return_value = annotation_row(deleted_at=DATE, version=4)
+  response = call(dummy_app, apis.api.restore_annotation, 40, url='/api/v1/annotations/40/restore', method='POST', json={'project': 'a/b'})
   assert response.status_code == 200
-  apis.facts.create_fact.return_value = 41
+  apis.annotations.create_annotation.return_value = 41
   response = add(dummy_app, apis, {'set': 7, 'region': {'x': 1, 'y': 2, 'w': 3, 'h': 4}, 'project': 'a/b'})
   assert response.status_code == 201
   # the input must be seen from the project looked from (its runs, its collections)
   assert apis.sql.inputs_outside.call_args[0][1] == ['a/b']
   # nor from a project under which the set isn't
   apis.permissions.allowed.add(('ab', 'project.read'))
-  apis.facts.fact_by_id.return_value = fact_row()
+  apis.annotations.annotation_by_id.return_value = annotation_row()
   assert edit(dummy_app, apis, {'version': 3, 'region': {'x': 12}, 'project': 'ab'}).status_code == 404
 
 
 def test_boxes_are_in_the_inputs_pixels(apis, dummy_app):
   """Bug: boxes drawn on a raw's 1024 px preview were saved in the preview's pixels"""
-  apis.facts.create_fact.return_value = 41
+  apis.annotations.create_annotation.return_value = 41
   apis.sql.image_size_of.return_value = (4000, 3000)
   box = {'x': 10, 'y': 20, 'w': 30, 'h': 40}
   # sent in a preview's pixels: refused
@@ -1009,7 +1009,7 @@ def test_boxes_are_in_the_inputs_pixels(apis, dummy_app):
   assert (response.status_code, response.get_json()['reason']) == (400, 'image_size_mismatch')
   # sent without a size: the input's
   assert add(dummy_app, apis, {'set': 7, 'region': box}).status_code == 201
-  region = apis.facts.create_fact.call_args[0][2]['region']
+  region = apis.annotations.create_annotation.call_args[0][2]['region']
   assert (region['image_width'], region['image_height']) == (4000, 3000)
   # outside the input
   response = add(dummy_app, apis, {'set': 7, 'region': {**box, 'x': 3990}})
@@ -1021,43 +1021,43 @@ def test_boxes_are_in_the_inputs_pixels(apis, dummy_app):
 # The Inputs page
 # ==========================================
 
-def test_inputs_filtered_and_counted_by_facts(apis, dummy_app):
-  apis.facts.sets_of.return_value = [set_row(), set_row(id=8, name='a-first')]
+def test_inputs_filtered_and_counted_by_annotations(apis, dummy_app):
+  apis.annotations.sets_of.return_value = [set_row(), set_row(id=8, name='a-first')]
   apis.sql.list_inputs.return_value = {
     "inputs": [{'id': 5, 'database': '/d', 'path': 'x.png', 'data': {}}, {'id': 6, 'database': '/d', 'path': 'y.png', 'data': {}}],
-    "total": 2, "databases": [], "folders": [], "fact_sets": [{"id": 7, "count": 2}, {"id": 8, "count": 1}], "labels": [{"label": "car", "count": 2}],
+    "total": 2, "databases": [], "folders": [], "annotation_sets": [{"id": 7, "count": 2}, {"id": 8, "count": 1}], "labels": [{"label": "car", "count": 2}],
   }
-  apis.facts.fact_counts.return_value = {5: 3}
-  data = call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&label=%20car%20&has_facts=1').get_json()
+  apis.annotations.annotation_counts.return_value = {5: 3}
+  data = call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&label=%20car%20&has_annotations=1').get_json()
   filters = apis.sql.list_inputs.call_args[0][1]
-  assert (filters.fact_sets, filters.fact_set, filters.label, filters.has_facts) == ([7, 8], None, 'car', True)
-  assert apis.facts.sets_of.call_args[0] == (['a'], ['a', 'a/b'], 2)
-  assert [i['facts'] for i in data['inputs']] == [3, 0]
-  assert apis.facts.fact_counts.call_args[0] == ([5, 6], [7, 8])
+  assert (filters.annotation_sets, filters.annotation_set, filters.label, filters.has_annotations) == ([7, 8], None, 'car', True)
+  assert apis.annotations.sets_of.call_args[0] == (['a'], ['a', 'a/b'], 2)
+  assert [i['annotations'] for i in data['inputs']] == [3, 0]
+  assert apis.annotations.annotation_counts.call_args[0] == ([5, 6], [7, 8])
   # by name
-  assert data['fact_sets'] == [{'id': 8, 'public_id': None, 'name': 'a-first', 'count': 1}, {'id': 7, 'public_id': None, 'name': 'isp/cars', 'count': 2}]
+  assert data['annotation_sets'] == [{'id': 8, 'public_id': None, 'name': 'a-first', 'count': 1}, {'id': 7, 'public_id': None, 'name': 'isp/cars', 'count': 2}]
   assert data['labels'] == [{'label': 'car', 'count': 2}]
 
-  # one set: its facts are counted
-  call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&fact_set=8')
-  assert apis.sql.list_inputs.call_args[0][1].fact_set == 8
-  assert apis.facts.fact_counts.call_args[0] == ([5, 6], [8])
+  # one set: its annotations are counted
+  call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&annotation_set=8')
+  assert apis.sql.list_inputs.call_args[0][1].annotation_set == 8
+  assert apis.annotations.annotation_counts.call_args[0] == ([5, 6], [8])
   # an archived one, seen from the project: counted too
-  apis.facts.set_by_id.return_value = set_row(id=9, archived_at=DATE)
-  call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&fact_set=9&fields=id')
-  assert apis.sql.list_input_ids.call_args[0][1].fact_sets == [7, 8, 9]
+  apis.annotations.set_by_id.return_value = set_row(id=9, archived_at=DATE)
+  call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&annotation_set=9&fields=id')
+  assert apis.sql.list_input_ids.call_args[0][1].annotation_sets == [7, 8, 9]
   # not seen from the project
-  apis.facts.set_by_id.return_value = set_row(id=9, project_id='a/b')
-  response = call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&fact_set=9')
-  assert (response.status_code, response.get_json()['reason']) == (404, 'fact_set_not_found')
-  apis.facts.set_by_id.return_value = personal(id=9)
-  assert call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&fact_set=9').status_code == 404
-  assert call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&fact_set=x').status_code == 400
+  apis.annotations.set_by_id.return_value = set_row(id=9, project_id='a/b')
+  response = call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&annotation_set=9')
+  assert (response.status_code, response.get_json()['reason']) == (404, 'annotation_set_not_found')
+  apis.annotations.set_by_id.return_value = personal(id=9)
+  assert call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&annotation_set=9').status_code == 404
+  assert call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&annotation_set=x').status_code == 400
 
 
 def test_runs_say_which_input_they_used():
   """
-  The run viewers ask for the facts of a run's input by its public id (GET /inputs/<test_input_public_id>/facts):
+  The run viewers ask for the annotations of a run's input by its public id (GET /inputs/<test_input_public_id>/annotations):
   not its integer id, which servers hiding them would look up for each run (the history page has 25k)
   """
   import pathlib

@@ -636,7 +636,7 @@ export const InputGrid = ({
             data-index={index}
             aria-colindex={column + 1}
             aria-selected={selectable ? is_selected : undefined}
-            aria-label={`${name}${is_removed ? ', removed' : ''}${input.facts > 0 ? `, ${input.facts} annotation${input.facts === 1 ? '' : 's'}` : ''}`}
+            aria-label={`${name}${is_removed ? ', removed' : ''}${input.annotations > 0 ? `, ${input.annotations} annotation${input.annotations === 1 ? '' : 's'}` : ''}`}
             // the rest of what it shows: what a folder has, its runs and folder, and e.g. that its file is missing
             aria-describedby={`${tile_id}-folder ${tile_id}-meta${tile_badge && !is_removed ? ` ${tile_id}-badge` : ''}`}
             tabIndex={index === focus_index ? 0 : -1}

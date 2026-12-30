@@ -5,9 +5,9 @@ inputs and collections in general are in [inputs.md](inputs.md).
 
 **Start here**
 - What it does: the user guide's *Work with your data* and *Annotations* (`website/docs/user-guide/`).
-- Why it's like this: `docs/design/annotations.md`, `docs/design/annotations-user-stories.md`, `docs/rfcs/input-facts.md` (facts, sets, typed regions),
+- Why it's like this: `docs/design/annotations.md`, `docs/design/annotations-user-stories.md`, `docs/rfcs/input-annotations.md` (sets, typed regions),
   `docs/design/export-to-collection.md`.
-- Where it is: `backend/backend/inputs/facts.py` and `fact_catalog.py` (rules, SQL), `backend/backend/api/input_facts.py`; `webapp/src/inputs/` (drawing, sets, collections),
+- Where it is: `backend/backend/inputs/annotations.py` and `annotation_catalog.py` (rules, SQL), `backend/backend/api/input_annotations.py`; `webapp/src/inputs/` (drawing, sets, collections),
   `webapp/src/viewers/images/runLayers.js` (what shows over runs' images), `webapp/src/image-viewer/layers.js` (how); `qaboard/matching.py` and `webapp/src/utils/runArea.js`
   (runs about a region).
 - What shaped it: four people played by agents tried the whole flow in December 2026 (an algorithm engineer, a newcomer, a detector's developer, a data manager).
@@ -24,6 +24,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **The strip of regions above an image** lists the layers one after the other: with four on, the last ones are out of sight. A chip per layer first, that hides or shows it. [M, behaviour]
 - **Thumbnails don't say what an annotation is** (`webapp/src/viewers/media/ImageGrid.jsx`): no label nor description on hover, only the large image has them. [S, behaviour]
 - **Boxes logged on the run's input** (`qaboard.Image(context.input_path, boxes=)`) only show in *Logged media*: compare its hash with `manifest.inputs.json`'s, which the viewer doesn't read. [S, behaviour]
+- **"Region" or "area"**: the Inputs page and the docs say *region*, run cards and comparisons say *area* (*new area*, *redrawn area*: `matching/ReferenceMatchTag.jsx`, `comparison/sides.js`). Say *region* everywhere, in Python's messages too. [S, behaviour]
 - **Links copied from the file browser or the Runs page** don't have the layers. [S, behaviour]
 - **The commit page's filter** doesn't find runs by their region's labels, and Trends draw one line per input, whichever its region. [M, behaviour]
 
@@ -41,9 +42,9 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Versions of a collection** are only compared with the one just before, and an old one can't be made the latest again. A moved region counts as "+1 −1". [M, behaviour]
 - **Words of undo**: "Deleted 5 regions" doesn't say that some were on another image. [S, behaviour]
 - **Without a mouse, no box on a video**: *Add region* is only on images. The times (`I` `O`) and a box's fields work with the keyboard. [S, behaviour]
-- **A phone's video whose size was recorded sideways** keeps it in `GET /inputs/<id>/facts` until its thumbnail is made again or a box doesn't fit it (`size_for`), a box saved with it cannot be moved in the web app (which does not send the size, that the API takes), and goes in a collection only once it's moved. [S, behaviour]
+- **A phone's video whose size was recorded sideways** keeps it in `GET /inputs/<id>/annotations` until its thumbnail is made again or a box doesn't fit it (`size_for`), a box saved with it cannot be moved in the web app (which does not send the size, that the API takes), and goes in a collection only once it's moved. [S, behaviour]
 - **A region can be made twice when a proxy gives up on a request the server is still working on** (504): the editor asks what's there before it sends it again, and it isn't there yet. A
-  key made by the browser, unique on the server (a column of `facts`), would settle it. Seen with a simulated server only. [S, API]
+  key made by the browser, unique on the server (a column of `annotations`), would settle it. Seen with a simulated server only. [S, API]
 - **A region opened from a collection isn't outlined on the image**, only named in the title. [S, behaviour]
 
 ### Python and `qa`
@@ -57,9 +58,9 @@ inputs and collections in general are in [inputs.md](inputs.md).
 ### Keeping sets in order
 - **A page that lists the sets of annotations**: whose, what for, how many regions on how many images, last change, archived ones; relabel, delete and save as a collection from there. The
   first thing the data manager missed. [M, behaviour]
-- **Labels from a script or a COCO file, in one call**: `qaboard.annotations.save("labels/road-users", boxes)` and `from_coco("labels.json", images=...)`, on one endpoint, `POST /fact-sets/<id>/import`, some
+- **Labels from a script or a COCO file, in one call**: `qaboard.annotations.save("labels/road-users", boxes)` and `from_coco("labels.json", images=...)`, on one endpoint, `POST /annotation-sets/<id>/import`, some
   thousands at a time, that answers `{added, updated, deleted, kept}`. It must leave alone what people changed since, and not bring back what they deleted: today's script of the docs can't know that.
-  Matching by the labeling tool's id, else by the same rectangle and label. To choose: the mark of what was imported goes in `value.attributes` (no migration, visible) or in a column. [M, API]
+  Matching by the labeling tool's id, else by the same rectangle and label. To choose: the tool's id goes in `attributes` (no migration, visible, like the script does now) or in a column, unique in the set, that makes importing twice safe. [M, API]
 - **Who edits a shared set**: only its creator, or everyone who sees it. A team in between (members of a project, a group)? [M, behaviour]
 - **Giving a set to someone**, e.g. when its creator leaves: only server admins can change it then. [S, behaviour]
 - **Merging sets, renaming a label in a whole set, moving a region to another set** (now: copy, then delete). [M, behaviour]
@@ -90,7 +91,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 ### More kinds of annotations
 - **Masks, polygons**: every region has a `type`, and clients skip those they don't know. Snapping to a rule (a color filter's pattern) too. [L, behaviour]
 - **"Checked, nothing here"**: an image without regions looks the same whether nobody looked or nothing was found. Roboflow (*Mark null*) and labelImg (*verified*) have a key for it. It
-  would be a fact about the whole input, in a set. [M, behaviour]
+  would be an annotation about the whole input, in a set. [M, behaviour]
 - **A box that moves with what it's on**, in a video: another region is needed each time. Positions at a few times, and lines between them (CVAT's tracks)? It's the start of a labeling tool. [L, behaviour]
 
 ## To check
@@ -115,5 +116,5 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **The list of sets of a project** has those that everyone sees only once they have a region on one of its inputs. To draw in someone else's before, type its name in **New set…**.
 - **Nobody draws on a folder's pictures** (which file would a region be on?), nor on the preview of an input whose size the server doesn't know, e.g. from a site's decoder that doesn't say
   `image.info['qaboard_size']`.
-- **Facts of a deleted input go with it**. Regions of a collection keep the input, and the public id of an annotation that may be gone.
+- **Annotations of a deleted input go with it**. Regions of a collection keep the input, and the public id of an annotation that may be gone.
 - **Undo and redo are for the input shown**, and forgotten when the viewer closes. Ticked regions are forgotten when the page is reloaded.

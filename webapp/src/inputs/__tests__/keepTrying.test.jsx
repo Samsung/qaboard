@@ -47,12 +47,12 @@ test("what's refused isn't tried again", async () => {
 });
 
 test('a region drawn stays, with its label; it is not made twice when only the answer was lost', async () => {
-  const facts = [];
+  const annotations = [];
   let down = true;
   const answer = (method, body) => {
-    if (method === 'POST') facts.push({ id: 100 + facts.length, set_id: 2, input_id: 5, key: '', value: null, version: 1, can_edit: true, created_by: { id: 1 }, ...body });
-    if (method === 'PATCH') Object.assign(facts[0], { key: body.key, version: 2 });
-    return method === 'GET' ? { facts, sets: [], image_width: null, image_height: null } : facts.at(-1);
+    if (method === 'POST') annotations.push({ id: 100 + annotations.length, set_id: 2, input_id: 5, labels: [], version: 1, can_edit: true, created_by: { id: 1 }, ...body });
+    if (method === 'PATCH') Object.assign(annotations[0], { labels: body.labels, version: 2 });
+    return method === 'GET' ? { annotations, sets: [], image_width: null, image_height: null } : annotations.at(-1);
   };
   vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
     const method = init.method ?? 'GET';
@@ -73,6 +73,6 @@ test('a region drawn stays, with its label; it is not made twice when only the a
   down = false;
   act(() => try_now());
   await waitFor(() => expect(result.current.saving).toBe(false));
-  expect(facts).toMatchObject([{ id: 100, key: 'car' }]);
+  expect(annotations).toMatchObject([{ id: 100, labels: ['car'] }]);
   expect(result.current.annotations).toMatchObject([{ id: 100, labels: ['car'] }]);
 });

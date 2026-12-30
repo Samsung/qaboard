@@ -38,7 +38,7 @@ export const usePicked = project => {
 const none = [];
 
 // An annotation as a collection's member: its input, and the region, a crop in the input's pixels, or some time of it, with the
-// annotation it came from (`fact`: the server checks it and keeps its public id). null when it has a box, and its image's size
+// annotation it came from (`annotation`, {id}: the server checks it, and keeps what it says now). null when it has a box, and its image's size
 // isn't known
 export const crop_member = (input, annotation, size) => {
   const width = annotation.image_width ?? size?.width, height = annotation.image_height ?? size?.height;
@@ -48,7 +48,7 @@ export const crop_member = (input, annotation, size) => {
   const region = {
     ...time,
     ...(boxed ? { x: annotation.x, y: annotation.y, w: annotation.w, h: annotation.h, image_width: width, image_height: height } : {}),
-    fact: annotation.public_id ?? annotation.id,
+    annotation: { id: annotation.public_id ?? annotation.id },
   };
   return { member: { input: input.id, region }, input: { ...input, region, member_key: member_key({ ...input, region }) } };
 };

@@ -503,7 +503,7 @@ def test_input_edges(alembic):
 
 
 def test_sets_of_annotations_seen_from_everywhere(alembic, make_user):
-  """b8d0f2a4c6e8: existing sets keep who sees them, and are edited by their creator; back down, every set has a project"""
+  """b8d0f2a4c6e8 (then named facts): existing sets keep who sees them, and are edited by their creator; back down, every set has a project"""
   from sqlalchemy.exc import IntegrityError
   make_user('alice'), make_user('bob')
   alembic('downgrade', 'a6c8e0f2b4d6')
@@ -515,7 +515,7 @@ def test_sets_of_annotations_seen_from_everywhere(alembic, make_user):
          (1, 'a', 'shared', 'project', true, 1), (2, 'a', 'mine', 'personal', false, 1), (3, 'b', 'mine', 'personal', false, 1), (4, 'b', 'left', 'project', true, NULL)""")
   rows = lambda: [tuple(r) for r in sql("SELECT id, project_id, name, kind, shared FROM fact_sets ORDER BY id")]
   before = rows()
-  alembic('upgrade', 'head')
+  alembic('upgrade', 'd2f4b6c8e0a3')
   assert rows() == before
   assert [r[0] for r in sql("SELECT others_can_edit FROM fact_sets")] == [False] * 4
   # names, among the sets the same people see
@@ -527,19 +527,19 @@ def test_sets_of_annotations_seen_from_everywhere(alembic, make_user):
       sql(f"INSERT INTO fact_sets (project_id, name, kind, shared, created_by) VALUES {taken}")
   # created by the app, then stamped before it: upgrading again changes nothing
   alembic('stamp', 'a6c8e0f2b4d6')
-  alembic('upgrade', 'head')
+  alembic('upgrade', 'd2f4b6c8e0a3')
   # 8's annotations are about an input of b: it goes there, the others to the first project
   sql("INSERT INTO test_inputs (id, database, path) VALUES (900, '/d', 'x.png')")
   sql("INSERT INTO input_projects (project_id, test_input_id, runs, first_run_at, last_run_at) VALUES ('b', 900, 1, now(), now())")
   sql("INSERT INTO facts (set_id, input_id) VALUES (8, 900)")
   alembic('downgrade', 'a6c8e0f2b4d6')
   assert rows() == [*before, (5, 'a', 'shared-5', 'project', True), (6, 'a', 'mine-6', 'personal', False), (7, 'a', 'mine-7', 'personal', False), (8, 'b', 'noise/flat', 'project', True)]
-  alembic('upgrade', 'head')
+  alembic('upgrade', 'd2f4b6c8e0a3')
   assert len(rows()) == 8
 
 
 def test_notes_of_annotations_become_descriptions(alembic, make_user):
-  """d2f4b6c8e0a3: in the boxes and in their history; nothing else changes"""
+  """d2f4b6c8e0a3 (then named facts): in the boxes and in their history; nothing else changes"""
   make_user('alice')
   alembic('downgrade', 'b8d0f2a4c6e8')
   sql("INSERT INTO fact_sets (id, name, kind, shared, description, created_at, updated_at) VALUES (1, 'x', 'everyone', true, '', now(), now())")
@@ -548,7 +548,7 @@ def test_notes_of_annotations_become_descriptions(alembic, make_user):
          (1, 1, 900, '{"note": "n", "labels": ["a"]}', now(), now()), (2, 1, 900, '{"labels": ["a"]}', now(), now()), (3, 1, 900, NULL, now(), now())""")
   sql("""INSERT INTO fact_changes (fact_id, version, action, changed_at, before, after) VALUES
          (1, 1, 'create', now(), NULL, '{"key": "k", "value": {"note": "m"}}'), (1, 2, 'update', now(), '{"key": "k", "value": {"note": "m"}}', '{"key": "k", "value": null}')""")
-  alembic('upgrade', 'head')
+  alembic('upgrade', 'd2f4b6c8e0a3')
   values = lambda: [r[0] for r in sql("SELECT value FROM facts ORDER BY id")]
   changes = lambda: [(r[0], r[1]) for r in sql("SELECT before, after FROM fact_changes ORDER BY id")]
   assert values() == [{"description": "n", "labels": ["a"]}, {"labels": ["a"]}, None]
@@ -674,3 +674,48 @@ def test_runs_from_before_are_counted(alembic):
   alembic('stamp', 'a9c1e3f5b7d2')
   alembic('upgrade', 'head')
   assert counted() == {1: 2, 1000: 1, 1001: 2, 2500: 1}
+
+
+def test_annotations_have_their_own_names(alembic, make_user):
+  """e4a6c8d0f2b5: tables, indexes and columns are renamed as the models have them, what annotations say is kept, and it can be undone"""
+  make_user('alice')
+  names = lambda: {r[0] for r in sql("""
+    SELECT tablename || '.' || indexname FROM pg_indexes WHERE tablename ~ 'fact|annotation' UNION SELECT conrelid::regclass || '.' || conname FROM pg_constraint
+    WHERE conrelid::regclass::text ~ 'fact|annotation' UNION SELECT relname FROM pg_class WHERE relkind = 'S' AND relname ~ 'fact|annotation'""")}
+  made_by_the_app = names()
+  alembic('downgrade', 'd2f4b6c8e0a3')
+  assert not any('annotation' in name for name in names())
+  sql("INSERT INTO fact_sets (id, name, kind, shared, description, created_at, updated_at) VALUES (1, 'x', 'everyone', true, '', now(), now())")
+  sql("INSERT INTO test_inputs (id, database, path) VALUES (900, '/d', 'x.png')")
+  sql("""INSERT INTO facts (id, set_id, input_id, key, value, created_at, updated_at) VALUES
+         (1, 1, 900, 'car', '{"labels": ["red"], "description": "d", "color": "tomato", "attributes": {"score": 0.5}}', now(), now()),
+         (2, 1, 900, 'car', NULL, now(), now()), (3, 1, 900, '', NULL, now(), now())""")
+  sql("""INSERT INTO fact_changes (fact_id, version, action, changed_at, before, after) VALUES
+         (1, 1, 'create', now(), NULL, '{"key": "", "value": null, "method": "manual"}'),
+         (1, 2, 'update', now(), '{"key": "", "value": null, "method": "manual"}', '{"key": "car", "value": {"labels": ["red"], "color": "tomato"}, "method": "manual"}')""")
+  sql("INSERT INTO projects (id) VALUES ('p')")
+  sql("INSERT INTO collections (id, project_id, name, created_at, updated_at) VALUES (1, 'p', 'c', now(), now())")
+  sql("INSERT INTO collection_versions (id, collection_id, version, created_at) VALUES (1, 1, 1, now())")
+  regions = ['{"x": 1, "fact": "f1", "annotation": {"labels": ["car"], "version": 2}}', '{"x": 2, "fact": "f2"}', '{"x": 3}']
+  for position, region in enumerate(regions):
+    sql("INSERT INTO collection_members (version_id, position, test_input_id, region) VALUES (1, :p, 900, CAST(:r AS jsonb))", p=position, r=region)
+  old = lambda: [[tuple(r) for r in sql(q)] for q in ("SELECT key, value FROM facts ORDER BY id", "SELECT before, after FROM fact_changes ORDER BY id", "SELECT region FROM collection_members ORDER BY position")]
+  before = old()
+  alembic('upgrade', 'head')
+  assert names() == made_by_the_app
+  assert [tuple(r) for r in sql("SELECT labels, description, color, attributes FROM annotations ORDER BY id")] == [(['car', 'red'], 'd', 'tomato', {"score": 0.5}), (['car'], '', None, None), ([], '', None, None)]
+  empty = {"labels": [], "description": "", "color": None, "attributes": None, "method": "manual"}
+  assert [(r[0], r[1]) for r in sql("SELECT before, after FROM annotation_changes ORDER BY id")] == [(None, empty), (empty, {**empty, "labels": ["car", "red"], "color": "tomato"})]
+  assert [r[0] for r in sql("SELECT region FROM collection_members ORDER BY position")] == [
+    {"x": 1, "annotation": {"id": "f1", "labels": ["car"], "version": 2}}, {"x": 2, "annotation": {"id": "f2"}}, {"x": 3}]
+  alembic('downgrade', 'd2f4b6c8e0a3')
+  assert old() == before
+  # a new server that started before the migration made its tables, empty
+  from backend.database import Base, engine
+  Base.metadata.create_all(engine)
+  alembic('upgrade', 'head')
+  assert names() == made_by_the_app and [r[0] for r in sql("SELECT id FROM annotations ORDER BY id")] == [1, 2, 3]
+  # and nothing to do when the app made them all
+  alembic('stamp', 'd2f4b6c8e0a3')
+  alembic('upgrade', 'head')
+  assert len(sql("SELECT 1 FROM annotations")) == 3

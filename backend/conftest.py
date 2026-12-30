@@ -122,7 +122,7 @@ def pytest_configure():
     models_mod.BatchNotification = MagicMock()
     models_mod.UsageEvent = MagicMock()
     for name in ('InputProject', 'Collection', 'CollectionVersion', 'CollectionMember', 'CollectionFavorite', 'CollectionPin',
-                 'FactSet', 'Fact', 'FactChange'):
+                 'AnnotationSet', 'Annotation', 'AnnotationChange'):
         setattr(models_mod, name, MagicMock())
     sys.modules['backend.models'] = models_mod
     # Mock 'backend.database': the real one connects when it's imported

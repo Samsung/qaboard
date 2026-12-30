@@ -312,7 +312,7 @@ class TestBatches(FakeServerTestCase):
     from qaboard.run import RunContext
     answer = resolved(inputs=self.inputs('a.txt', 'a.txt', 'b.txt'))
     answer['inputs'][0]['region'] = {'x': 1, 'y': 2, 'w': 3, 'h': 4, 'image_width': 10, 'image_height': 10,
-                                     'fact': 'abcdefghijklmnop', 'annotation': {'labels': ['flat-dark', 'sky'], 'set': 'noise/flat', 'project': 'group/repo', 'version': 3}}
+                                     'annotation': {'id': 'abcdefghijklmnop', 'labels': ['flat-dark', 'sky'], 'set': 'noise/flat', 'project': 'group/repo', 'version': 3}}
     answer['inputs'][1]['region'] = {'x': 5, 'y': 5, 'w': 5, 'h': 5}
     self.serve({('group/repo/sub', 'crops'): (200, answer)})
     runs = self.runs('my-batch:\n  collections: crops\n')
@@ -333,7 +333,7 @@ class TestBatches(FakeServerTestCase):
     self.assertEqual([r.annotations for r in runs], [None] * 3)
     self.assertNotIn('sky', json.dumps(runs[0].params))
     # collections saved before servers kept the labels
-    answer['inputs'][0]['region'].pop('annotation')
+    answer['inputs'][0]['region']['annotation'] = {'id': 'abcdefghijklmnop'}
     self.assertEqual(self.runs('my-batch:\n  collections: crops\n')[0].annotation, {'id': 'abcdefghijklmnop', 'labels': [], 'region': region})
     dirs = {run_dir_in_commit('b', r.platform, r.configurations, r.extra_parameters, r.rel_input_path, r.database, {}) for r in runs}
     self.assertEqual(len(dirs), 3)
@@ -346,7 +346,7 @@ class TestBatches(FakeServerTestCase):
     from qaboard.iterators import region_of
     time, box = {'type': 'interval', 'start': 12.4, 'end': 15}, {'x': 1, 'y': 2, 'w': 3, 'h': 4}
     answer = resolved(inputs=self.inputs('a.txt', 'a.txt', 'a.txt', 'a.txt'))
-    said = {'fact': 'abcdefghijklmnop', 'annotation': {'labels': ['horn'], 'version': 3}}
+    said = {'annotation': {'id': 'abcdefghijklmnop', 'labels': ['horn'], 'version': 3}}
     for item, region in zip(answer['inputs'], ({**time, **said}, {**time, 'end': 16.5}, {**time, **box, 'image_width': 10, 'image_height': 10})):
       item['region'] = region
     self.serve({('group/repo/sub', 'horns'): (200, answer)})
@@ -552,7 +552,7 @@ class TestShow(FakeServerTestCase):
   def test_regions_are_told_apart(self):
     from qaboard.input_collections import collections
     answer = {**resolved(), "inputs": [{"id": 1, "database": "/data", "path": "a.txt", "region": {"type": "bbox", "x": x, "y": 2, "w": 3, "h": 4, **more}}
-                              for x, more in ((1, {"annotation": {"labels": ["car", "dark"]}}), (5, {}))]}
+                              for x, more in ((1, {"annotation": {"id": "abcdefghijklmnop", "labels": ["car", "dark"]}}), (5, {}))]}
     answer["inputs"].append({"id": 2, "database": "/data", "path": "a.wav", "region": {"type": "interval", "start": 12.4, "end": 15.0}})
     self.serve({('group/repo', 'crops'): (200, answer)})
     result = CliRunner().invoke(collections, ['show', 'crops', '--project', 'group/repo'])

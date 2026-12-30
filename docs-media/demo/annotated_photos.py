@@ -148,7 +148,7 @@ def labels_of(example: Path, photo: str) -> list[dict]:
       continue
     x, y = int(x), int(y)
     boxes.append({'region': {'x': x, 'y': y, 'w': min(round(w), image['width'] - x), 'h': min(round(h), image['height'] - y)},
-                  'key': classes[a['category_id']]})
+                  'labels': [classes[a['category_id']]]})
   return boxes
 
 
@@ -212,14 +212,14 @@ def annotate(args, example: Path):
   for s in SETS:
     api, project = people[s['user']], s['project']
     ids = {Path(i['path']).name: i['id'] for i in api.call('GET', 'inputs', params={'project': project, 'limit': 100, 'folder': str(args.storage / 'datasets' / 'street')})['inputs']}
-    made = api.call('POST', 'fact-sets', json={'project': project, **{k: v for k, v in s.items() if k not in ('user', 'project')}})
+    made = api.call('POST', 'annotation-sets', json={'project': project, **{k: v for k, v in s.items() if k not in ('user', 'project')}})
     if s['name'] == 'labels/road-users':
       boxes = [(photo, {**box, 'method': 'import'}) for photo, source in PHOTOS.items() for box in labels_of(example, source)]
     else:
-      boxes = [(photo, {'region': dict(zip('xywh', rect)), 'key': labels[0], 'value': {'labels': labels[1:], 'description': description}})
+      boxes = [(photo, {'region': dict(zip('xywh', rect)), 'labels': labels, 'description': description})
                for photo, rect, labels, description in BOXES[s['name']]]
     for photo, box in boxes:
-      api.call('POST', f"inputs/{ids[photo]}/facts", json={'set': made['id'], 'project': project, **box})
+      api.call('POST', f"inputs/{ids[photo]}/annotations", json={'set': made['id'], 'project': project, **box})
     log(f"  {s['name']}: {len(boxes)} boxes by {s['user']}", 'dim')
 
 
@@ -228,12 +228,12 @@ def save_collection(args):
   members = []
   inputs = arjun.call('GET', 'inputs', params={'project': DETECTOR, 'limit': 100, 'folder': str(args.storage / 'datasets' / 'street')})['inputs']
   for i in sorted(inputs, key=lambda i: list(PHOTOS).index(Path(i['path']).name)):
-    answer = arjun.call('GET', f"inputs/{i['id']}/facts", params={'project': DETECTOR})
+    answer = arjun.call('GET', f"inputs/{i['id']}/annotations", params={'project': DETECTOR})
     missed = {s['id'] for s in answer['sets'] if s['name'] == 'review/missed'}
-    for fact in answer['facts']:
-      if fact['set_id'] in missed:
-        r = fact['region']
-        members.append({'input': i['id'], 'region': {**{k: r[k] for k in 'xywh'}, 'image_width': answer['image_width'], 'image_height': answer['image_height'], 'fact': fact['public_id']}})
+    for annotation in answer['annotations']:
+      if annotation['set_id'] in missed:
+        r = annotation['region']
+        members.append({'input': i['id'], 'region': {**{k: r[k] for k in 'xywh'}, 'image_width': answer['image_width'], 'image_height': answer['image_height'], 'annotation': {'id': annotation['public_id']}}})
   arjun.call('POST', 'collections', json={
     'project': DETECTOR, 'name': 'street/missed', 'shared': True, 'inputs': members,
     'description': 'What the detector misses in whole photos, to check before a release.', 'notes': 'The regions of review/missed',
@@ -246,9 +246,9 @@ def move_dates(db: Database, args):
   for name, days in (('labels/road-users', 8), ('noise/flat-areas', 6), ('noise/texture', 6), ('review/missed', 2)):
     when = sql_str((args.t0 - datetime.timedelta(days=days, hours=2)).astimezone(datetime.timezone.utc).replace(tzinfo=None).isoformat())
     db.sql(f"""
-      UPDATE fact_changes SET changed_at = {when} WHERE fact_id IN (SELECT f.id FROM facts f JOIN fact_sets s ON f.set_id = s.id WHERE s.name = {sql_str(name)});
-      UPDATE facts SET created_at = {when}, updated_at = {when} WHERE set_id IN (SELECT id FROM fact_sets WHERE name = {sql_str(name)});
-      UPDATE fact_sets SET created_at = {when}, updated_at = {when} WHERE name = {sql_str(name)};
+      UPDATE annotation_changes SET changed_at = {when} WHERE annotation_id IN (SELECT a.id FROM annotations a JOIN annotation_sets s ON a.set_id = s.id WHERE s.name = {sql_str(name)});
+      UPDATE annotations SET created_at = {when}, updated_at = {when} WHERE set_id IN (SELECT id FROM annotation_sets WHERE name = {sql_str(name)});
+      UPDATE annotation_sets SET created_at = {when}, updated_at = {when} WHERE name = {sql_str(name)};
     """)
   made, ran = (sql_str((args.t0 - datetime.timedelta(days=1, hours=h)).astimezone(datetime.timezone.utc).replace(tzinfo=None).isoformat()) for h in (20, 3))
   batches = f"""(SELECT b.id FROM batches b JOIN ci_commits c ON b.ci_commit_id = c.id WHERE c.project_id = {sql_str(DETECTOR)} AND b.label IN ({BATCHES}))"""
@@ -275,7 +275,7 @@ def delete(db: Database, args):
       shutil.rmtree(batch, ignore_errors=True)
   folder = sql_str(str(args.storage / 'datasets'))
   db.sql(f"""
-    DELETE FROM fact_sets WHERE name IN ({names});
+    DELETE FROM annotation_sets WHERE name IN ({names});
     DELETE FROM collections WHERE name = 'street/missed' AND project_id = {sql_str(DETECTOR)};
     DELETE FROM outputs o USING batches b, ci_commits c WHERE o.batch_id = b.id AND b.ci_commit_id = c.id AND c.project_id = {sql_str(DETECTOR)} AND b.label IN ({BATCHES});
     DELETE FROM batches b USING ci_commits c WHERE b.ci_commit_id = c.id AND c.project_id = {sql_str(DETECTOR)} AND b.label IN ({BATCHES});
@@ -287,7 +287,7 @@ def delete(db: Database, args):
 
 def create(args):
   db = Database(args.database_url)
-  if db.sql("SELECT count(*) FROM fact_sets WHERE name = 'labels/road-users'") != '0':
+  if db.sql("SELECT count(*) FROM annotation_sets WHERE name = 'labels/road-users'") != '0':
     if not args.force:
       log('The annotated photos are there', 'green')
       return

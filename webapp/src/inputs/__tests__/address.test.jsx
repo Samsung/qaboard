@@ -70,7 +70,7 @@ describe('opening', () => {
       if (pathname === '/api/v1/inputs') return json({ inputs: listed, total: listed.length, databases: [], folders: [] });
       if (collection && pathname === '/api/v1/collections/7') return json(collection);
       if (collection && pathname === '/api/v1/collections/7/inputs') return json({ inputs: listed, total: listed.length });
-      if (pathname.endsWith('/facts')) return json({ facts: [], sets: [] });
+      if (pathname.endsWith('/annotations')) return json({ annotations: [], sets: [] });
       return json({});
     };
     vi.stubGlobal('fetch', vi.fn(answers));

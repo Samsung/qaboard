@@ -36,7 +36,7 @@ from ..missed import save_missed
 from ..notifications.batches import on_run_ended
 from ..tokens import end_batch_token
 from ..attempts import SENT_LATER, is_same_attempt, newer_attempt, record_attempt, sent_later_of
-from ..inputs.facts import annotations_of_run, annotations_used_of_run
+from ..inputs.annotations import annotations_of_run, annotations_used_of_run
 from ..inputs.catalog import record_run_in_savepoint, metadata_changed as input_metadata_changed_in
 from ..access import invalid_project
 from ..runs_list import mark_runs_from_code

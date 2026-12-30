@@ -27,12 +27,12 @@ INTEGER = re.compile(r'[0-9]{1,18}')
 MAX_ID = 2**31 - 1
 
 # The tables whose rows have a public id, in the order the backfill job gives them one (jobs/public_ids.py). Migrations
-# a7c3e5f1b9d2 (outputs), c8e2a4f6b1d3 (the others) and a6c8e0f2b4d6 (fact sets and facts, created with them) added their column
+# a7c3e5f1b9d2 (outputs), c8e2a4f6b1d3 (the others) and a6c8e0f2b4d6 (annotation sets and annotations, created with them) added their column
 # and unique index ix_<table>_public_id.
 TABLES = (
   'outputs', 'batches', 'test_inputs', 'milestones', 'collections', 'users', 'groups', 'role_grants', 'access_requests',
   'tokens', 'user_sessions', 'user_identities', 'oauth_grants', 'jobs', 'exports', 'buckets', 'storage_quotas',
-  'quota_requests', 'audit_events', 'fact_sets', 'facts',
+  'quota_requests', 'audit_events', 'annotation_sets', 'annotations',
 )
 
 

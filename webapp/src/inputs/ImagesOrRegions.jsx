@@ -10,8 +10,8 @@ import { plural_number } from "../utils/plural";
 import { matchingRegionsQuery, member_key, members_words } from "./api";
 
 // "labeled car in truth/objects", "in truth/objects", "labeled car". null when neither filters: people didn't look for regions
-export const regions_words = ({ label, fact_set, fact_set_name } = {}) =>
-  [label && `labeled ${label}`, fact_set && `in ${fact_set_name || 'the set'}`].filter(Boolean).join(' ') || null;
+export const regions_words = ({ label, annotation_set, annotation_set_name } = {}) =>
+  [label && `labeled ${label}`, annotation_set && `in ${annotation_set_name || 'the set'}`].filter(Boolean).join(' ') || null;
 
 // {ids, inputs, notes, choice, loading}: what the dialogs save, and the question. `filters`: the page's, for `ids` (of whole inputs)
 export const useImagesOrRegions = ({ project, ids, inputs, notes, filters }) => {

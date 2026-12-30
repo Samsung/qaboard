@@ -23,9 +23,9 @@ const bob = { id: 2, user_name: 'bob', full_name: 'Bob B' };
 // what the server has now
 const found = (x = 5) => qaboardAnnotationsToRegions({
   sets: [{ id: 1, public_id: 'flatflatflatflat', name: 'noise/flat', color_index: 1, created_by: bob }, { id: 2, name: 'review', mine: true, color: 'tomato' }, { id: 3, name: 'noise/texture', created_by: bob }],
-  facts: [
-    { id: 10, public_id: sky.id, set_id: 1, key: 'sky', region: box(x) }, { id: 11, public_id: 'roadroadroadroad', set_id: 1, key: 'road', region: box(60) },
-    { id: 12, set_id: 2, key: 'flare', region: box(80), value: { description: 'Look at the edge', color: 'red' } }, { id: 13, set_id: 3, region: box(90) },
+  annotations: [
+    { id: 10, public_id: sky.id, set_id: 1, labels: ['sky'], region: box(x) }, { id: 11, public_id: 'roadroadroadroad', set_id: 1, labels: ['road'], region: box(60) },
+    { id: 12, set_id: 2, labels: ['flare'], region: box(80), description: 'Look at the edge', color: 'red' }, { id: 13, set_id: 3, region: box(90) },
   ],
   image_width: 100, image_height: 50,
 });
@@ -118,7 +118,7 @@ describe('what people choose', () => {
 describe('colors that hold', () => {
   const set = (id, fields) => ({ id, public_id: `set${id}`, name: `s${id}`, color_index: id % 10, created_by: bob, ...fields });
   const colors_of = (...sets) => Object.fromEntries(layers_of(run(), {
-    sets: qaboardAnnotationsToRegions({ sets, facts: sets.map(({ id }) => ({ id: id * 100, set_id: id, region: box(id) })), image_width: 100, image_height: 50 }),
+    sets: qaboardAnnotationsToRegions({ sets, annotations: sets.map(({ id }) => ({ id: id * 100, set_id: id, region: box(id) })), image_width: 100, image_height: 50 }),
   }).map(layer => [layer.label, layer.color]));
 
   test('a set has one color, whatever else the image has, the one of the Inputs page', () => {

@@ -445,17 +445,17 @@ send a token: each with its `label`, `group`, `notes`, `commit`, `batch` and `fi
 `qaboard.inputs` and `qaboard.collections` ([data from scripts](/docs/data-lifecycle)).
 
 From Python, `qaboard.annotations.find()` [reads the regions](/docs/data-lifecycle#regions) of sets. To write
-[annotations](/docs/user-guide/annotations), use the API. There, a region is a **fact** about an input, in a **fact set**. Changing them takes a token with the `act` scope, and each request says from which project you look.
+[annotations](/docs/user-guide/annotations), use the API. Each is about an input, in a set. Changing them takes a token with the `act` scope, and each request says from which project you look.
 
 | Request | What it does |
 |---|---|
 | `GET /inputs/by-path?project=<project>&path=<path>` | `inputs`: those with this path, with their `id`. Several databases can have it |
-| `GET /fact-sets?project=<project>` | Lists the sets |
-| `POST /fact-sets` | Makes one: `project`, `name`, and optionally `description`, `color`, `kind` (`everyone`, `project` or `personal`: who sees it) and `others_can_edit` |
-| `GET /inputs/<id>/facts?project=<project>` | An input's regions, their sets, and the input's size |
-| `POST /facts/find` | The regions of several inputs: `project`, and optionally `sets` (names, or patterns like `noise/*`), `labels` (one of them) and `inputs` (`[{database, path}]`, up to 5,000). It answers `facts`, their `sets` and `inputs`, and `next`: send it as `after` for the next page. It only reads: the `read` scope is enough |
-| `POST /inputs/<id>/facts` | Adds a region: `project`, `set`, `region`, `key` (its first label), and `value`: `{labels, description, color}`. Colors are like `#e5484d` or `tomato` |
-| `PATCH /facts/<id>`, `DELETE /facts/<id>` | Changes or deletes it, with the `version` you read: `409` when someone changed it since |
+| `GET /annotation-sets?project=<project>` | Lists the sets |
+| `POST /annotation-sets` | Makes one: `project`, `name`, and optionally `description`, `color`, `kind` (`everyone`, `project` or `personal`: who sees it) and `others_can_edit` |
+| `GET /inputs/<id>/annotations?project=<project>` | An input's regions, their sets, and the input's size |
+| `POST /annotations/find` | The regions of several inputs: `project`, and optionally `sets` (names, or patterns like `noise/*`), `labels` (one of them) and `inputs` (`[{database, path}]`, up to 5,000). It answers `annotations`, their `sets` and `inputs`, and `next`: send it as `after` for the next page. It only reads: the `read` scope is enough |
+| `POST /inputs/<id>/annotations` | Adds a region: `project`, `set`, `region`, and optionally `labels`, `description`, `color` (like `#e5484d` or `tomato`) and `attributes`: what your tool knows besides them, any JSON object |
+| `PATCH /annotations/<id>`, `DELETE /annotations/<id>` | Changes the fields you send, or deletes it, with the `version` you read: `409` when someone changed it since |
 
 A region is a box in the input's pixels, `{"type": "bbox", "x", "y", "w", "h", "image_width", "image_height"}`, or a time in a sound or a video, in seconds:
 `{"type": "interval", "start": 12.4, "end": 15}`, with the same fields as a box if it's about a part of the picture. More types can come: skip those you don't know.

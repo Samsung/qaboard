@@ -627,7 +627,7 @@ def get_group():
         # batches' `collections` resolve here, not with a request to our own API (api/collections.py)
         from .collections import in_process_resolver
         # and so do their annotations: `one_run_per: annotation`
-        from .input_facts import in_process_finder
+        from .input_annotations import in_process_finder
         # databases in buckets connected for inputs (s3://...): listed here, with the project's bucket (bucket_inputs.py)
         from qaboard.bucket_inputs import listing_with
         from .. import bucket_inputs

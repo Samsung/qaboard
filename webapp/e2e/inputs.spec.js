@@ -172,17 +172,17 @@ test('inputs: draw an annotation in the viewer', async ({ page }) => {
   const sandbox = { id: 5, project, name: 'sandbox', description: '', kind: 'personal', shared: false, mine: true, can_edit: true, can_share: true, archived: false, inherited: false, count: 0 };
   const created = [];
   // after beforeEach's: these routes win
-  await page.route('**/api/v1/fact-sets**', route => route.fulfill({ json: { sets: [sandbox], can_create: true } }));
+  await page.route('**/api/v1/annotation-sets**', route => route.fulfill({ json: { sets: [sandbox], can_create: true } }));
   await page.route('**/api/v1/inputs/31**', async route => {
     const request = route.request();
     const { pathname } = new URL(request.url());
     if (pathname.endsWith('/file')) return route.fulfill({ body: png(400, 200), contentType: 'image/png' });
-    if (pathname.endsWith('/facts') && request.method() === 'POST') {
+    if (pathname.endsWith('/annotations') && request.method() === 'POST') {
       const body = request.postDataJSON();
       created.push(body);
       return route.fulfill({ status: 201, json: { id: 100, set_id: body.set, input_id: 31, ...body, version: 1, can_edit: true, created_by: { id: 1, user_name: 'alice' }, created_at: '2026-11-26T10:00:00Z' } });
     }
-    if (pathname.endsWith('/facts')) return route.fulfill({ json: { facts: [], sets: [sandbox] } });
+    if (pathname.endsWith('/annotations')) return route.fulfill({ json: { annotations: [], sets: [sandbox] } });
     return route.fulfill({ json: { ...chart, runs: [] } });
   });
   await page.goto(`/${project}/inputs?input=31`);
@@ -205,7 +205,7 @@ test('inputs: draw an annotation in the viewer', async ({ page }) => {
   await page.mouse.up();
   await expect.poll(() => created.length).toBe(1);
   // a box: its region in the input's pixels, in the set drawn into, without labels yet
-  expect(created[0]).toMatchObject({ set: 5, method: 'manual', key: '', value: null, region: { image_width: 400, image_height: 200 } });
+  expect(created[0]).toMatchObject({ set: 5, method: 'manual', labels: [], region: { image_width: 400, image_height: 200 } });
   expect(created[0].region.w).toBeGreaterThan(10);
   expect(created[0].region.h).toBeGreaterThan(10);
   // selected, to label it and adjust its rectangle; drawing goes on
@@ -233,7 +233,7 @@ test("inputs: a big image's thumbnail shows at its place, then its tiles, or its
   await page.route('**/api/v1/inputs/31**', async route => {
     const { pathname } = new URL(route.request().url());
     if (pathname.endsWith('/thumbnail')) return route.fulfill({ body: png(100, 50), contentType: 'image/png' });
-    if (pathname.endsWith('/facts')) return route.fulfill({ json: { facts: [], sets: [] } });
+    if (pathname.endsWith('/annotations')) return route.fulfill({ json: { annotations: [], sets: [] } });
     if (pathname.endsWith('/file')) asked.push('api');
     return route.fulfill({ json: { ...chart, runs: [], file_url: '/s/data/day/chart.png', size: 5e6, tiles: true } });
   });
@@ -257,18 +257,18 @@ test("inputs: a big image's thumbnail shows at its place, then its tiles, or its
   expect(asked.filter(what => what !== 'tiles')).toEqual(['file']);
 });
 
-// Two people in unrelated projects, on the same image. The server's rules (backend/inputs/facts.py), on `state`
+// Two people in unrelated projects, on the same image. The server's rules (backend/inputs/annotations.py), on `state`
 const annotations_server = async (page, me, where, state) => {
   const chart = { id: 31, database: '/data', path: 'day/chart.png', name: 'chart.png', folder: 'day', runs: 1, image_width: 400, image_height: 200, first_run_at: '2026-09-01T10:00:00Z', last_run_at: '2026-09-02T10:00:00Z' };
   const seen = set => set.kind === 'everyone' || (set.kind === 'project' ? set.project === where : set.created_by.id === me.id);
   const as_me = set => {
     const mine = set.created_by.id === me.id;
-    return { ...set, shared: set.kind !== 'personal', mine, can_share: mine, can_edit: mine || set.others_can_edit, archived: false, inherited: false, count: state.facts.filter(f => f.set_id === set.id).length };
+    return { ...set, shared: set.kind !== 'personal', mine, can_share: mine, can_edit: mine || set.others_can_edit, archived: false, inherited: false, count: state.annotations.filter(f => f.set_id === set.id).length };
   };
   const sets = () => state.sets.filter(seen).map(as_me);
-  const annotators = set => state.people.map(user => ({ user, count: state.facts.filter(f => f.set_id === set.id && f.created_by.id === user.id).length })).filter(a => a.count);
+  const annotators = set => state.people.map(user => ({ user, count: state.annotations.filter(f => f.set_id === set.id && f.created_by.id === user.id).length })).filter(a => a.count);
   await page.route('**/api/v1/user/me/', route => route.fulfill({ json: { is_authenticated: true, is_active: true, is_anonymous: false, user_id: me.id, user_name: me.user_name, full_name: me.full_name } }));
-  await page.route('**/api/v1/fact-sets**', route => {
+  await page.route('**/api/v1/annotation-sets**', route => {
     const request = route.request();
     const id = Number(new URL(request.url()).pathname.split('/')[4]);
     const set = state.sets.find(s => s.id === id);
@@ -282,18 +282,18 @@ const annotations_server = async (page, me, where, state) => {
     const request = route.request();
     const { pathname } = new URL(request.url());
     if (pathname.endsWith('/file')) return route.fulfill({ body: png(400, 200), contentType: 'image/png' });
-    if (pathname.endsWith('/facts') && request.method() === 'POST') {
+    if (pathname.endsWith('/annotations') && request.method() === 'POST') {
       const { set: set_ref, ...body } = request.postDataJSON();
       const name = `${me.user_name}/annotations`;
       if (set_ref === undefined && !state.sets.some(s => s.name === name))
         state.sets.push({ id: state.sets.length + 1, name, description: '', kind: 'everyone', project: null, others_can_edit: false, created_by: me });
       const set_id = set_ref ?? state.sets.find(s => s.name === name).id;
-      state.facts.push({ id: 100 + state.facts.length, set_id, input_id: 31, ...body, version: 1, created_by: me, created_at: '2026-11-26T10:00:00Z' });
-      return route.fulfill({ status: 201, json: { ...state.facts.at(-1), can_edit: true } });
+      state.annotations.push({ id: 100 + state.annotations.length, set_id, input_id: 31, ...body, version: 1, created_by: me, created_at: '2026-11-26T10:00:00Z' });
+      return route.fulfill({ status: 201, json: { ...state.annotations.at(-1), can_edit: true } });
     }
     const shown = sets().filter(s => s.count > 0);
-    if (pathname.endsWith('/facts')) return route.fulfill({ json: {
-      facts: state.facts.filter(f => shown.some(s => s.id === f.set_id)).map(f => ({ ...f, can_edit: shown.find(s => s.id === f.set_id).can_edit })), sets: shown, image_width: 400, image_height: 200,
+    if (pathname.endsWith('/annotations')) return route.fulfill({ json: {
+      annotations: state.annotations.filter(f => shown.some(s => s.id === f.set_id)).map(f => ({ ...f, can_edit: shown.find(s => s.id === f.set_id).can_edit })), sets: shown, image_width: 400, image_height: 200,
     } });
     return route.fulfill({ json: { ...chart, runs: [] } });
   });
@@ -308,7 +308,7 @@ const annotations_server = async (page, me, where, state) => {
 
 test('annotations: two people in unrelated projects see each other\'s, then edit the same set, then one restricts it', async ({ page, context }) => {
   const alice = { id: 1, user_name: 'alice', full_name: 'Alice A' }, bob = { id: 2, user_name: 'bob', full_name: 'Bob B' };
-  const state = { people: [alice, bob], sets: [], facts: [] };
+  const state = { people: [alice, bob], sets: [], annotations: [] };
   const other = await context.newPage();
   await mockApi(other);
   const open_alice = await annotations_server(page, alice, project, state), open_bob = await annotations_server(other, bob, 'other/project', state);
@@ -337,7 +337,7 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
   theirs = await open_bob();
   await theirs.getByRole('combobox', { name: 'Draw into' }).selectOption({ label: 'alice/annotations (by Alice A)' });
   await theirs.getByRole('button', { name: 'Add region' }).click();
-  await expect.poll(() => state.facts.map(f => [f.set_id, f.created_by.user_name])).toEqual([[1, 'alice'], [1, 'bob']]);
+  await expect.poll(() => state.annotations.map(f => [f.set_id, f.created_by.user_name])).toEqual([[1, 'alice'], [1, 'bob']]);
 
   // she restricts it to her project: told that bob loses his box first
   panel = await open_alice();
@@ -354,20 +354,20 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
 // A server that keeps the regions of its inputs: { [id]: { path, body, contentType, size? } }. => what it has, by input
 const regions_server = async (page, files) => {
   const set = { id: 5, project, name: 'review', description: '', kind: 'everyone', shared: true, mine: true, can_edit: true, can_share: true, archived: false, inherited: false, count: 0 };
-  const facts = Object.fromEntries(Object.keys(files).map(id => [id, []]));
+  const annotations = Object.fromEntries(Object.keys(files).map(id => [id, []]));
   const list = Object.entries(files).map(([id, { path }]) => ({ id: Number(id), database: '/data', path, name: path.split('/').at(-1), folder: 'day', runs: 1, first_run_at: '2026-09-01T10:00:00Z', last_run_at: '2026-09-02T10:00:00Z' }));
   let next = 100;
-  await page.route('**/api/v1/fact-sets**', route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/labels') ? { labels: [{ label: 'car', count: 3 }, { label: 'person', count: 1 }] } : { sets: [set], can_create: true } }));
+  await page.route('**/api/v1/annotation-sets**', route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/labels') ? { labels: [{ label: 'car', count: 3 }, { label: 'person', count: 1 }] } : { sets: [set], can_create: true } }));
   await page.route('**/s/data/**', route => {
     const file = Object.values(files).find(({ path }) => route.request().url().includes(path));
     return route.fulfill({ body: file.body, contentType: file.contentType });
   });
-  await page.route(/\/api\/v1\/facts\/\d+/, route => {
+  await page.route(/\/api\/v1\/annotations\/\d+/, route => {
     const id = Number(new URL(route.request().url()).pathname.split('/')[4]);
-    const fact = Object.values(facts).flat().find(f => f.id === id);
+    const annotation = Object.values(annotations).flat().find(f => f.id === id);
     const { region, project: _project, version: _version, ...rest } = route.request().postDataJSON();
-    Object.assign(fact, rest, { region: { ...fact.region, ...region }, version: fact.version + 1 });
-    return route.fulfill({ json: fact });
+    Object.assign(annotation, rest, { region: { ...annotation.region, ...region }, version: annotation.version + 1 });
+    return route.fulfill({ json: annotation });
   });
   await page.route(/\/api\/v1\/inputs(\?|$)/, route => route.fulfill({ json: { ...api['/api/v1/inputs'], inputs: list, total: list.length } }));
   await page.route(/\/api\/v1\/inputs\/\d+/, route => {
@@ -375,16 +375,16 @@ const regions_server = async (page, files) => {
     const [, , , , id, what] = new URL(request.url()).pathname.split('/');
     const file = files[id];
     if (what === 'file' || what === 'thumbnail') return route.fulfill({ body: file.body, contentType: file.contentType });
-    if (what === 'facts' && request.method() === 'POST') {
+    if (what === 'annotations' && request.method() === 'POST') {
       const { set: set_id, project: _project, ...body } = request.postDataJSON();
-      const fact = { id: next++, set_id, input_id: Number(id), ...body, version: 1, can_edit: true, created_by: { id: 1, user_name: 'alice' }, created_at: '2026-11-26T10:00:00Z' };
-      facts[id].push(fact);
-      return route.fulfill({ status: 201, json: fact });
+      const annotation = { id: next++, set_id, input_id: Number(id), ...body, version: 1, can_edit: true, created_by: { id: 1, user_name: 'alice' }, created_at: '2026-11-26T10:00:00Z' };
+      annotations[id].push(annotation);
+      return route.fulfill({ status: 201, json: annotation });
     }
-    if (what === 'facts') return route.fulfill({ json: { facts: facts[id], sets: [set], image_width: null, image_height: null } });
+    if (what === 'annotations') return route.fulfill({ json: { annotations: annotations[id], sets: [set], image_width: null, image_height: null } });
     return route.fulfill({ json: { ...list.find(input => String(input.id) === id), runs: [], file_url: `/s/data/${file.path}` } });
   });
-  return facts;
+  return annotations;
 };
 const drag = async (page, element, from, to) => {
   const box = await element.boundingBox();
@@ -396,7 +396,7 @@ const drag = async (page, element, from, to) => {
 
 test('annotations: mark many regions with the keyboard and the mouse, over two images', async ({ page }) => {
   const image = { body: png(400, 200), contentType: 'image/png' };
-  const facts = await regions_server(page, { 31: { path: 'day/a.png', ...image }, 32: { path: 'day/b.png', ...image } });
+  const annotations = await regions_server(page, { 31: { path: 'day/a.png', ...image }, 32: { path: 'day/b.png', ...image } });
   await page.goto(`/${project}/inputs?input=31`);
   const viewer = page.getByRole('dialog', { name: /a.png/ });
   await expect(viewer.locator('.qiv-zoom')).toHaveText(/%/);
@@ -412,7 +412,7 @@ test('annotations: mark many regions with the keyboard and the mouse, over two i
   await page.keyboard.press('Enter');
   await drag(page, editor, [0.7, 0.1], [0.9, 0.4]);
   await page.keyboard.press('2');
-  await expect.poll(() => facts[31].map(f => f.key)).toEqual(['bus', 'bus', 'person']);
+  await expect.poll(() => annotations[31].map(f => f.labels.join())).toEqual(['bus', 'bus', 'person']);
   // the next image: still drawing, and labels chosen before
   await page.keyboard.press('j');
   await expect(page.getByRole('dialog', { name: /b.png/ })).toBeVisible();
@@ -420,11 +420,11 @@ test('annotations: mark many regions with the keyboard and the mouse, over two i
   await page.keyboard.press('1');
   await drag(page, editor, [0.1, 0.5], [0.3, 0.8]);
   await drag(page, editor, [0.4, 0.5], [0.6, 0.8]);
-  await expect.poll(() => facts[32].map(f => f.key)).toEqual(['car', 'car']);
+  await expect.poll(() => annotations[32].map(f => f.labels.join())).toEqual(['car', 'car']);
   // those of the image before
   await page.keyboard.press('Control+Shift+V');
-  await expect.poll(() => facts[32].map(f => f.key)).toEqual(['car', 'car', 'bus', 'bus', 'person']);
-  expect(facts[32][2].region).toEqual(facts[31][0].region);
+  await expect.poll(() => annotations[32].map(f => f.labels.join())).toEqual(['car', 'car', 'bus', 'bus', 'person']);
+  expect(annotations[32][2].region).toEqual(annotations[31][0].region);
 });
 
 // 4 s of silence, 8 kHz mono
@@ -436,7 +436,7 @@ const wav = () => {
   return buffer;
 };
 test('annotations: some seconds of a sound, and a box in a video', async ({ page }) => {
-  const facts = await regions_server(page, {
+  const annotations = await regions_server(page, {
     41: { path: 'day/wind.wav', body: wav(), contentType: 'audio/wav' },
     42: { path: 'day/garage.mp4', body: fs.readFileSync(new URL('./fixtures/video-new.mp4', import.meta.url)), contentType: 'video/mp4' },
   });
@@ -448,7 +448,7 @@ test('annotations: some seconds of a sound, and a box in a video', async ({ page
   await drag(page, track, [0.25, 0.5], [0.5, 0.5]);
   await page.keyboard.type('wind');
   await page.keyboard.press('Enter');
-  await expect.poll(() => facts[41].map(f => [f.key, f.region.type, Math.round(f.region.start), Math.round(f.region.end), 'x' in f.region])).toEqual([['wind', 'interval', 1, 2, false]]);
+  await expect.poll(() => annotations[41].map(f => [f.labels.join(), f.region.type, Math.round(f.region.start), Math.round(f.region.end), 'x' in f.region])).toEqual([['wind', 'interval', 1, 2, false]]);
 
   // the page keys go to the next input, whatever plays the arrows
   await page.keyboard.press('PageDown');
@@ -458,9 +458,9 @@ test('annotations: some seconds of a sound, and a box in a video', async ({ page
   await drag(page, editor, [0.2, 0.2], [0.6, 0.6]);
   await page.keyboard.type('logo');
   await page.keyboard.press('Enter');
-  await expect.poll(() => facts[42].map(f => [f.key, f.region.type, f.region.start])).toEqual([['logo', 'interval', 0]]);
-  expect(facts[42][0].region.end).toBeGreaterThan(0);
-  expect(facts[42][0].region.w).toBeGreaterThan(10);
+  await expect.poll(() => annotations[42].map(f => [f.labels.join(), f.region.type, f.region.start])).toEqual([['logo', 'interval', 0]]);
+  expect(annotations[42][0].region.end).toBeGreaterThan(0);
+  expect(annotations[42][0].region.w).toBeGreaterThan(10);
 });
 
 test("inputs: an annotation drawn on a raw's preview is saved in the raw's pixels", async ({ page }) => {
@@ -468,17 +468,17 @@ test("inputs: an annotation drawn on a raw's preview is saved in the raw's pixel
   const raw = { id: 32, database: '/data', path: 'night/scene.raw', name: 'scene.raw', folder: 'night', runs: 1, first_run_at: '2026-09-01T10:00:00Z', last_run_at: '2026-09-02T10:00:00Z' };
   const sandbox = { id: 5, project, name: 'sandbox', description: '', kind: 'personal', shared: false, mine: true, can_edit: true, can_share: true, archived: false, inherited: false };
   const created = [];
-  await page.route('**/api/v1/fact-sets**', route => route.fulfill({ json: { sets: [sandbox], can_create: true } }));
+  await page.route('**/api/v1/annotation-sets**', route => route.fulfill({ json: { sets: [sandbox], can_create: true } }));
   await page.route('**/api/v1/inputs/32**', async route => {
     const request = route.request();
     const { pathname } = new URL(request.url());
     if (pathname.endsWith('/thumbnail')) return route.fulfill({ body: png(1000, 500), contentType: 'image/jpeg' });
-    if (pathname.endsWith('/facts') && request.method() === 'POST') {
+    if (pathname.endsWith('/annotations') && request.method() === 'POST') {
       const body = request.postDataJSON();
       created.push(body);
       return route.fulfill({ status: 201, json: { id: 101, set_id: 5, input_id: 32, ...body, version: 1, can_edit: true, created_by: { id: 1, user_name: 'alice' }, created_at: '2026-11-26T10:00:00Z' } });
     }
-    if (pathname.endsWith('/facts')) return route.fulfill({ json: { facts: [], sets: [sandbox], image_width: 4000, image_height: 2000 } });
+    if (pathname.endsWith('/annotations')) return route.fulfill({ json: { annotations: [], sets: [sandbox], image_width: 4000, image_height: 2000 } });
     return route.fulfill({ json: { ...raw, runs: [], image_width: 4000, image_height: 2000 } });
   });
   await page.goto(`/${project}/inputs?input=32`);
@@ -515,17 +515,17 @@ test("inputs: a raw opens with the site's image server at its full size, not as 
     tiles.push(request.join('/'));
     return route.fulfill({ body: tile(request.join('/'), picture), contentType: 'image/png' });
   });
-  await page.route('**/api/v1/fact-sets**', route => route.fulfill({ json: { sets: [sandbox], can_create: true } }));
+  await page.route('**/api/v1/annotation-sets**', route => route.fulfill({ json: { sets: [sandbox], can_create: true } }));
   await page.route('**/api/v1/inputs/33**', async route => {
     const request = route.request();
     const { pathname } = new URL(request.url());
     if (pathname.endsWith('/thumbnail')) return route.fulfill({ body: png(1000, 500), contentType: 'image/jpeg' });
-    if (pathname.endsWith('/facts') && request.method() === 'POST') {
+    if (pathname.endsWith('/annotations') && request.method() === 'POST') {
       const body = request.postDataJSON();
       created.push(body);
       return route.fulfill({ status: 201, json: { id: 101, set_id: 5, input_id: 33, ...body, version: 1, can_edit: true, created_by: { id: 1, user_name: 'alice' }, created_at: '2026-11-26T10:00:00Z' } });
     }
-    if (pathname.endsWith('/facts')) return route.fulfill({ json: { facts: [], sets: [sandbox], image_width: 4000, image_height: 2000 } });
+    if (pathname.endsWith('/annotations')) return route.fulfill({ json: { annotations: [], sets: [sandbox], image_width: 4000, image_height: 2000 } });
     return route.fulfill({ json: { ...raw, runs: [], file_url: '/s/data/night/full.raw', size: 16e6 } });
   });
   await page.goto(`/${project}/inputs?input=33`);
@@ -552,7 +552,7 @@ test("a collection's crops: two regions of one input are two tiles, each its reg
   const input = { ...inputs[0], image_width: 4000, image_height: 2000 };
   const crops = [
     { ...input, position: 0, region: { x: 100, y: 200, w: 400, h: 300, image_width: 4000, image_height: 2000 } },
-    { ...input, position: 1, region: { x: 2000, y: 1000, w: 800, h: 800, image_width: 4000, image_height: 2000, fact: 'abcdefghijklmnop', annotation: { labels: ['flat-dark', 'sky'], set: 'noise/flat', version: 1 } } },
+    { ...input, position: 1, region: { x: 2000, y: 1000, w: 800, h: 800, image_width: 4000, image_height: 2000, annotation: { id: 'abcdefghijklmnop', labels: ['flat-dark', 'sky'], set: 'noise/flat', version: 1 } } },
     { ...inputs[1], position: 2 },
   ];
   await page.route('**/api/v1/collections/7/inputs**', route => route.fulfill({ json: { inputs: crops, total: 3 } }));

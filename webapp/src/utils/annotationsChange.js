@@ -9,9 +9,12 @@ import { is_object } from "./types";
 /** @typedef {Partial<Pick<Run, "data" | "extra_parameters">>} AnnotatedRun */
 
 const where = ['type', 'x', 'y', 'w', 'h', 'start', 'end'];
+/** @type {(value: any) => any} */
+const sorted = value => Array.isArray(value) ? value.map(sorted)
+  : is_object(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value;
 // what results depend on: not what people arrange around (descriptions, colors, the order of the labels, the set's name)
 /** @type {(annotation: Record<string, any>) => string} */
-const content = annotation => JSON.stringify([[...annotation.labels ?? []].sort(), where.map(key => annotation.region?.[key] ?? null)]);
+const content = annotation => JSON.stringify([[...annotation.labels ?? []].sort(), where.map(key => annotation.region?.[key] ?? null), sorted(Object.keys(annotation.attributes ?? {}).length ? annotation.attributes : null)]);
 
 /** @type {(run: AnnotatedRun, reference: AnnotatedRun) => AnnotationsChange | null} */
 const change_between = (run, reference) => {

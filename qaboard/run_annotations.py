@@ -34,7 +34,7 @@ if TYPE_CHECKING:
   from .run import RunContext
 
 ONE_RUN_PER = ('input', 'annotation')
-# What the web app shows of a run and what comparisons count: the server keeps as many (backend/inputs/facts.py). Runs get all of them
+# What the web app shows of a run and what comparisons count: the server keeps as many (backend/inputs/annotations.py). Runs get all of them
 MAX_KEPT = 100
 # longer ones go to the runs in a file (characters of JSON)
 MAX_ON_COMMAND_LINE = 1500
@@ -42,7 +42,9 @@ MAX_ON_COMMAND_LINE = 1500
 MAX_ARGUMENT = 120_000
 COMPRESSED = 'gzip:'
 # of what digest_of() reads: two digests only compare when they have the same
-DIGEST_VERSION = 1
+DIGEST_VERSION = 2
+# attributes of an annotation (characters of JSON): when they're longer, QA-Board keeps their digest, to know if they changed
+MAX_ATTRIBUTES_KEPT = 500
 # how the server answers itself when it lists a batch's runs (backend/api/tuning.py), read by qaboard.annotations: the body of a request => its answer
 asking: ContextVar[Callable[[dict[str, Any]], dict[str, Any]] | None] = ContextVar('asking', default=None)
 
@@ -108,25 +110,24 @@ def asked_by(batch: Mapping[str, Any], name: str | None) -> Asked | None:
 
 # ---------------------------------------------------------------------------- annotations, as runs get them
 
-def annotation_of(region: Any) -> dict[str, Any] | None:
+def annotation_of(region: Any, said: Mapping | None = None) -> dict[str, Any] | None:
   """
-  An annotation as run() gets it, from the region of a collection's member or of qaboard.annotations.find(): {id, set, labels, description?, color?,
-  version, region}. One that a script made has only its `region`, and no labels. None for a whole input
+  An annotation as run() gets it, from the `region` and the `annotation` (`said`) of an item of a collection or of qaboard.annotations.find(): {id, set, labels,
+  description?, color?, attributes?, version, region}. A region that a script made has only its `region`, and no labels. None for a whole input
   """
   from .iterators import region_of
   about = region_of(region)
   if about is None:
     return None
-  said = region.get('annotation')
   size = {key: region[key] for key in ('image_width', 'image_height') if key in region}
-  if region.get('fact') is None:
+  if said is None or said.get('id') is None:
     return {'labels': [], 'region': about}
-  return {'id': region['fact'], 'labels': [], **(said if isinstance(said, dict) else {}), 'region': {**about, **size}}
+  return {'labels': [], **said, 'region': {**about, **size}}
 
 
 def digest_of(annotation: Mapping | None, annotations: Sequence[Mapping] | None) -> str | None:
   """
-  Changes when what results depend on does: which annotations, their regions, their labels. Not with what people arrange around: their descriptions, their
+  Changes when what results depend on does: which annotations, their regions, their labels, their attributes. Not with what people arrange around: their descriptions, their
   colors, the order of the labels, the name of the set. A box moved and put back is the same. None when it got none. Changing what's read: DIGEST_VERSION
   """
   if annotations is None and (annotation is None or annotation.get('id') is None):
@@ -139,8 +140,14 @@ def _content(annotation: Mapping | None) -> dict | None:
   if annotation is None:
     return None
   region = annotation.get('region') or {}
-  return {'id': annotation.get('id'), 'labels': sorted(annotation.get('labels') or []),
+  return {'id': annotation.get('id'), 'labels': sorted(annotation.get('labels') or []), **({'attributes': kept} if (kept := _kept(annotation.get('attributes'))) else {}),
           'region': {key: region[key] for key in ('type', 'x', 'y', 'w', 'h', 'start', 'end') if region.get(key) is not None}}
+
+
+def _kept(attributes: Mapping | None) -> dict | None:
+  """The attributes that QA-Board keeps with a run"""
+  text = json.dumps(attributes, sort_keys=True) if attributes else ''
+  return dict(attributes) if attributes and len(text) <= MAX_ATTRIBUTES_KEPT else {'digest': hashlib.sha256(text.encode()).hexdigest()[:16]} if text else None
 
 
 def told(annotation: Mapping | None, annotations: Sequence[Mapping] | None) -> dict[str, Any]:
@@ -152,7 +159,7 @@ def told(annotation: Mapping | None, annotations: Sequence[Mapping] | None) -> d
   ids = {a.get('id') for a in about}
   listed = [*about, *(a for a in annotations or [] if a.get('id') not in ids)]
   digest = digest_of(annotation, annotations)
-  return {'annotations': [dict(a) for a in listed[:MAX_KEPT]] or None, 'annotations_used': {'version': DIGEST_VERSION, 'digest': digest, 'count': len(listed)} if digest else None}
+  return {'annotations': [{**a, 'attributes': kept} if (kept := _kept(a.get('attributes'))) else dict(a) for a in listed[:MAX_KEPT]] or None, 'annotations_used': {'version': DIGEST_VERSION, 'digest': digest, 'count': len(listed)} if digest else None}
 
 
 def same_as(run_context: 'RunContext', known: Mapping | None) -> bool:
@@ -274,7 +281,7 @@ def annotations_on(contexts: Sequence['RunContext'], asked: Asked, qatools_confi
   try:
     for item in find(list(asked.sets) if asked.sets else None, labels=list(asked.labels) if asked.labels else None, inputs=files,
                      project=_collection_project(qatools_config), _for_a_batch=True):
-      if annotation := annotation_of(item.region):
+      if annotation := annotation_of(item.region, item.annotation):
         found.setdefault(_whole(item.database, item.path), []).append(annotation)
   except CollectionError as e:
     raise BatchError(f'The batch "{batch}" uses annotations: {e.message}', batch, key='annotations') from None

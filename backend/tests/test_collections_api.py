@@ -95,15 +95,15 @@ def apis(monkeypatch):
   fake.image_size_of.return_value = (None, None)
   fake.record_image_size.return_value = True
   fake.member_regions.return_value = []
-  # the sets the Inputs page and collections count facts in (backend/inputs/fact_catalog.py)
-  from backend.inputs import fact_catalog
-  for name in ('sets_of', 'fact_counts', 'set_by_id', 'facts_by_ref'):
-    mock = MagicMock(name=f"facts.{name}")
-    monkeypatch.setattr(fact_catalog, name, mock)
-    setattr(fake, f"facts_{name}", mock)
-  fake.facts_sets_of.return_value = []
-  fake.facts_fact_counts.return_value = {}
-  fake.facts_facts_by_ref.return_value = []
+  # the sets the Inputs page and collections count annotations in (backend/inputs/annotation_catalog.py)
+  from backend.inputs import annotation_catalog
+  for name in ('sets_of', 'annotation_counts', 'set_by_id', 'annotations_by_ref'):
+    mock = MagicMock(name=f"annotations.{name}")
+    monkeypatch.setattr(annotation_catalog, name, mock)
+    setattr(fake, name, mock)
+  fake.sets_of.return_value = []
+  fake.annotation_counts.return_value = {}
+  fake.annotations_by_ref.return_value = []
   yield SimpleNamespace(inputs=inputs, collections=collections, sql=fake, permissions=permissions, user=user, db=db_session, audited=audited)
 
 
@@ -193,7 +193,7 @@ def test_ids_of_every_matching_input(apis, dummy_app):
 
 
 def test_regions_of_every_matching_input(apis, dummy_app):
-  region = {'input': 3, 'region': {'type': 'bbox', 'x': 0, 'y': 0, 'w': 1, 'h': 1, 'fact': 'abcdefghijklmnop'}}
+  region = {'input': 3, 'region': {'type': 'bbox', 'x': 0, 'y': 0, 'w': 1, 'h': 1, 'annotation': 'abcdefghijklmnop'}}
   apis.sql.list_regions.return_value = {"regions": [region], "too_many": False}
   response = call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&label=car&fields=regions')
   assert response.get_json() == {"regions": [region], "too_many": False, "max": 50_000}
@@ -836,7 +836,7 @@ def test_resolve(apis, dummy_app):
   # latest
   assert call(dummy_app, apis.collections.resolve_collection, url='/api/v1/collections/resolve?project=a&ref=night/hard').get_json()['version'] == 2
   # a crop: its region as saved
-  region = {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4, 'fact': 'abcdefghijklmnop', 'annotation': {'labels': ['sky'], 'set': 'review', 'project': 'a', 'version': 1}}
+  region = {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4, 'annotation': 'abcdefghijklmnop', 'annotation': {'labels': ['sky'], 'set': 'review', 'project': 'a', 'version': 1}}
   apis.sql.member_refs.return_value = [{'id': 5, 'database': '/d', 'path': 'x.png', 'region': region}]
   data = call(dummy_app, apis.collections.resolve_collection, url='/api/v1/collections/resolve?project=a/b&ref=night/hard@1').get_json()
   assert data['inputs'][0]['region'] == region
@@ -866,7 +866,7 @@ def test_crops_are_members_with_a_region(apis, dummy_app):
   # what a region can't be
   for region in ({'x': 0, 'y': 0, 'w': 0, 'h': 1}, {'x': 0, 'y': 0, 'w': 1}, {'x': -1, 'y': 0, 'w': 1, 'h': 1}, {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'color': 'red'},
                  {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'image_width': 5}, {'x': 4, 'y': 0, 'w': 2, 'h': 1, 'image_width': 5, 'image_height': 5},
-                 {'x': True, 'y': 0, 'w': 1, 'h': 1}, {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'fact': 'not an id'},
+                 {'x': True, 'y': 0, 'w': 1, 'h': 1}, {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'annotation': 'not an id'},
                  {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'annotation': 1}, 'x'):
     response = create([{'input': 5, 'region': region}])
     assert (response.status_code, response.get_json()['reason']) == (400, 'invalid_region'), region
@@ -920,10 +920,10 @@ def test_crops_in_a_collections_pages_and_for_batches(apis, dummy_app):
     {'id': 5, 'database': '/d', 'path': 'x.png', 'data': {}, 'position': 0, 'region': {'x': 1, 'y': 2, 'w': 3, 'h': 4}, 'image_width': 100, 'image_height': 80},
     {'id': 5, 'database': '/d', 'path': 'x.png', 'data': {}, 'position': 1, 'region': None, 'image_width': 100, 'image_height': 80},
   ], "total": 2, "missing": 0}
-  apis.sql.facts_sets_of.return_value = [{'id': 7}]
-  apis.sql.facts_fact_counts.return_value = {5: 2}
+  apis.sql.sets_of.return_value = [{'id': 7}]
+  apis.sql.annotation_counts.return_value = {5: 2}
   data = call(dummy_app, apis.collections.collection_inputs, 3, url='/api/v1/collections/3/inputs?project=a').get_json()
-  assert [(i['position'], i.get('region'), i['image_width'], i['facts']) for i in data['inputs']] == [(0, {'x': 1, 'y': 2, 'w': 3, 'h': 4}, 100, 2), (1, None, 100, 2)]
+  assert [(i['position'], i.get('region'), i['image_width'], i['annotations']) for i in data['inputs']] == [(0, {'x': 1, 'y': 2, 'w': 3, 'h': 4}, 100, 2), (1, None, 100, 2)]
   # qa batch and scripts get the regions
   apis.sql.find_collection.return_value = collection_row()
   apis.sql.member_refs.return_value = [{'id': 5, 'database': '/d', 'path': 'x.png', 'region': {'x': 1, 'y': 2, 'w': 3, 'h': 4}}, {'id': 5, 'database': '/d', 'path': 'x.png', 'region': None}]
@@ -936,7 +936,7 @@ def test_new_versions_check_the_crops_they_add_only(apis, dummy_app):
   """Crops already in the version saved before are kept as they were: an input whose size changed since doesn't block new versions"""
   apis.sql.add_version.return_value = 3
   apis.sql.version_of.side_effect = lambda collection_id, version: version_row(min(version, 2))
-  old = {'x': 50, 'y': 50, 'w': 40, 'h': 40, 'image_width': 100, 'image_height': 100, 'fact': 'abcdefghijklmnop'}
+  old = {'x': 50, 'y': 50, 'w': 40, 'h': 40, 'image_width': 100, 'image_height': 100, 'annotation': 'abcdefghijklmnop'}
   apis.sql.member_regions.return_value = [{'test_input_id': 5, 'region': old}]
   # the input is now smaller: the old crop goes out of it
   apis.sql.image_sizes_of.return_value = [{'id': 5, 'image_width': 60, 'image_height': 60}]
@@ -954,58 +954,61 @@ def test_new_versions_check_the_crops_they_add_only(apis, dummy_app):
 
 
 def test_crops_say_which_box_they_came_from(apis, dummy_app):
-  """A crop's `fact`: a box the user sees from the project, on that input, stored by its public id"""
+  """A crop's `annotation`: a box the user sees from the project, on that input, stored by its public id"""
   apis.sql.create_collection.return_value = 3
   def create(region, input_id=5):
     return call(dummy_app, apis.collections.create_collection, url='/api/v1/collections', method='POST',
                 json={'project': 'a', 'name': 'crops', 'inputs': [{'input': input_id, 'region': region}]})
-  box = {'id': 40, 'public_id': 'abcdefghijklmnop', 'set_id': 7, 'input_id': 5, 'key': 'flat-dark', 'value': {'labels': ['sky']}, 'version': 3, 'deleted_at': None}
-  apis.sql.facts_facts_by_ref.return_value = [box]
-  apis.sql.facts_set_by_id.return_value = {'id': 7, 'name': 'noise/flat', 'project_id': 'a', 'shared': True, 'created_by_id': 1}
+  box = {'id': 40, 'public_id': 'abcdefghijklmnop', 'set_id': 7, 'input_id': 5, 'labels': ['flat-dark', 'sky'], 'attributes': {'score': 0.5}, 'version': 3, 'deleted_at': None}
+  apis.sql.annotations_by_ref.return_value = [box]
+  apis.sql.set_by_id.return_value = {'id': 7, 'name': 'noise/flat', 'project_id': 'a', 'shared': True, 'created_by_id': 1}
   region = {'type': 'bbox', 'x': 0, 'y': 0, 'w': 10, 'h': 10}
   # by its integer or public id: stored by its public id, with what the box is now. Not what the client says of it
-  saved = {**region, 'fact': 'abcdefghijklmnop', 'annotation': {'labels': ['flat-dark', 'sky'], 'set': 'noise/flat', 'project': 'a', 'version': 3}}
+  saved = {**region, 'annotation': {'id': 'abcdefghijklmnop', 'labels': ['flat-dark', 'sky'], 'attributes': {'score': 0.5}, 'set': 'noise/flat', 'project': 'a', 'version': 3}}
   for ref in (40, 'abcdefghijklmnop'):
-    for claim in ({}, {'annotation': {'labels': ['mine'], 'set': 'other', 'version': 99}}):
-      assert create({**region, 'fact': ref, **claim}).status_code == 201
+    for claim in ({}, {'labels': ['mine'], 'set': 'other', 'version': 99}):
+      assert create({**region, 'annotation': {'id': ref, **claim}}).status_code == 201
       assert apis.sql.create_collection.call_args[0][3] == [(5, saved)]
   # someone else's set, seen from every project: it has none to name
-  restricted = apis.sql.facts_set_by_id.return_value
-  apis.sql.facts_set_by_id.return_value = {**restricted, 'project_id': None, 'created_by_id': 3}
-  assert create({**region, 'fact': 40}).status_code == 201
-  assert apis.sql.create_collection.call_args[0][3][0][1]['annotation'] == {'labels': ['flat-dark', 'sky'], 'set': 'noise/flat', 'version': 3}
-  apis.sql.facts_set_by_id.return_value = restricted
+  restricted = apis.sql.set_by_id.return_value
+  apis.sql.set_by_id.return_value = {**restricted, 'project_id': None, 'created_by_id': 3}
+  assert create({**region, 'annotation': {'id': 40}}).status_code == 201
+  assert apis.sql.create_collection.call_args[0][3][0][1]['annotation'] == {'id': 'abcdefghijklmnop', 'labels': ['flat-dark', 'sky'], 'attributes': {'score': 0.5}, 'set': 'noise/flat', 'version': 3}
+  apis.sql.set_by_id.return_value = restricted
+  # which one isn't said
+  for claim in ({'labels': ['mine']}, {}, 40, 'abcdefghijklmnop', {'id': True}, {'id': {}}):
+    assert create({**region, 'annotation': claim}).get_json()['reason'] == 'invalid_region', claim
   # a region that isn't a box's says nothing of one
-  assert create({**region, 'annotation': {'labels': ['mine']}}).status_code == 201
+  assert create({**region, 'annotation': None}).status_code == 201
   assert apis.sql.create_collection.call_args[0][3] == [(5, region)]
   # another input's box, a box that doesn't exist
   for input_id, ref in ((6, 40), (5, 41)):
-    response = create({**region, 'fact': ref}, input_id)
-    assert (response.status_code, response.get_json()['reason']) == (400, 'fact_not_found'), (input_id, ref)
+    response = create({**region, 'annotation': {'id': ref}}, input_id)
+    assert (response.status_code, response.get_json()['reason']) == (400, 'annotation_not_found'), (input_id, ref)
   # a box of someone else's personal set, of a project not seen from here
-  for fact_set in ({'id': 7, 'project_id': 'a', 'shared': False, 'created_by_id': 1}, {'id': 7, 'project_id': 'z', 'shared': True, 'created_by_id': 2}):
-    apis.sql.facts_set_by_id.return_value = fact_set
-    response = create({**region, 'fact': 40})
-    assert (response.status_code, response.get_json()['reason']) == (400, 'fact_not_found'), fact_set
+  for annotation_set in ({'id': 7, 'project_id': 'a', 'shared': False, 'created_by_id': 1}, {'id': 7, 'project_id': 'z', 'shared': True, 'created_by_id': 2}):
+    apis.sql.set_by_id.return_value = annotation_set
+    response = create({**region, 'annotation': {'id': 40}})
+    assert (response.status_code, response.get_json()['reason']) == (400, 'annotation_not_found'), annotation_set
 
 
 def test_regions_whose_annotation_changed(apis, dummy_app):
   """A version keeps regions as they were saved: it says which changed since, and a new version takes them as they are"""
   import datetime
-  fact = lambda n, **kwargs: {'id': n, 'public_id': 'abcdefgh'[n] * 16, 'set_id': 7, 'input_id': 5, 'key': 'car', 'value': None, 'version': 1, 'deleted_at': None,
+  annotation = lambda n, **kwargs: {'id': n, 'public_id': 'abcdefgh'[n] * 16, 'set_id': 7, 'input_id': 5, 'labels': ['car'], 'description': '', 'version': 1, 'deleted_at': None,
                               'region': {'type': 'bbox', 'x': n, 'y': 0, 'w': 10, 'h': 10}, **kwargs}
-  saved = lambda n, **said: {'type': 'bbox', 'x': n, 'y': 0, 'w': 10, 'h': 10, 'fact': 'abcdefgh'[n] * 16, 'annotation': {'labels': ['car'], 'set': 's', 'version': 1, **said}}
-  now = {n: fact(n) for n in range(2, 8)}
-  now[3] = fact(3, region={'type': 'bbox', 'x': 33, 'y': 0, 'w': 10, 'h': 10}, version=2)
-  now[4] = fact(4, key='truck', value={'description': 'red'}, version=3)
-  now[5] = fact(5, deleted_at=datetime.datetime(2026, 11, 1), version=2)
+  saved = lambda n, **said: {'type': 'bbox', 'x': n, 'y': 0, 'w': 10, 'h': 10, 'annotation': {'id': 'abcdefgh'[n] * 16, 'labels': ['car'], 'set': 's', 'version': 1, **said}}
+  now = {n: annotation(n) for n in range(2, 8)}
+  now[3] = annotation(3, region={'type': 'bbox', 'x': 33, 'y': 0, 'w': 10, 'h': 10}, version=2)
+  now[4] = annotation(4, labels=['truck'], description='red', version=3)
+  now[5] = annotation(5, deleted_at=datetime.datetime(2026, 11, 1), version=2)
   # only its color, or moved and put back
-  now[6] = fact(6, value={'color': 'red'}, version=4)
+  now[6] = annotation(6, color='red', version=4)
   # saved before what's said of a box was kept: it can't be compared
-  old = {k: v for k, v in saved(7).items() if k != 'annotation'}
-  now[7] = fact(7, key='truck')
-  apis.sql.facts_facts_by_ref.side_effect = lambda refs: [f for f in now.values() if f['public_id'] in refs]
-  apis.sql.facts_set_by_id.return_value = {'id': 7, 'name': 's', 'project_id': None, 'shared': True, 'created_by_id': 1}
+  old = {**saved(7), 'annotation': {'id': 'h' * 16}}
+  now[7] = annotation(7, labels=['truck'])
+  apis.sql.annotations_by_ref.side_effect = lambda refs: [f for f in now.values() if f['public_id'] in refs]
+  apis.sql.set_by_id.return_value = {'id': 7, 'name': 's', 'project_id': None, 'shared': True, 'created_by_id': 1}
   regions = [saved(2), saved(3), saved(4), saved(5), saved(6), old]
   apis.sql.member_refs.return_value = [{'id': 5, 'public_id': None, 'database': '/d', 'path': 'a.png', 'region': region} for region in regions] + [{'id': 9, 'public_id': None, 'database': '/d', 'path': 'b.png', 'region': None}]
   apis.sql.member_regions.return_value = [{'test_input_id': 5, 'region': region} for region in regions]
@@ -1027,7 +1030,7 @@ def test_regions_whose_annotation_changed(apis, dummy_app):
 
   # adding a region that's there in an older state: it's replaced, only that one
   sent = [{'input': 5, 'region': region} for region in regions]
-  added = {'input': 5, 'region': {**now[3]['region'], 'fact': 'd' * 16}}
+  added = {'input': 5, 'region': {**now[3]['region'], 'annotation': {'id': 'd' * 16}}}
   assert save(inputs=[*sent, added], update_regions=['d' * 16], notes='Mine').status_code == 201
   members, notes = apis.sql.add_version.call_args[0][2:4]
   assert [r['x'] for _, r in members] == [2, 33, 4, 5, 6, 7] and notes == 'Mine'
@@ -1050,7 +1053,7 @@ def test_inputs_sizes_are_recorded(apis, image, dummy_app, monkeypatch):
   photo.save(image / 'portrait.jpg', exif=exif)
   apis.sql.input_in_scope.side_effect = lambda input_id, scope: {'id': input_id, 'database': str(image), 'path': 'portrait.jpg' if input_id == 6 else 'red.png', 'data': {}, 'runs': 1}
   apis.sql.input_runs.return_value = []
-  # the input's page doesn't read the file (GET /inputs/<id>/facts does, when there are sets: test_facts_api.py)
+  # the input's page doesn't read the file (GET /inputs/<id>/annotations does, when there are sets: test_annotations_api.py)
   data = call(dummy_app, apis.inputs.get_input, 6, url='/api/v1/inputs/6?project=a').get_json()
   assert (data['image_width'], data['image_height']) == (None, None)
   apis.sql.record_image_size.assert_not_called()

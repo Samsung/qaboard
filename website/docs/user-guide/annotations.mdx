@@ -201,16 +201,16 @@ is a layer, so people can keep only the misses and the false alarms.
 ```python title="evaluate.py"
 truth = {}
 for item in qaboard.annotations.find("labels/road-users"):
-    truth.setdefault(item.path, []).append(item.region)
+    truth.setdefault(item.path, []).append(item.annotation)
 
 def with_groups(boxes, truth):    # iou() is yours: how much two boxes overlap
     for box in boxes:
-        found = any(iou(box, t) > 0.5 for t in truth)
+        found = any(iou(box, t["region"]) > 0.5 for t in truth)
         box["group"] = "found" if found else "false alarm"
     for t in truth:
-        if not any(iou(box, t) > 0.5 for box in boxes if box["group"] != "missed"):
-            box = {key: t[key] for key in "xywh"}
-            boxes.append({**box, "label": ", ".join(t["annotation"]["labels"]), "group": "missed"})
+        if not any(iou(box, t["region"]) > 0.5 for box in boxes if box["group"] != "missed"):
+            box = {key: t["region"][key] for key in "xywh"}
+            boxes.append({**box, "label": ", ".join(t["labels"]), "group": "missed"})
     return boxes
 
 # in the loop above
@@ -252,7 +252,7 @@ metrics.
    them to your code, and run the whole input once per region.
 
    If `run()` never reads the region, `qa batch` warns you, and the run's card says **on the whole input**. In a script,
-   `qaboard.start_run(item)` makes a run per region too, and `run.region` has it.
+   `qaboard.start_run(item)` makes a run per region too, and `run.region` has it (`run.annotation`: its labels too).
 3. **List the collection in a batch file**, and start it with `qa batch street-regions`:
 
    ```yaml title="qa/batches.yaml"
