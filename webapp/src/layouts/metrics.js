@@ -5,7 +5,7 @@ import { metric_change, misses_target } from "../selectors/attention";
 import { shown_metric_keys } from "../metrics/keyMetrics";
 import { metric_info } from "../metrics/metricDefinitions";
 import { change_direction, is_absolute } from "../utils/compare";
-import { compared_run } from "../utils/runArea";
+import { compared_run } from "../utils/annotationsChange";
 import { is_number } from "../utils/types";
 
 // The metrics worth a column: those the project chose, else the first few, that these runs have

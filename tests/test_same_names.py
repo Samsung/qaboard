@@ -51,6 +51,7 @@ class TestSameNames(unittest.TestCase):
 
   def test_regions(self):
     self.assertSame(matching.REGION_TYPES, 'region_types')
+    self.assertSame([matching.INPUT_REGION, matching.INPUT_ANNOTATIONS], 'input_parameters')
     region = {'x': 0, 'y': 1, 'w': 2, 'h': 3, 'start': 1.5, 'end': 2.0}
     for kind in NAMES['region_types']['value']:
       self.assertTrue(matching.is_region({**region, 'type': kind}), kind)

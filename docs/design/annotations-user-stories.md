@@ -47,7 +47,6 @@ The saved area is in the image's own pixels, so other teams can use it without k
 **What she writes.** Her batch picks areas by set and label:
 
 ```yaml
-# decided, not built yet
 noise-check:
   inputs: [night/*.raw]
   annotations:
@@ -59,9 +58,9 @@ noise-check:
 **What her run receives.** The image and the area:
 
 ```python
-# decided, not built yet. context.annotations has all those of the image that the batch chose
+# context.annotations has all those of the image that the batch chose
 def run(context):
-    area = context.annotation.region   # {type: 'bbox', x, y, w, h}
+    area = context.annotation['region']   # {type: 'bbox', x, y, w, h}
     image = load(context.input_path)
     crop = image[area['y']:area['y'] + area['h'], area['x']:area['x'] + area['w']]
     return {'noise': measure_noise(denoise(crop))}
@@ -69,7 +68,7 @@ def run(context):
 
 **What she sees.** One result per area, named after its label and compared with the same area on the reference branch. If someone moved the box since, QA-Board says so instead of comparing two different areas.
 
-**What works today.** She ticks boxes in the viewer and saves them as a collection of crops. A batch on that collection runs once per crop, and the run receives `context.input_region`. The run records which annotation it came from, with its labels, set and version when the collection was saved. It's compared with the same annotation on the reference, and QA-Board says when the box was redrawn since.
+**What works today.** She ticks boxes in the viewer and saves them as a collection of crops. A batch on that collection runs once per crop, and the run receives `context.annotation`, with the `region`. The run records which annotation it came from, with its labels, set and version when the collection was saved. It's compared with the same annotation on the reference, and QA-Board says when the box was redrawn since.
 
 ## Story 4: the areas become a training set
 

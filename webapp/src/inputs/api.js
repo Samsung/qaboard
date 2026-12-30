@@ -540,15 +540,16 @@ export const crop_snippet = [
   '',
   'def run(context):',
   '    image = Image.open(context.input_path)',
-  '    if region := context.input_region:',
-  '        x, y, w, h = (region[key] for key in "xywh")',
+  '    if context.annotation:',
+  '        x, y, w, h = (context.annotation["region"][key] for key in "xywh")',
   '        image = image.crop((x, y, x + w, y + h))',
 ].join('\n');
 // ...of regions in time: of a sound, once it's read
 export const cut_snippet = [
   'def run(context):',
   '    samples, sample_rate = read(context.input_path)  # with your library',
-  '    if region := context.input_region:',
+  '    if context.annotation:',
+  '        region = context.annotation["region"]',
   '        start, end = region["start"], region["end"]  # in seconds',
   '        samples = samples[int(start * sample_rate):int(end * sample_rate)]',
 ].join('\n');

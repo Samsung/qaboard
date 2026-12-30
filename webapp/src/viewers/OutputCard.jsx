@@ -59,7 +59,7 @@ import { Heading, HeadingLevel } from "../components/headings";
 import { Reason } from "../attention/Reason";
 import { useIsCurrentRun } from "../routing/currentRun";
 import { ref as run_ref } from "../publicIds";
-import { compared_run } from "../utils/runArea";
+import { compared_run } from "../utils/annotationsChange";
 
 
 

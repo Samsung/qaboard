@@ -18,7 +18,8 @@ def run(context):
     'input_path',         # .database / .rel_input_path
     # 'type',             # Useful if you need to handle different input types.. Read the docs!
     # 'input_metadata',   # Read the docs to enable this!
-    # 'input_region',     # The region of the input to run on, {x, y, w, h} or {start, end}, when a collection has regions. Else None
+    # 'annotation',       # The annotation to run on, with its region {x, y, w, h} or {start, end}, in batches with `one_run_per: annotation` or a collection of regions. Else None
+    # 'annotations',      # Those of the input, in batches with `annotations`: e.g. the ground truth
     'configs',          # List of configurations, the meaning is 100% on your side!
     'params',             # Merge of all the dicts in `configurations` and extra_parameters
     'platform',

@@ -7,8 +7,9 @@ from typing import Any
 
 import click
 
-# INPUT_REGION: the extra parameter that gives a run the region of its input it's about (RunContext.input_region)
-from .matching import INPUT_REGION
+# INPUT_REGION: the extra parameter with the region of its input a run is about (RunContext.annotation)
+# INPUT_ANNOTATIONS: the one with what its batch asked of annotations: {"sets": [...], "labels": [...]} (qaboard/run_annotations.py)
+from .matching import INPUT_ANNOTATIONS, INPUT_REGION, is_region
 from .conventions import serialize_config, output_dirs_for_input_part
 from .attempts import latest_dir
 from .payloads import sent_input_metadata
@@ -90,22 +91,21 @@ class RunContext:
     collection: str | None = None
     collection_version: int | None = None
     collection_id: int | str | None = None
-    # The annotations it's about (payloads.py RUN_DATA_FIELDS). Like the collection, None in `qa run`, on purpose: run()
-    # reads only what is in the hash of its folder, and labels aren't
+    # The annotation the run is about: of a batch with `one_run_per: annotation`, or whose collection has members about a region of their input.
+    # {region, labels, id, set, version, description?, color?}, only its region and no labels when a script made it. None for a run on its whole input.
+    # `region` is a box, {type: 'bbox', x, y, w, h} in the input's pixels (as shown: EXIF orientation and videos' rotation applied), or some time of a
+    # sound or a video, {type: 'interval', start, end} in seconds from its start (`end` excluded), with x, y, w, h when it's also a box in the picture.
+    # The region is in the run's extra parameters too, `input_region` (INPUT_REGION): it makes it another run than the whole input's, or another region's. For an annotation of a batch, with its id: two at the same place are two runs.
+    annotation: dict[str, Any] | None = None
+    # Those of the run's input that the batch's `annotations` keep, like the one above: [] when there are none. None when the batch didn't ask for any
+    # (qaboard/run_annotations.py)
     annotations: list[dict[str, Any]] | None = None
 
-    @property
-    def input_region(self) -> dict | None:
-        """
-        The region of the input the run is about, when the batch ran on a collection's member about a region of its input, else None:
-        - a box, {type: 'bbox', x, y, w, h} in the input's pixels (as shown: EXIF orientation and videos' rotation applied);
-        - some time of a sound or a video, {type: 'interval', start, end} in seconds from its start (`end` excluded), with x, y, w, h
-          when it's also a box in the picture.
-        `qa batch` gives it in the run's extra parameters, `input_region` (INPUT_REGION): it's in `params` too, and
-        makes it another run than the whole input's, or another region's.
-        """
+    def __post_init__(self):
         region = (self.extra_parameters or {}).get(INPUT_REGION)
-        return dict(region) if isinstance(region, dict) else None
+        if self.annotation is None and is_region(region):
+            about = {key: value for key, value in region.items() if key != 'annotation'}
+            self.annotation = {**({'id': region['annotation']} if region.get('annotation') else {}), 'labels': [], 'region': about}
 
     @property
     def rel_input_path(self):
@@ -261,6 +261,12 @@ class RunContext:
             type=ctx.obj['input_type'],
             click_context=ctx,
         )
+        if given := ctx.meta.get('annotations'):
+            from .run_annotations import told
+            annotation, run_context.annotations = given
+            run_context.annotation = annotation or run_context.annotation
+            # what `qa batch` said when it created the run
+            ctx.obj.update(told(run_context.annotation, run_context.annotations))
         # FIXME: workaround for one project, inputs with /tv/ in their path skip metadata() and get no input_metadata.
         #        It's an easy fix on its side, then we remove this special case (docs/todo/deployments.md).
         #        Nothing else in qaboard depends on it. Note that `qa batch` still calls metadata() for those inputs when filtering.
@@ -286,14 +292,16 @@ class RunContext:
 
     @property
     def configs(self):
-        _extra_parameters = copy.deepcopy(self.extra_parameters)
+        # what QA-Board adds to tell runs apart isn't for the project's code: it reads .annotation and .annotations
+        _extra_parameters = {key: value for key, value in copy.deepcopy(self.extra_parameters or {}).items()
+                             if key != INPUT_ANNOTATIONS and not (key == INPUT_REGION and is_region(value))}
         if _extra_parameters:
             if "_configs" in _extra_parameters:
                 _extra_parameters_configs = _extra_parameters.pop("_configs")
                 # the other tuning parameters, without _configs (also kept out of .params)
                 return [*self.configurations, *_extra_parameters_configs, *([_extra_parameters] if _extra_parameters else [])]
             else:
-                return [*self.configurations, self.extra_parameters]
+                return [*self.configurations, _extra_parameters]
         else:
             return self.configurations
 
@@ -318,8 +326,10 @@ class RunContext:
             _obj["forwarded_args"] = self.forwarded_args
             return _obj
         else:
+            from .run_annotations import told
             return {
-                **self.asdict(),
+                **{key: value for key, value in self.asdict().items() if key != 'annotation'},
+                **told(self.annotation, self.annotations),
                 "batch": self.batch,
                 "rel_input_path": self.rel_input_path,
                 # the API expects it to be relative for now... let's fix this when possible

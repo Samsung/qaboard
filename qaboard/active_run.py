@@ -52,6 +52,7 @@ from .public_ids import new_public_id, is_public_id
 from .http_client import FINAL_RETRY_DELAYS
 from .input_collections import CollectionInput
 from .matching import INPUT_REGION
+from .run_annotations import told
 from .results import ResultsError, Run, outcome_text, _request, _script_source
 from .targets import KEY as MISSED, as_reasons, describe, misses, split_reasons
 from .series import NOT_AXES, Point, SeriesWriter, as_number, read_series
@@ -432,9 +433,9 @@ class RunPlan:
   database: Path
   configurations: tuple[Any, ...]
   platform: str
-  # the region of the input it's about (iterators.region_of), and the annotation it came from, as `qa batch` sends them (iterators.annotations_of)
+  # the region of the input it's about (iterators.region_of), and the annotation it came from, None when a script made it
   region: Mapping[str, Any] | None
-  annotations: list[dict[str, Any]] | None
+  annotation: dict[str, Any] | None
   # shown in the web app; `offline`: the server isn't told about it
   share: bool
   offline: bool
@@ -473,7 +474,8 @@ def plan_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence[
     input = input.path
   if input is not None and (not isinstance(input, (str, os.PathLike)) or not str(input).strip()):
     raise TypeError(f"start_run(input=...) is a name or a path, like 'train/coco-mini', or an item of a collection, not {input!r}")
-  from .iterators import annotations_of, region_of
+  from .iterators import region_of
+  from .run_annotations import annotation_of
   region = jsonable(region)
   if region is not None and region_of(region) is None:
     raise TypeError(f"start_run(region=...) is a region of the input, in its pixels, like {{'x': 0, 'y': 0, 'w': 256, 'h': 128}}, or in seconds, like {{'start': 12.4, 'end': 15}}, not {region!r}")
@@ -561,7 +563,7 @@ def plan_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence[
     project=setup.project, commit=setup.commit, batch=batch_label, raw_batch=raw_batch,
     batch_name=batch if label and batch and batch != label else None,
     input=input_path.as_posix(), database=database_path, configurations=tuple(configurations), platform=platform,
-    region=about, annotations=annotations_of(region),
+    region=about, annotation=annotation_of(region),
     share=bool(share), offline=offline or not share, uploads_files=uploads_files, in_storage=in_storage,
     output_dir=run_dir, new_attempt=new_attempt, custom_output=output_dir is not None, resume=resume,
     summaries=MappingProxyType(summaries), server=server_url, server_source=server_source, notes=tuple(setup.notes), local_because=local_because, setup=setup,
@@ -776,7 +778,7 @@ def _planned_run(plan: RunPlan, run_dir: Path, *, token: str | None = None, capt
     raw_batch=plan.raw_batch, batch_name=plan.batch_name, platform=plan.platform, output_dir=run_dir, share=plan.share,
     offline=plan.offline, resume=plan.resume, summaries=dict(plan.summaries), server=plan.server, token=token,
     capture_output=capture_output, uploads_files=plan.uploads_files, axes=axes,
-    input_metadata=sent_input_metadata(jsonable(input_metadata or {})), region=plan.region, annotations=plan.annotations,
+    input_metadata=sent_input_metadata(jsonable(input_metadata or {})), region=plan.region, annotation=plan.annotation,
   )
 
 
@@ -821,7 +823,7 @@ class ActiveRun:
                platform: str, output_dir: Path, share: bool, offline: bool, resume: bool, summaries: dict[str, str],
                server: str, token: str | None, capture_output: bool, batch_name: str | None = None, uploads_files: bool = False,
                axes: Mapping[str, str] | None = None, input_metadata: Mapping[str, Any] | None = None,
-               region: Mapping[str, Any] | None = None, annotations: list[dict[str, Any]] | None = None):
+               region: Mapping[str, Any] | None = None, annotation: Mapping[str, Any] | None = None):
     self._setup = setup
     self.project = setup.project
     self.commit = setup.commit
@@ -829,9 +831,9 @@ class ActiveRun:
     # the experiment, as named: the batch without "@you| ", the Runs page's tree
     self.experiment = raw_batch
     self.input = input
-    # the region of the input the run is about, like context.input_region in run(): {type: 'bbox', x, y, w, h} or {type: 'interval', start, end}. None: the whole input
+    # the region of the input the run is about, like context.annotation["region"] in run(): {type: 'bbox', x, y, w, h} or {type: 'interval', start, end}. None: the whole input
     self.region: dict[str, Any] | None = dict(region) if region else None
-    self._annotations = annotations
+    self._annotation = annotation
     # what start_run(metadata=) said of the input, for all its runs
     self.input_metadata: Mapping[str, Any] = MappingProxyType(dict(input_metadata or {}))
     self.database = database
@@ -1706,7 +1708,7 @@ class ActiveRun:
       # not `configuration`, their legacy text: the server would parse it instead of the list
       'configurations': list(self.configs),
       'extra_parameters': _region_parameter(self.region),
-      **({'annotations': self._annotations} if self.region else {}),
+      **(told(self._annotation, None) if self.region else {}),
       'output_directory': self.output_dir,
       'is_pending': not final,
       'is_running': not final,

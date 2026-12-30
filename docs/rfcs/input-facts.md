@@ -83,7 +83,7 @@ A write always names its set ("Draw into: review/flare"). Never "edit what the v
 - `collection_members.region` (reserved since milestone 1) holds a region, and optionally the fact it came from.
   An input with two boxes in a collection is two members.
 - Saved from the viewer (select boxes, "Add to collection…") or from code; `item.region` in
-  `qaboard.collections.get()`; batches pass it to runs as `context.input_region`.
+  `qaboard.collections.get()`; batches pass it to runs as `context.annotation`.
 - A member's region is copied at save time: collection versions stay immutable when the box later moves.
 
 ### API and SDK (step 1)

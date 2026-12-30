@@ -661,6 +661,21 @@ def test_listing_with_the_projects_code_resolves_collections_first(dummy_app, cu
     assert not Path(seen['path']).exists()
 
 
+def test_listing_annotations_with_the_projects_code(dummy_app, custom_iter_inputs, monkeypatch):
+    """`qa batch --list` has no token to ask for them either: with a file, it lists the runs without them (qaboard/run_annotations.py)"""
+    import subprocess
+    import backend.api.tuning as tuning
+    from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
+    (custom_iter_inputs.artifacts / "qa/tests/tests.yaml").write_text("ci:\n  inputs: [a]\n  annotations: {}\n  one_run_per: annotation\n")
+    envs = []
+    def qa_batch_list(cmd, cwd, timeout, env=None):
+        envs.append(env)
+        return subprocess.CompletedProcess(cmd, 0, "[]", "")
+    monkeypatch.setattr(tuning, "run_with_timeout", qa_batch_list)
+    assert list_tests_response(dummy_app, "ci")[1] == 200
+    assert RESOLVED_COLLECTIONS_ENV in envs[0]
+
+
 def test_listing_with_the_projects_code_without_collections(dummy_app, custom_iter_inputs, monkeypatch):
     import subprocess
     import backend.api.tuning as tuning

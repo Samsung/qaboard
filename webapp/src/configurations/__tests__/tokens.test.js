@@ -1,6 +1,6 @@
 import {
   config_tokens, diff_configurations, diff_tokens, config_distance, string_change, shared_configuration, summarize_changes, count_changes,
-  run_tokens, output_tokens, reference_tokens, value_separator,
+  run_tokens, output_tokens, reference_tokens, value_separator, own_parameters,
 } from '../tokens';
 import distances from '../../../../tests/fixtures/config-distance.json';
 
@@ -22,6 +22,22 @@ describe('config_tokens', () => {
   it('gives the same tokens to equal configurations', () => {
     expect(config_tokens(['base', { gain: 4 }])).toBe(config_tokens(['base', { gain: 4 }]));
     expect(config_tokens(null)).toEqual([]);
+  });
+});
+
+describe('the annotations a batch asks for', () => {
+  const asked = { input_annotations: { sets: ['noise/flat', 'noise/dark'], labels: ['hum'] } };
+  it('are one setting, that people can read, and no tuning parameter', () => {
+    const [token, ...others] = run_tokens([], asked);
+    expect(others).toEqual([]);
+    expect([token.name, token.display, token.source]).toEqual(['annotations', 'noise/flat, noise/dark · hum', 'annotations']);
+    expect(describe_ops(diff_tokens(run_tokens([], asked), run_tokens([], { input_annotations: { sets: ['noise/flat'] } }))).length).toBe(1);
+  });
+
+  it("aren't among the parameters people chose, nor the region a run is about", () => {
+    expect(own_parameters({ ...asked, gain: 2, input_region: { type: 'bbox', x: 0, y: 0, w: 2, h: 2 } })).toEqual({ gain: 2 });
+    expect(own_parameters({ input_region: 'left', input_annotations: 'none' })).toEqual({ input_region: 'left', input_annotations: 'none' });
+    expect(own_parameters(null)).toBe(null);
   });
 });
 

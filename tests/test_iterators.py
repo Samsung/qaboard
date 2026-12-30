@@ -723,8 +723,10 @@ class TestRunsFile(unittest.TestCase):
     from qaboard.iterators import iter_runs
     runs = [
       {"input_path": "a/b.jpg", "database": "/database/../data", "type": "image", "platform": "windows", "configurations": ["base", {"x": 1}],
-       "extra_parameters": {"p": 1}, "batch": "my-batch", "job_options": {"type": "dask", "concurrency": 3},
-       "collection": "night@2", "collection_version": 2, "collection_id": 7, "annotations": [{"id": "abcdefghijklmnop"}]},
+       "extra_parameters": {"p": 1, "input_region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4}}, "batch": "my-batch", "job_options": {"type": "dask", "concurrency": 3},
+       "collection": "night@2", "collection_version": 2, "collection_id": 7,
+       "annotations": [{"id": "ponmlkjihgfedcba", "region": {"type": "bbox", "x": 9, "y": 2, "w": 3, "h": 4}},
+                       {"id": "abcdefghijklmnop", "region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4, "image_width": 64}}]},
       {"input_path": "c.jpg", "database": "relative", "collection_version": "2"},
     ]
     first, second = list(iter_runs(runs, default_type="default", default_platform="linux", default_job_options=self.defaults))
@@ -733,7 +735,7 @@ class TestRunsFile(unittest.TestCase):
     self.assertEqual(first.rel_input_path, Path("a/b.jpg"))
     self.assertEqual((first.type, first.platform, first.batch), ("image", "windows", "my-batch"))
     self.assertEqual(first.configurations, ["base", {"x": 1}])
-    self.assertEqual(first.extra_parameters, {"p": 1})
+    self.assertEqual(first.extra_parameters, {"p": 1, "input_region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4}})
     self.assertEqual(first.job_options['concurrency'], 3)
     self.assertEqual(second.rel_input_path, Path("c.jpg"))
     self.assertEqual((second.type, second.platform, second.configurations, second.extra_parameters), ("default", "linux", [], {}))
@@ -741,7 +743,8 @@ class TestRunsFile(unittest.TestCase):
     # redone runs of a collection's inputs keep saying which version they used
     self.assertEqual((first.collection, first.collection_version, first.collection_id), ("night@2", 2, 7))
     self.assertEqual((second.collection, second.collection_version, second.collection_id), (None, None, None))
-    self.assertEqual((first.annotations, second.annotations), ([{"id": "abcdefghijklmnop"}], None))
+    # the one with the run's region
+    self.assertEqual((first.annotation and first.annotation["id"], second.annotation), ("abcdefghijklmnop", None))
 
   def test_load_runs_file(self):
     import json

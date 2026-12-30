@@ -8,7 +8,7 @@ import { AGGREGATIONS as TRENDS_AGGREGATIONS } from '../trends/model';
 import { STATUSES, MAX_DAYS, MAX_DAYS_WITH_CI } from '../runs/state';
 import { folder_header, folder_words, folder_details } from '../inputs/folders';
 import { input_file_path } from '../utils/paths';
-import { REGION_TYPES, is_region } from '../utils/runArea';
+import { REGION_TYPES, INPUT_REGION, INPUT_ANNOTATIONS, is_region } from '../utils/runArea';
 import { app_paths } from '../routing/route_paths';
 import { matchRoutes } from '../routing/router';
 import { WHERE } from '../export/destinations';
@@ -39,6 +39,7 @@ it('the Runs page', () => {
 
 it('regions of inputs', () => {
   expect(differs(REGION_TYPES, 'region_types')).toBe('');
+  expect(differs([INPUT_REGION, INPUT_ANNOTATIONS], 'input_parameters')).toBe('');
   const region = { x: 0, y: 1, w: 2, h: 3, start: 1.5, end: 2 };
   expect(differs(value('region_types').filter(type => is_region({ ...region, type })), 'region_types')).toBe('');
 });

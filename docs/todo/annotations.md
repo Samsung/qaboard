@@ -12,7 +12,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
   (runs about a region).
 - What shaped it: four people played by agents tried the whole flow in December 2026 (an algorithm engineer, a newcomer, a detector's developer, a data manager).
   At the end of the month, four more tried the editor (someone who labels fast, a keyboard and screen reader user, someone who marks sounds and videos, a newcomer).
-  Looking at results was the strong part; keeping large sets in order is the weakest now. **Next, in this order**: annotations in batch files, labels from a script in one call, results per
+  Looking at results was the strong part; keeping large sets in order is the weakest now. **Next, in this order**: labels from a script in one call, results per
   label, the page of the sets, who edits a shared set.
 
 ## To fix
@@ -27,7 +27,17 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Links copied from the file browser or the Runs page** don't have the layers. [S, behaviour]
 - **The commit page's filter** doesn't find runs by their region's labels, and Trends draw one line per input, whichever its region. [M, behaviour]
 
+- **From a set of annotations to a test**: nothing leads from the drawing page to a batch that uses the set. A **Run tests on this set…** that fills the form, or gives the YAML. [M, behaviour]
+- **The *Annotations changed* tag can't be clicked**: show what changed, and by whom (the audit log knows). [M, behaviour]
+- **The commit page's filter** has no "scored against annotations" nor "annotations changed". [S, behaviour]
+- **`--action-on-existing skip` on a new commit** reuses the previous attempt's local results without saying so. [S, behaviour]
+
 ### Inputs page and collections
+- **"Compare with flat" when it's already the reference** leads nowhere. [S, behaviour]
+- **1 to 9 don't change the label of the box just drawn** once its label field closed: they choose the next one's. [S, behaviour]
+- **Annotate this input** is offered for inputs that nobody can draw on (unreadable, or whose size isn't known). [S, behaviour]
+- **Draw into…** doesn't remember a set across projects. [S, behaviour]
+- **Set or collection?** Newcomers mix them up: a set has annotations, a collection has inputs or regions at a version. Say it where one makes either. [S, behaviour]
 - **Versions of a collection** are only compared with the one just before, and an old one can't be made the latest again. A moved region counts as "+1 −1". [M, behaviour]
 - **Words of undo**: "Deleted 5 regions" doesn't say that some were on another image. [S, behaviour]
 - **Without a mouse, no box on a video**: *Add region* is only on images. The times (`I` `O`) and a box's fields work with the keyboard. [S, behaviour]
@@ -40,10 +50,6 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **A new project can't start with its labels**: adding inputs or annotations needs a project that had a run. [S, behaviour]
 - **`start_run(item)` doesn't say when the code never crops**, as `qa batch` does: code may crop from `item.region`, which it can't see. [S, behaviour]
 - **`qa --json batch` and `qa mcp` don't say which runs never read their region** (`region_not_read`): an agent sees "passed". [S, API]
-- **Choosing annotations in a batch file**: `annotations: {sets, labels}` and `one_run_per: annotation`, with `context.annotations` and `context.annotation`, that replaces `context.input_region`. Decided:
-  "Annotations in batches" in `docs/design/annotations.md`. Until then, `qa batch` ignores a batch's `annotations:` without a word, and runs on the whole inputs: at least refuse it. [L, API]
-- **Annotations that changed between two commits**: once batches choose them, a score can move because someone added a box. Runs should keep which annotations they got, with their versions (`data.annotations` has a
-  place for a list), and comparisons say that they differ. [M, behaviour]
 - **`start_run(input="/abs/path")` and `qa batch /abs/path` register the input under `/`**, unlike `qaboard.inputs.add()`. The database is part of a run's identity: warn first. [S, behaviour]
 
 ## To decide
@@ -72,9 +78,9 @@ inputs and collections in general are in [inputs.md](inputs.md).
 
 ### Tests on regions
 - **Results per label**: how a run on a whole image reports a number per region or per label, and a gate rule about one label ("no more cyclists missed"). [L, API]
-- **Personal sets in batches**: a batch's token is its owner's, so `find()` without `sets` gives their personal sets too, and someone else's run of the same batch differs. Leave them out unless they're named? [S, behaviour]
+- **How to run the reference again when annotations changed**: the pages and the gate ask for it, and leave the runs out until then. A button next to *Annotations changed*, or the server does it by itself? [M, behaviour]
 - **After a region is redrawn, the old run stays in its batch**, and counts. The server can't tell that it isn't wanted (a collection can have both), and has no state for a run that's kept but not
-  counted. `qa batch` knows all the regions of the batch: it could say which runs they replace. [M, behaviour]
+  counted. `qa batch` says which runs are about annotations that are gone (not for collections): should it take them out? [M, behaviour]
 - **Boxes logged from memory** don't show on the run's saved output, whose bytes differ. `qaboard.Image(..., of="output.png")` could say which file they're about: never a guess. [S, API]
 - **Logging images with boxes from `qa run`** means writing `media.jsonl`: `context.log()`, like `start_run()`'s? [M, API]
 - **Matching detections with the ground truth** (found, missed, false alarms). Today, the code says it by logging its boxes in groups. [L, behaviour]
@@ -88,6 +94,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **A box that moves with what it's on**, in a video: another region is needed each time. Positions at a few times, and lines between them (CVAT's tracks)? It's the start of a labeling tool. [L, behaviour]
 
 ## To check
+- **Annotations given to runs on LSF, Kubernetes and Windows** (`as_option` in `qaboard/run_annotations.py`: a file, or compressed): tried with the local runner only.
 - **"Made from"**, for files exported as a collection, on a server that knows people's Unix accounts: none of the testers could try it.
 - **A real touch screen, Firefox, Safari, a screen reader**: only tried in Chromium, and with a phone emulated.
 - **100,000 annotated inputs**: the counts by set and label were measured with 50,000 annotations (125 ms).
@@ -96,6 +103,10 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Very old databases**: opening an input by its path uses the index `ix_test_inputs_path`, that the models create and no migration does.
 
 ## Known limits
+- **Batches with `one_run_per: annotation` that the server lists with the project's code** (*Available Tests*, when the code computes the batches) show a run per input, with a warning: that code has no token to read
+  the annotations. The batch itself is right.
+- **Comparisons count the annotations that changed only up to 100 per run**: beyond, they say that they differ. A run without the batch's `annotations` is never said to differ.
+- **More than about 120 KB of annotations, once compressed, for one run on a runner that shares no folder** (Kubernetes with uploads): `qa batch` refuses, and says to choose fewer.
 - **The warning that `run()` never read its region stays silent when unsure**, e.g. for code that passes all its parameters on (`qaboard/region_use.py`). A false alarm would be worse.
 - **There are ten automatic colors for sets**, one per set everywhere: two sets of an image can have the same, choose one's. Labels are written for up to 60 regions on an image.
 - **What was copied by a run or a collection doesn't follow the annotation**: a collection says what changed since, and updates in one click.

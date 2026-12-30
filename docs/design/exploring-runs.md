@@ -29,7 +29,7 @@ identical to the reference's. From the Metrics diff, where the regressions are, 
 ## The kinds, in order
 `failed` (new failures before those the reference has too), `missed` (they miss their targets, `docs/rfcs/missed-targets.md`: the
 new ones first, then those that got worse), `regressed` (targets newly missed first, then by size),
-`changed` (metrics without a better direction), `improved`, `area` (the reference run is about another area of the input: its annotation was redrawn since), `unmatched` (no reference run), `uncompared` (no metric in common), `pending`, then folded:
+`changed` (metrics without a better direction), `improved`, `area` (the reference run is about another area of the input: its annotation was redrawn since), `annotations` (someone changed the annotations both are scored against, since the reference ran), `unmatched` (no reference run), `uncompared` (no metric in common), `pending`, then folded:
 `small` (up to 0.2%) and `same`.
 
 - The metrics that decide are the project's `summary_metrics`, else `main_metrics`, else `default_metric`, else all. A

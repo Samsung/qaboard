@@ -82,23 +82,30 @@ export const FailedRuns = ({ failed, counts, onChange }) => {
   </span>;
 };
 
+// The runs whose region was redrawn, or whose annotations were changed, since the reference ran: the same code would give other numbers
+export const NotComparable = ({ count, reference_label }) => count > 0 && <span className={styles.counted}
+  title={`Someone changed their annotations since ${reference_label} ran, so the same code would give other numbers. Run ${reference_label} again to compare them.`}>
+  {plural(count, 'run')} not compared: annotations changed
+</span>;
+
 // Which runs the numbers count: the new ones and the reference's matched with them, or all of them. Only when it matters:
 // some have no match. It says which, whatever people pick.
-// not_matched: [{ label, count }], per reference that has some. nb_new_alone: how many new runs aren't compared
-export const CountedRuns = ({ not_matched, nb_new_alone, new_label, reference_label, counts_all, onChange }) => {
+// not_matched: [{ label, count }], per reference that has some. nb_new_alone: how many new runs aren't compared.
+// can_choose: there's a choice even if both are empty, as some runs aren't comparable (NotComparable)
+export const CountedRuns = ({ not_matched, nb_new_alone, new_label, reference_label, counts_all, can_choose = false, onChange }) => {
   const alone = [...not_matched, ...(nb_new_alone > 0 ? [{ label: new_label, count: nb_new_alone }] : [])];
-  if (alone.length === 0) return null;
-  const [runs, which] = runs_of(alone, 'run');
+  if (alone.length === 0 && !can_choose) return null;
+  const [runs, which] = alone.length > 0 ? runs_of(alone, 'run') : [];
   const why = [not_matched.length > 0 && `Some of the reference's runs match none of ${new_label}.`, nb_new_alone > 0 && `Some of ${new_label}'s have no match in ${reference_label}.`,
     counts_all && 'Part of the change can come from them.'].filter(Boolean).join(' ');
   return <>
     <SegmentedControl
       size="small"
-      aria-label={nb_new_alone > 0 ? "Runs to count" : alone.length === 1 ? `Runs of ${alone[0].label} to count` : "Runs of the references to count"}
+      aria-label={nb_new_alone > 0 || alone.length === 0 ? "Runs to count" : alone.length === 1 ? `Runs of ${alone[0].label} to count` : "Runs of the references to count"}
       value={counts_all ? 'all' : 'matched'}
       onValueChange={value => onChange(value === 'all')}
       options={[{ value: 'matched', label: 'Matched runs' }, { value: 'all', label: 'All runs' }]}
     />
-    <span className={styles.counted} title={why}>{counts_all ? `Includes ${runs} without a match${which}` : `${runs} left out${which}`}</span>
+    {!!runs && <span className={styles.counted} title={why}>{counts_all ? `Includes ${runs} without a match${which}` : `${runs} left out${which}`}</span>}
   </>;
 };

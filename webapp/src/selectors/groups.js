@@ -49,7 +49,7 @@ export const group_options = outputs => {
 export const group_label = group_by => group_by.startsWith(meta_prefix) ? group_by.slice(meta_prefix.length)
   : ({ attention: 'What changed', none: 'None', batch: 'Batch', configuration: 'Configuration' })[group_by] ?? group_by;
 
-const says_nothing = new Set(['area', 'unmatched', 'uncompared', 'pending']);
+const says_nothing = new Set(['area', 'annotations', 'unmatched', 'uncompared', 'pending']);
 /**
  * The sections, or null without groups: [{ key, label, kind, ids }], each with at least one run.
  * - key: identifies the section, also when it's folded. kind: for sections by what changed, a key of attention_kinds.

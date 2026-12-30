@@ -240,9 +240,9 @@ metrics.
    def run(context):
        # regions are in the pixels of the photo as shown: phones' photos need to be turned upright
        image = ImageOps.exif_transpose(Image.open(context.input_path))
-       # {"type": "bbox", "x": 352, "y": 196, "w": 160, "h": 206}, or None for a whole input
-       if region := context.input_region:
-           x, y, w, h = (region[key] for key in "xywh")
+       # {"region": {"type": "bbox", "x": 352, "y": 196, "w": 160, "h": 206}, "labels": ["cyclist"], ...}, or None for a whole input
+       if context.annotation:
+           x, y, w, h = (context.annotation["region"][key] for key in "xywh")
            image = image.crop((x, y, x + w, y + h))
        ...
    ```
@@ -260,6 +260,8 @@ metrics.
      collections:
        - street/missed@1
    ```
+   To run on all the annotations of a set or a label as they are when the batch starts, no collection is needed: give the batch
+   [`annotations` and `one_run_per: annotation`](/docs/batches-running-on-multiple-inputs#annotations).
 4. **Run it on every commit**: share the collection with the project, then add `qa batch street-regions` to your
    [CI job](/docs/ci-integration#running-qa-board-in-your-ci).
 
@@ -302,5 +304,4 @@ If the panel says that the input's size isn't known, you can't draw on it: ask y
 
 ## What QA-Board leaves to other tools {/* #limits */}
 Regions are boxes, on images and videos, and times, in sounds and videos. For polygons, masks, objects tracked from frame to frame, or thousands of images to label by a team, use a labeling tool and
-[bring its boxes back](/docs/data-lifecycle#annotation-tools). To pick annotations directly in a batch file, without a collection: not yet, see the
-[roadmap](/docs/roadmap#data).
+[bring its boxes back](/docs/data-lifecycle#annotation-tools). What's next is in the [roadmap](/docs/roadmap#data).

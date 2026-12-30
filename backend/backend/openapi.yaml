@@ -2687,6 +2687,11 @@ paths:
                   items: {type: string}
                   description: "Names, or patterns like `noise/*`. By default all the sets you see, but the archived: those only answer to their exact name."
                 labels: {type: array, maxItems: 200, items: {type: string}, description: "Only the facts with at least one of these labels."}
+                personal_sets:
+                  type: string
+                  enum: [all, named]
+                  default: all
+                  description: "`named`: your personal sets only when `sets` has their exact name, and no shared set does. What batches ask, for their results not to depend on who starts them."
                 inputs:
                   type: array
                   maxItems: 5000
@@ -2932,7 +2937,7 @@ paths:
                         database: {type: string}
                         path: {type: string}
                         region:
-                          description: "Members about a region of their input (crops) only: `qa batch` gives it to their run (`RunContext.input_region`)."
+                          description: "Members about a region of their input (crops) only: `qa batch` gives it to their run (`RunContext.annotation`)."
                           allOf: [{$ref: "#/components/schemas/Region"}]
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -10170,8 +10175,16 @@ components:
           properties:
             annotations:
               type: array
-              description: "The annotations the run is about, when its batch ran on a collection's crops. Absent for the others, and for older runs."
+              description: "The annotations the run used: the one it's about first, then those its batch gave it, at most 100. Absent for the others, and for older runs."
               items: {$ref: "#/components/schemas/RunAnnotation"}
+            annotations_used:
+              type: object
+              description: "Of all the annotations it used: when two runs' digests (of the same version) differ, someone changed them in between. Absent when its batch gave it none."
+              required: [version, digest, count]
+              properties:
+                version: {type: integer, description: "Of what the digest reads: only digests of the same version compare."}
+                digest: {type: string}
+                count: {type: integer}
             region_not_read: {type: boolean, description: "The run is about a region of its input, and its code never read which: its results are the whole input's. Absent otherwise."}
           additionalProperties: true
         created_date: {type: string, format: date-time}
@@ -10356,6 +10369,13 @@ components:
                   of their input, `region` is the reference run's when the annotation was redrawn since: a run about a
                   region is compared with the same annotation's, else with the same region's, never with another area's.
                 additionalProperties: true
+              annotations_changed:
+                type: object
+                description: "Someone changed the annotations that the run and its reference run used, between the two: their numbers aren't compared, and `metrics` leaves the pair out. Absent otherwise. Empty when there are too many to count."
+                properties:
+                  added: {type: integer}
+                  removed: {type: integer}
+                  changed: {type: integer}
               test_input_path: {type: string}
               test_input_database: {type: string}
               label: {type: [string, "null"]}
@@ -10699,7 +10719,7 @@ components:
     RunAnnotation:
       type: object
       description: >-
-        An annotation a run is about, as it was when the collection the run comes from was saved, and as the run got it: it
+        An annotation a run used, as the run got it (as it was when the collection the run comes from was saved, when it's from one): it
         may have been moved or relabeled since. Its current state: `GET /inputs/{input_id}/facts`.
       required: [id]
       properties:

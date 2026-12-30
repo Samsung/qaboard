@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 
-from qaboard import bit_accuracy
+from qaboard import bit_accuracy, matching
 from qaboard.bit_accuracy import CommitRuns, USER_WILDCARD, glob_user, is_bit_accurate, matching_run
 from qaboard.api import dir_to_url
 from qaboard.conventions import make_batch_conf_dir, output_dirs_for_input_part, run_dir_in_commit
@@ -118,12 +118,12 @@ class TestMatchingRun(unittest.TestCase):
         continue
       with self.subTest(case['name']):
         settings = lambda run: {'database': '/a', 'configurations': ['base'], **{k: v for k, v in run.items() if k in ('database', 'platform', 'configurations', 'extra_parameters')}}
-        # in a run's data on the server, in the RunContext of `qa batch`
-        annotations = lambda run: (run.get('data') or {}).get('annotations')
+        # among the run's data on the server, the RunContext of `qa batch` has the one it's about
+        about = lambda run: matching._annotation(run) if 'input_region' in (run.get('extra_parameters') or {}) else None
         # `qa` only compares with runs that ended
         references = [{**qaboard_run(f"/{r['id']}", input=r.get('path', 'night/street.png'), **settings(r)), 'data': r.get('data')} for r in case['references'] if not r.get('is_pending')]
         for order in (1, -1):
-          run = replace(run_context(input='night/street.png', **settings(case['run'])), annotations=annotations(case['run']))
+          run = replace(run_context(input='night/street.png', **settings(case['run'])), annotation=about(case['run']))
           found = matching_run(run, references[::order], 'closest')
           self.assertEqual(found and found['output_dir_url'], case['reference_id'] and dir_to_url(Path(f"/{case['reference_id']}")))
 

@@ -3419,6 +3419,21 @@
     "context_settings": {},
     "hidden": false,
     "params": {
+      "annotations_option": {
+        "choices": null,
+        "count": false,
+        "envvar": "QA_ANNOTATIONS_OPTION",
+        "hidden": false,
+        "is_flag": false,
+        "kind": "option",
+        "multiple": false,
+        "nargs": 1,
+        "opts": [
+          "--annotations"
+        ],
+        "required": false,
+        "secondary_opts": []
+      },
       "configurations": {
         "choices": null,
         "count": false,

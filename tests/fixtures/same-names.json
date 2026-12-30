@@ -122,6 +122,13 @@
       "webapp/src/components/tuning/prefill_link.js: checks, form_from_link, describe_link"
     ]
   },
+  "input_parameters": {
+    "value": ["input_annotations", "input_region"],
+    "where": [
+      "qaboard/matching.py: INPUT_REGION, INPUT_ANNOTATIONS",
+      "webapp/src/utils/runArea.js: INPUT_REGION, INPUT_ANNOTATIONS"
+    ]
+  },
   "region_types": {
     "value": ["bbox", "interval"],
     "where": [

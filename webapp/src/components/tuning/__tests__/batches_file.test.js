@@ -35,6 +35,12 @@ describe('analyzeBatches', () => {
     expect(analyzeBatches('a:\n  collections:\n  - name: hdr/regression\n    database: /data\n').problems).toMatchObject([{ severity: 'warning', line: 4 }]);
   });
 
+  it('knows annotations', () => {
+    expect(analyzeBatches('a:\n  inputs: [a.jpg]\n  annotations: {sets: labels/cars, labels: [car]}\n  one_run_per: annotation\n').problems).toEqual([]);
+    expect(analyzeBatches('a:\n  inputs: [a.jpg]\n  annotations:\n    set: labels/cars\n').problems).toMatchObject([{ severity: 'warning', line: 4 }]);
+    expect(analyzeBatches('a:\n  inputs: [a.jpg]\n  one_run_per: frame\n').problems).toMatchObject([{ severity: 'warning', line: 3 }]);
+  });
+
   it('keeps keys as written, like PyYAML', () => {
     // YAML 1.1 parsers may read `y` or `on` as booleans
     expect(analyzeBatches('y:\n  inputs: [a]\n007: {}\n').items.map(i => i.name)).toEqual(['y', '007']);

@@ -488,7 +488,11 @@ export type ShownSide = {
 );
 
 /** A side with its run, for a new run (side_runs) */
-export type SideRun = ShownSide & Found & { from_code: boolean };
+export type SideRun = ShownSide & Found & {
+  from_code: boolean;
+  /** how the annotations the new run used changed since this run (utils/annotationsChange.js), null when they didn't */
+  annotations_changed?: { added?: number; removed?: number; changed?: number } | null;
+};
 
 /** Why a reference is there. What each kind means: comparison/provenance.js */
 export type Provenance = {
@@ -685,7 +689,7 @@ export type Page = Pick<Comparison, "project" | "labels" | "ref_batch" | "ref_lo
 };
 
 /** What a run needs: a look first, or nothing (attention_of in selectors/attention.js) */
-export type AttentionKind = "failed" | "missed" | "regressed" | "changed" | "improved" | "area" | "unmatched" | "uncompared" | "pending" | "small" | "same";
+export type AttentionKind = "failed" | "missed" | "regressed" | "changed" | "improved" | "area" | "annotations" | "unmatched" | "uncompared" | "pending" | "small" | "same";
 
 /** What changed in a run vs its reference run (attention_of) */
 export type Attention = {

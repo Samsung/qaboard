@@ -1,18 +1,20 @@
 """
-A run about a region of its input (RunContext.input_region) whose code never reads the region measures the whole input, under
+A run about a region of its input (RunContext.annotation) whose code never reads the region measures the whole input, under
 the region's name: `qa run` watches what run() and postprocess() read of their context, to say it (qaboard/qa.py).
 
 Never a false alarm, as wrong warnings hide the right ones: `not_read()` is True only when we know that the code couldn't get
 the region. It isn't when the code:
-- reads `context.input_region`, or only mentions `input_region`: code that runs in another process, or that reads it for some inputs only;
-- may pass it on: it uses `context.params`, `configs` or `extra_parameters` for something else than the names it asks for
-  (`context.params["threshold"]`), e.g. to write a command line, or takes the whole context (`context.obj`, a copy).
+- reads `context.annotation`, or only mentions it (`.annotation`, or the parameter `input_region`): code that runs in another process, or that reads it for some inputs
+  only. Not `context.annotations`, all those of the input: it doesn't say which one the run is about;
+- may pass it on: it uses `context.extra_parameters` for something else than the names it asks for (`context.extra_parameters["threshold"]`), e.g. to
+  write a command line, or takes the whole context (`context.obj`, a copy). `context.params` and `configs` don't have the region.
 We don't replace the parameters by objects that know who reads them: projects save them as YAML, compare their type...
-What we can't see is a program that reads the run's run.json by itself: reading `context.input_region` in run() is then enough.
+What we can't see is a program that reads the run's run.json by itself: reading `context.annotation` in run() is then enough.
 """
 import ast
 import json
 import linecache
+import re
 import sys
 import sysconfig
 from pathlib import Path
@@ -22,11 +24,12 @@ from .matching import INPUT_REGION, is_interval, is_region
 from .run import RunContext
 from .words import plural
 
-PARAMETERS = {'params', 'configs', 'extra_parameters'}
+PARAMETERS = {'extra_parameters'}
 # everything about the run at once
 WHOLE = {'obj', 'asdict', 'click_context', '__dict__', '__getstate__', '__reduce_ex__', '__deepcopy__'}
 # they see all the variables of a function
 SEES_VARIABLES = {'locals', 'vars', 'eval', 'exec'}
+NAMES_IT = re.compile(rf'''\.annotation\b|["']annotation["']|{INPUT_REGION}''')
 
 
 class WatchedContext(RunContext):
@@ -34,7 +37,7 @@ class WatchedContext(RunContext):
   _region_use: dict[str, Any]
 
   def __getattribute__(self, name):
-    if name == 'input_region' or name in PARAMETERS or name in WHOLE:
+    if name == 'annotation' or name in PARAMETERS or name in WHOLE:
       caller = sys._getframe(1)
       # (a copy being made doesn't have it yet)
       use = object.__getattribute__(self, '__dict__').get('_region_use')
@@ -69,7 +72,7 @@ def not_read(run_context: RunContext, entrypoint=None) -> bool:
 
 
 def is_named(entrypoint=None) -> bool:
-  """Whether the code of the project that was imported has the words `input_region`"""
+  """Whether the code of the project that was imported names the region: `context.annotation`, `getattr(context, "annotation")`, or `input_region`"""
   ours, standard = Path(__file__).parent, Path(sysconfig.get_path('stdlib'))
   for module in [entrypoint, *list(sys.modules.values())]:
     path = getattr(module, '__file__', None)
@@ -79,7 +82,7 @@ def is_named(entrypoint=None) -> bool:
     if module is not entrypoint and (ours in parents or standard in parents or any(p.name in ('site-packages', 'dist-packages') for p in parents)):
       continue
     try:
-      if INPUT_REGION in Path(path).read_text(encoding='utf-8', errors='replace'):
+      if NAMES_IT.search(Path(path).read_text(encoding='utf-8', errors='replace')):
         return True
     except OSError:
       return True  # we can't tell
@@ -88,8 +91,8 @@ def is_named(entrypoint=None) -> bool:
 
 def asks_by_name(filename: str, name: str, first_line: int) -> bool:
   """
-  Whether all a function does with the parameters is asking for some by their name, other than the region's: `context.params["x"]`,
-  `.get("x")`, `"x" in context.configs`, also from a variable: `params = context.params`. False when we can't tell
+  Whether all a function does with the parameters is asking for some by their name, other than the region's: `context.extra_parameters["x"]`,
+  `.get("x")`, `"x" in context.extra_parameters`, also from a variable: `params = context.extra_parameters`. False when we can't tell
   """
   try:
     tree = ast.parse(''.join(linecache.getlines(filename)))
@@ -132,12 +135,13 @@ def asks_by_name(filename: str, name: str, first_line: int) -> bool:
 
 
 HOW_TO_READ = '''In run(), keep only the region, e.g. for an image:
-  if region := context.input_region:
-      x, y, w, h = (region[k] for k in "xywh")
+  if context.annotation:
+      x, y, w, h = (context.annotation["region"][k] for k in "xywh")
       image = image.crop((x, y, x + w, y + h))    # PIL. With numpy: image[y:y+h, x:x+w]'''
 
 HOW_TO_READ_TIMES = '''In run(), keep only the region, e.g. for a sound:
-  if region := context.input_region:
+  if context.annotation:
+      region = context.annotation["region"]
       start, end = region["start"], region["end"]    # in seconds
       samples = samples[int(start * sample_rate):int(end * sample_rate)]'''
 

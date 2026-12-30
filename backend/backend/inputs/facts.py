@@ -17,6 +17,7 @@ from typing import Optional, List, Tuple
 from ..access.policy import prefixes
 from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, clean_times, clean_pixels, goes_out, MAX_NAME, REGION_COORDINATES, REGION_TIMES  # noqa: F401
 from qaboard.matching import REGION_TYPES
+from qaboard.run_annotations import MAX_KEPT
 
 
 # per input and set, of those not deleted: more answers 413
@@ -312,9 +313,6 @@ def changes_since(saved: dict, fact) -> List[str]:
   return changes
 
 
-MAX_RUN_ANNOTATIONS = 100
-
-
 def annotations_of_run(value) -> List[dict]:
   """
   The annotations a run says it's about ([{id, set, project, labels, description, color, version, region}], `annotations` in qaboard/payloads.py): the
@@ -322,7 +320,7 @@ def annotations_of_run(value) -> List[dict]:
   """
   from ..public_ids import parse_ref
   found = []
-  for item in value[:MAX_RUN_ANNOTATIONS] if isinstance(value, list) else []:
+  for item in value[:MAX_KEPT] if isinstance(value, list) else []:
     ref = item.get('id') if isinstance(item, dict) else None
     parsed = parse_ref(ref) if ref is not None and not isinstance(ref, bool) else None
     if parsed is None:
@@ -340,6 +338,15 @@ def annotations_of_run(value) -> List[dict]:
       **({'region': region} if isinstance(region, dict) and isinstance(region.get('type'), str) and len(json.dumps(region)) <= MAX_ATTRIBUTES_SIZE else {}),
     })
   return found
+
+
+def annotations_used_of_run(value) -> Optional[dict]:
+  """{version, digest, count} of all the annotations a run got (`annotations_used`, qaboard/run_annotations.py), None for what isn't"""
+  version, digest, count = (value.get(key) for key in ('version', 'digest', 'count')) if isinstance(value, dict) else (None, None, None)
+  is_count = lambda n: isinstance(n, int) and not isinstance(n, bool) and n >= 0  # noqa: E731
+  if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{16}', digest) or not is_count(version) or not is_count(count):
+    return None
+  return {'version': version, 'digest': digest, 'count': count}
 
 
 def clean_method(value) -> str:
@@ -404,19 +411,29 @@ def clean_asked_inputs(value) -> Optional[List[Tuple[str, str]]]:
   return list(dict.fromkeys((i['database'], i['path']) for i in value))
 
 
-def choose_sets(rows: List[dict], names: Optional[List[str]]) -> Tuple[List[dict], List[str]]:
+def clean_path(name: str) -> str:
+  return '/'.join(part.strip() for part in name.split('/') if part.strip())
+
+
+def choose_sets(rows: List[dict], names: Optional[List[str]], personal_sets: str = 'all') -> Tuple[List[dict], List[str]]:
   """
   (the sets of `rows` with one of these names, the names that no set has). Without `names`: all but the archived. A name can
   be a pattern, whose * matches / too: `noise/*`. Archived sets only answer to their exact name, when no other set has it. A
   name can give two sets: one restricted to the project can have the name of one that everyone sees.
+  `personal_sets`: 'named' leaves out the personal ones, but by their exact name when no shared set has it: what batches ask, for their
+  results not to depend on who starts them.
   """
+  if personal_sets == 'named':
+    shared = {row['name'] for row in rows if row['kind'] != 'personal'}
+    asked_names = {clean_path(name) for name in names or []}
+    rows = [row for row in rows if row['kind'] != 'personal' or (row['name'] in asked_names and row['name'] not in shared)]
   current = [row for row in rows if row.get('archived_at') is None]
   if names is None:
     return current, []
   chosen: dict = {}
   missing = []
   for asked in names:
-    name = '/'.join(part.strip() for part in asked.split('/') if part.strip())
+    name = clean_path(asked)
     found = ([row for row in current if row['name'] == name] or [row for row in current if fnmatch.fnmatchcase(row['name'], name)]
              or [row for row in rows if row['name'] == name])
     if not found:
