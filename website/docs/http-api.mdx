@@ -451,15 +451,17 @@ From Python, `qaboard.annotations.find()` [reads the regions](/docs/data-lifecyc
 |---|---|
 | `GET /inputs/by-path?project=<project>&path=<path>` | `inputs`: those with this path, with their `id`. Several databases can have it |
 | `GET /annotation-sets?project=<project>` | Lists the sets. With `counts=1`, how many annotations each has, and on how many inputs |
-| `POST /annotation-sets` | Makes one: `project`, `name`, and optionally `description`, `color`, `kind` (`everyone`, `project` or `personal`: who sees it) and `others_can_edit`. `409` when the name is taken: names are unique on the server |
+| `POST /annotation-sets` | Makes one: `project`, `name`, and optionally `description`, `color`, `visibility` (who sees it: `everyone`, `project` or `personal`) and `editors` (who edits its annotations: `creator`, or `everyone` who sees it). `409` when the name is taken: names are unique on the server |
 | `GET /inputs/<id>/annotations?project=<project>` | An input's regions, their sets, and the input's size |
-| `POST /annotations/find` | The regions of several inputs: `project`, and optionally `sets` (names, or patterns like `noise/*`), `labels` (one of them) and `inputs` (`[{database, path}]`, up to 5,000). It answers `annotations`, their `sets` and `inputs`, and `next`: send it as `after` for the next page. It only reads: the `read` scope is enough |
-| `POST /inputs/<id>/annotations` | Adds a region: `project`, `set`, `region`, and optionally `labels`, `description`, `color` (like `#e5484d` or `tomato`) and `attributes`: what your tool knows besides them, any JSON object |
-| `POST /annotations/import` | Saves the annotations of many inputs: `project`, `set` (its name, made if there's none) and `inputs`: `[{input: <id>, annotations: [{id, region, labels, attributes}]}]`, up to 10,000 annotations. Send all those of an input: what you imported before and don't send is deleted. It answers how many were `added`, `updated`, `deleted`, `unchanged`, `kept` because someone changed them in QA-Board, and those `refused`, with why |
+| `POST /annotations/find` | The regions of several inputs: `project`, and optionally `sets` (names, ids, or patterns like `noise/*`), `labels` (one of them) and `inputs` (`[{database, path}]`, up to 5,000). It answers `annotations`, their `sets` and `inputs`, and `next`: send it as `after` for the next page. It only reads: the `read` scope is enough |
+| `POST /inputs/<id>/annotations` | Adds a region: `project`, `set` (its name or id), `region`, and optionally `labels`, `description`, `color` (like `#e5484d` or `tomato`) and `attributes`: what your tool knows besides them, any JSON object |
+| `POST /annotations/import` | Saves the annotations of many inputs: `project`, `set` (its name, made if there's none) and `inputs`: `[{input: <id>, annotations: [{id, region, labels, attributes}]}]`, up to 10,000 annotations. Send all those of an input: what you imported before and don't send is deleted. Annotations that say the same are the same, even when your tool gave them other ids. It answers how many were `added`, `updated`, `deleted`, `unchanged`, `kept` because someone changed them in QA-Board, and those `refused`, with why |
 | `PATCH /annotations/<id>`, `DELETE /annotations/<id>` | Changes the fields you send, or deletes it, with the `version` you read: `409` when someone changed it since |
 
+In URLs and in links you keep, name a set by its `public_id`: people can rename it. Its names of before still lead to it, wherever a request takes a name.
+
 A region is a box in the input's pixels, `{"type": "bbox", "x", "y", "w", "h", "image_width", "image_height"}`, or a time in a sound or a video, in seconds:
-`{"type": "interval", "start": 12.4, "end": 15}`, with the same fields as a box if it's about a part of the picture. More types can come: skip those you don't know.
+`{"type": "interval", "start": 12.4, "end": 15}`, with the same fields as a box if it's about a part of the picture. More types can come: when your code computes a score, stop on those it doesn't know rather than skip them.
 
 ### Add metrics to a run {/* #add-metrics */}
 A script can add the metrics it computed to a finished run. It needs a token with the `ingest` scope and the developer

@@ -1259,7 +1259,7 @@ export type RunAnnotation = {
   set?: string;
   /** The set's project, if it has one. */
   project?: string;
-  /** Its labels, the main one first. */
+  /** Its labels. Their order means nothing. */
   labels?: Array<string>;
   /** Its description, if it had one. */
   description?: string;
@@ -1272,10 +1272,7 @@ export type RunAnnotation = {
   region?: AnnotationRegion;
 };
 
-/**
- * Its labels, the main one first: `[car, occluded]`. Trimmed, without duplicates. Empty for a region without
- * labels.
- */
+/** Its labels, in any order: `[car, occluded]`. Trimmed, without duplicates. Empty for a region without labels. */
 export type AnnotationLabels = Array<string>;
 
 /** Why it's there and what to look at, with line breaks. Viewers show it when people point at the region. */
@@ -1318,7 +1315,7 @@ export type Region = AnnotationRegion & ({
   annotation?: {
     /** Its integer or public id (stored as its public id): one you see from the project, on this input. */
     id: number | string;
-    /** Its labels, the main one first. */
+    /** Its labels. Their order means nothing. */
     labels?: Array<string>;
     /** Its description, if it had one. */
     description?: string;

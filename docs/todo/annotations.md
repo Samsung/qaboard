@@ -34,6 +34,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **`--action-on-existing skip` on a new commit** reuses the previous attempt's local results without saying so. [S, behaviour]
 
 ### Inputs page and collections
+- **An image replaced by one of another size** keeps its annotations, in the pixels of the one before: say it, and offer to scale them. [M, behaviour]
 - **"Compare with flat" when it's already the reference** leads nowhere. [S, behaviour]
 - **1 to 9 don't change the label of the box just drawn** once its label field closed: they choose the next one's. [S, behaviour]
 - **Annotate this input** is offered for inputs that nobody can draw on (unreadable, or whose size isn't known). [S, behaviour]
@@ -48,6 +49,11 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **A region opened from a collection isn't outlined on the image**, only named in the title. [S, behaviour]
 
 ### Python and `qa`
+- **Dates in batches**: `sets: [labels/cars@2027-09-01]`, the annotations as they were then, read from `annotation_changes`; a pattern ignores the sets made since. Runs already say when they got theirs (`annotations_used.at`). [M, API]
+- **Annotations about a whole input** (a photo's label): the server refuses them. When they come, `context.annotations`, collections (`{input, region: null, annotation}`) and the editor need them. [M, API]
+- **Renaming a set in *batches.yaml* too** makes other runs than those with its old name (`input_annotations` has the names as written): the reference has to run again. Keeping the old name in YAML doesn't. [S, behaviour]
+- **A project whose inputs are in its repository** (`database: data`), imported from another folder with absolute paths: they're other inputs than its runs', and `find()` gives both. [S, behaviour]
+- **`previous_attempts`** don't say which annotations an attempt had. [S, API]
 - **A new project can't start with its labels**: adding inputs or annotations needs a project that had a run. [S, behaviour]
 - **`start_run(item)` doesn't say when the code never crops**, as `qa batch` does: code may crop from `item.region`, which it can't see. [S, behaviour]
 - **`qa --json batch` and `qa mcp` don't say which runs never read their region** (`region_not_read`): an agent sees "passed". [S, API]
@@ -84,7 +90,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
   their files, the server could copy them itself. [M, behaviour]
 
 ### More kinds of annotations
-- **Masks, polygons**: every region has a `type`, and clients skip those they don't know. Snapping to a rule (a color filter's pattern) too. [L, behaviour]
+- **Masks, polygons**: every region has a `type`, and batches stop on those they don't know. Snapping to a rule (a color filter's pattern) too. [L, behaviour]
 - **"Checked, nothing here"**: an image without regions looks the same whether nobody looked or nothing was found. Roboflow (*Mark null*) and labelImg (*verified*) have a key for it. It
   would be an annotation about the whole input, in a set. [M, behaviour]
 - **A box that moves with what it's on**, in a video: another region is needed each time. Positions at a few times, and lines between them (CVAT's tracks)? It's the start of a labeling tool. [L, behaviour]
@@ -102,7 +108,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Imports read COCO's boxes only**, not its masks nor keypoints, and no other format (YOLO, Pascal VOC, CVAT's XML): `qaboard.annotations.save()` takes what a few lines of Python read.
 - **Batches with `one_run_per: annotation` that the server lists with the project's code** (*Available Tests*, when the code computes the batches) show a run per input, with a warning: that code has no token to read
   the annotations. The batch itself is right.
-- **Comparisons count the annotations that changed only up to 100 per run**: beyond, they say that they differ. A run without the batch's `annotations` is never said to differ.
+- **Comparisons count the annotations that changed only up to 100 per run**: beyond, they say that they differ.
 - **More than about 120 KB of annotations, once compressed, for one run on a runner that shares no folder** (Kubernetes with uploads): `qa batch` refuses, and says to choose fewer.
 - **The warning that `run()` never read its region stays silent when unsure**, e.g. for code that passes all its parameters on (`qaboard/region_use.py`). A false alarm would be worse.
 - **There are ten automatic colors for sets**, one per set everywhere: two sets of an image can have the same, choose one's. Labels are written for up to 60 regions on an image.

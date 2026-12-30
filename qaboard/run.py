@@ -100,6 +100,8 @@ class RunContext:
     # Those of the run's input that the batch's `annotations` keep, like the one above: [] when there are none. None when the batch didn't ask for any
     # (qaboard/run_annotations.py)
     annotations: list[dict[str, Any]] | None = None
+    # when QA-Board gave them, by its clock
+    annotations_at: str | None = None
 
     def __post_init__(self):
         region = (self.extra_parameters or {}).get(INPUT_REGION)
@@ -263,10 +265,10 @@ class RunContext:
         )
         if given := ctx.meta.get('annotations'):
             from .run_annotations import told
-            annotation, run_context.annotations = given
+            annotation, run_context.annotations, run_context.annotations_at = given
             run_context.annotation = annotation or run_context.annotation
             # what `qa batch` said when it created the run
-            ctx.obj.update(told(run_context.annotation, run_context.annotations))
+            ctx.obj.update(told(run_context.annotation, run_context.annotations, run_context.annotations_at))
         # FIXME: workaround for one project, inputs with /tv/ in their path skip metadata() and get no input_metadata.
         #        It's an easy fix on its side, then we remove this special case (docs/todo/deployments.md).
         #        Nothing else in qaboard depends on it. Note that `qa batch` still calls metadata() for those inputs when filtering.
@@ -328,8 +330,8 @@ class RunContext:
         else:
             from .run_annotations import told
             return {
-                **{key: value for key, value in self.asdict().items() if key != 'annotation'},
-                **told(self.annotation, self.annotations),
+                **{key: value for key, value in self.asdict().items() if key not in ('annotation', 'annotations_at')},
+                **told(self.annotation, self.annotations, self.annotations_at),
                 "batch": self.batch,
                 "rel_input_path": self.rel_input_path,
                 # the API expects it to be relative for now... let's fix this when possible

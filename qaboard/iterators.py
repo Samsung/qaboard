@@ -25,7 +25,7 @@ from .entrypoint import input_metadata, entrypoint_module
 from .compat import cased_path
 from .run import RunContext, INPUT_REGION
 from .run_annotations import annotation_of, asked_by, with_annotations
-from .matching import MAX_TIME
+from .matching import MAX_TIME, knows_region
 from . import pipelines
 from .yaml_files import safe_load
 
@@ -433,6 +433,10 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
         sys.exit(1)
       click.secho(f'WARNING: The input "{input_.path}" of the collection "{entry.ref}" (version {collection.version}) was not found under {database}', fg='yellow', err=True)
       continue
+    if input_.region is not None and not knows_region(input_.region):
+      kind = f' (of type {input_.region.get("type")})' if isinstance(input_.region, dict) else ''
+      raise BatchError(f'The collection "{entry.ref}" has a region this version of qa can\'t read on {input_.path}{kind}: '
+                       'its run would be about something else. Upgrade it: pip install -U qaboard.', run_context.batch, key='collections')
     context = replace(run_context, input_path=input_path, database=database, collection=entry.ref, collection_version=collection.version, collection_id=collection.id)
     if region := region_of(input_.region):
       # a member about a region of its input (a crop): the run's (RunContext.annotation), another run than the input's

@@ -26,6 +26,7 @@ resolves to the project's collection, else to the nearest ancestor project's.
 Requests go to the server `qa` sends results to, with the token it uses (qaboard/credentials.py). Importing this
 module reads neither qaboard.yaml nor git: only get() without `project` does, to know the current project.
 """
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -52,7 +53,7 @@ class CollectionNotFound(CollectionError):
   """The server doesn't know the collection, or the version, from this project."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class CollectionInput:
   """
   An input of a collection: `for item in collection: item.path`.
@@ -67,10 +68,21 @@ class CollectionInput:
   id: Optional[Union[int, str]]
   database: str
   path: str
-  data: Dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
-  region: Optional[Any] = field(default=None, compare=False, hash=False)
-  annotation: Optional[Dict[str, Any]] = field(default=None, compare=False, hash=False)
-  metadata: Dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
+  data: Dict[str, Any] = field(default_factory=dict)
+  region: Optional[Any] = None
+  annotation: Optional[Dict[str, Any]] = None
+  metadata: Dict[str, Any] = field(default_factory=dict)
+
+  def _which(self) -> tuple:
+    region = json.dumps(self.region, sort_keys=True, default=str) if self.region is not None else None
+    return self.id, self.database, self.path, region, (self.annotation or {}).get('id')
+
+  def __eq__(self, other) -> bool:
+    """The same input, and the same region of it: two crops of an image are two items. Not what's said of it"""
+    return self._which() == other._which() if isinstance(other, CollectionInput) else NotImplemented
+
+  def __hash__(self) -> int:
+    return hash(self._which())
 
   @property
   def absolute_path(self) -> Path:
@@ -239,7 +251,6 @@ RESOLVED_COLLECTIONS_ENV = 'QABOARD_RESOLVED_COLLECTIONS'
 
 def resolver_from_file(path: str):
   """A resolver (ref, project) -> Collection for qaboard.iterators, that only reads the server's file: never the network"""
-  import json
   problem: Optional[str] = None
   try:
     with open(path, encoding='utf-8') as f:
@@ -528,7 +539,6 @@ def show(ref, project, as_json):
     raise CollectionError(f"Which project's collection? Write group/repo:{ref}, give --project group/repo, or run from the folder of a project's qaboard.yaml.", ref=ref)
   collection = get(ref, project=project)
   if as_json:
-    import json
     click.echo(json.dumps(collection.to_dict(), indent=2))
     return
   owner = f"{collection.project}:" if collection.project and collection.project != (project or current_project()) else ""

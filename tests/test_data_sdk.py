@@ -181,11 +181,11 @@ class TestSaveAnnotations(DataTestCase):
   def test_save_again_when_they_change(self):
     boxes = {"/mnt/data/night/b.raw": [{"id": 1, "x": 1, "y": 2, "w": 3, "h": 4, "label": "car"}, {"start": 1, "end": 2.5, "labels": ["horn", "loud"], "attributes": {"db": 80}}],
              ("/mnt/data", "new.raw"): []}
-    saved = self.save(boxes, color='tomato', kind='project')
+    saved = self.save(boxes, color='tomato', visibility='project')
     self.assertEqual((saved.created, saved.added, bool(saved)), (True, 2, True))
-    self.assertEqual(str(saved), "labels/cars: 2 added")
+    self.assertEqual(str(saved), "labels/cars (new set): 2 added")
     request = self.sent()[0]
-    self.assertEqual({k: request[k] for k in ('project', 'set', 'method', 'color', 'kind')}, {'project': PROJECT, 'set': 'labels/cars', 'method': 'import', 'color': 'tomato', 'kind': 'project'})
+    self.assertEqual({k: request[k] for k in ('project', 'set', 'method', 'color', 'visibility')}, {'project': PROJECT, 'set': 'labels/cars', 'method': 'import', 'color': 'tomato', 'visibility': 'project'})
     # the file QA-Board didn't know was added
     new = self.server.inputs[-1]
     self.assertEqual((new['database'], new['path']), ('/mnt/data', 'new.raw'))
@@ -230,7 +230,7 @@ class TestSaveAnnotations(DataTestCase):
     from qaboard.input_collections import CollectionError
     first, second = from_coco(COCO, images="/mnt/images")
     self.assertEqual((first[0], second), ("/mnt/images/a.png", ("/mnt/images/night/b.png", [])))
-    self.assertEqual(first[1][0], {"id": 10, "x": 1.5, "y": 2, "w": 30, "h": 40, "label": "car"})
+    self.assertEqual(first[1][0], {"id": 10, "x": 1.5, "y": 2, "w": 30, "h": 40, "region": {"image_width": 100, "image_height": 50}, "label": "car"})
     # out of its image by a rounding: cut
     bus = first[1][1]
     self.assertEqual((bus['x'], bus['y'], bus['w'], round(bus['h'], 6)), (70, 0, 30, 9.6))
@@ -242,23 +242,71 @@ class TestSaveAnnotations(DataTestCase):
       with self.subTest(why=why), self.assertRaisesRegex(CollectionError, why):
         list(from_coco(wrong))
 
+  def test_coco_masks(self):
+    from qaboard.annotations import from_coco
+    annotation = COCO['annotations'][0]
+    corners = [1.5, 2, 31.5, 2, 31.5, 42, 1.5, 42]
+    said = lambda **more: next(from_coco({**COCO, "annotations": [{**annotation, **more}]}, images=""))[1][0].get('attributes')
+    with mock.patch('click.secho') as echo:
+      self.assertIsNone(said(area=1200, segmentation=[corners]))
+      self.assertIsNone(said(area=1200, segmentation=[]))
+      echo.assert_not_called()
+      self.assertEqual(said(area=700, segmentation=[[*corners, 5, 5]]), {'area': 700})
+      self.assertEqual(echo.call_args.args[0], "1 of the 1 annotations have a mask: only their boxes are kept.")
+
+  def test_what_find_gives_again(self):
+    """Its annotations, in another set or in the one they were imported in"""
+    from qaboard.input_collections import CollectionError
+    found = {"id": "uri77krxte74puod", "set": "labels/cars", "set_id": "abcdefghijklmnop", "version": 3, "labels": ["car"], "region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4}}
+    self.save({"/mnt/data/a.raw": [found]}, name='copy')
+    self.save({"/mnt/data/a.raw": [{**found, "external_id": "17"}]})
+    self.assertEqual([[a['id'] for i in request['inputs'] for a in i['annotations']] for request in self.sent()], [["uri77krxte74puod"], ["17"]])
+    with self.assertRaisesRegex(CollectionError, "was drawn in labels/cars, not imported"):
+      self.save({"/mnt/data/a.raw": [found]})
+
+  def test_what_pandas_and_numpy_give(self):
+    from qaboard.input_collections import CollectionError
+    class Number:  # like numpy's
+      def __init__(self, value): self.value = value
+      def tolist(self): return self.value
+    class Table:  # like a DataFrame
+      columns = ['id', 'x']
+      def to_dict(self, how): return [{"id": 3.0, "x": Number(10), "y": 20.0, "w": 5, "h": 5, "label": "car", "description": float('nan'), "attributes": {"score": Number(0.5), "from": float('nan')}}]
+    self.save({"/mnt/data/a.raw": Table()})
+    self.assertEqual(self.sent()[0]['inputs'][0]['annotations'], [{"id": 3, "region": {"type": "bbox", "x": 10, "y": 20.0, "w": 5, "h": 5}, "labels": ["car"], "attributes": {"score": 0.5, "from": None}}])
+    box = {"x": 1, "y": 2, "w": 3, "h": 4}
+    for wrong, why in (({"/mnt/data/a.raw": [{**box, "x": "1"}]}, "x is '1', not a number"), ({"/mnt/data/a.raw": [{**box, "x": float('inf')}]}, "not a number"),
+                       ([box], "takes .input: its annotations"), ({"/mnt/data/a.raw": box}, "are a list"),
+                       ({"/mnt/data/a.raw": [{"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.4}, {"x": 0.5, "y": 0.5, "w": 0.5, "h": 0.5}]}, "fractions of the image"),
+                       ({"/mnt/data/a.raw": [box], Path("/mnt/data/a.raw"): [box]}, "there twice")):
+      with self.subTest(why), self.assertRaisesRegex(CollectionError, why):
+        self.save(wrong)
+
   def test_command(self):
     from click.testing import CliRunner
     from qaboard.annotations import annotations
     with tempfile.TemporaryDirectory() as folder:
       file = Path(folder).resolve() / 'labels.json'
       file.write_text(json.dumps(COCO))
-      result = CliRunner().invoke(annotations, ['import', 'labels/cars', str(file), '--project', PROJECT])
+      more = []
+      result = CliRunner().invoke(annotations, ['import', 'labels/cars', str(file), '--project', PROJECT, *more])
+      # a wrong --images: the labels would go to files that don't exist
+      self.assertIn("None of the 2 images are there", result.output)
+      self.assertEqual((result.exit_code, self.sent()), (1, []))
+      Path(folder, 'a.png').write_text('')
+      result = CliRunner().invoke(annotations, ['import', 'labels/cars', str(file), '--project', PROJECT, *more])
+      self.assertIn("1 of the 2 images aren't there", result.output)
+      more = ['--allow-missing']
       self.assertEqual(result.exit_code, 0, result.output)
-      self.assertTrue(result.output.endswith("labels/cars: 2 added\n"), result.output)
+      self.assertTrue(result.output.endswith("labels/cars (new set): 2 added\n"), result.output)
       # next to the file by default
       self.assertEqual(f"{self.server.inputs[-2]['database']}/{self.server.inputs[-2]['path']}".replace('//', '/'), f"{file.parent.as_posix()}/a.png")
       file.write_text(json.dumps({**COCO, "annotations": [{**COCO['annotations'][0], "bbox": [-20, 2, 30, 40]}]}))
-      result = CliRunner().invoke(annotations, ['import', 'labels/cars', str(file), '--project', PROJECT])
+      result = CliRunner().invoke(annotations, ['import', 'labels/cars', str(file), '--project', PROJECT, *more])
       self.assertEqual(result.exit_code, 1)
       self.assertIn("a.png, annotation 10: `x` must be from 0", result.output)
       file.write_text('[')
-      result = CliRunner().invoke(annotations, ['import', 'labels/cars', str(file), '--project', PROJECT])
+      result = CliRunner().invoke(annotations, ['import', 'labels/cars', str(file), '--project', PROJECT, *more])
       self.assertIn("isn't a COCO file", result.output)
 
 
@@ -413,12 +461,20 @@ class TestAnnotations(DataTestCase):
       found = list(qaboard.annotations.find("dana/missed", project=PROJECT))
     self.assertEqual([(i.id, i.path, i.region['x'], i.annotation['id']) for i in found], [(2, 'night/b.raw', 1, 'annotation1'), (2, 'night/b.raw', 2, 'annotation2'), (3, 'night/c.raw', 3, 'annotation3')])
     self.assertEqual([{k: v for k, v in i.annotation.items() if k != 'region'} for i in found], [
-      {"id": "annotation1", "set": "dana/missed", "labels": ["car", "dark"], "description": "In the shadow", "color": "#fff", "attributes": {"score": 0.5}, "version": 1},
-      {"id": "annotation2", "set": "dana/missed", "labels": ["person"], "color": "red", "version": 1}, {"id": "annotation3", "set": "dana/missed", "labels": [], "color": "red", "version": 1}])
+      {"id": "annotation1", "set": "dana/missed", "set_id": "missed", "labels": ["car", "dark"], "description": "In the shadow", "color": "#fff", "attributes": {"score": 0.5}, "version": 1},
+      {"id": "annotation2", "set": "dana/missed", "set_id": "missed", "labels": ["person"], "color": "red", "version": 1}, {"id": "annotation3", "set": "dana/missed", "set_id": "missed", "labels": [], "color": "red", "version": 1}])
     # where it is, in both
     self.assertEqual(found[0].annotation['region'], found[0].region)
     self.assertNotIn('annotation', found[0].region)
     self.assertEqual(found[0].metadata['iso'], 800)
+
+  def test_two_regions_of_an_input_are_two_items(self):
+    import qaboard
+    first, second, third = qaboard.annotations.find("dana/missed", project=PROJECT)
+    again = next(qaboard.annotations.find("dana/missed", project=PROJECT))
+    self.assertNotEqual(first, second)
+    self.assertEqual((first, hash(first), len({first, second, third, again})), (again, hash(again), 3))
+    self.assertNotIn(second, [first, third])
 
   def test_saved_as_a_collection(self):
     import qaboard

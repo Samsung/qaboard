@@ -2820,6 +2820,7 @@ paths:
                         path: {type: string}
                         metadata: {type: [object, "null"], additionalProperties: true}
                   missing: {type: array, items: {type: string}, description: "Those of `sets` that you see no set for, from this project."}
+                  renamed: {type: object, additionalProperties: {type: string}, description: "Those of `sets` that are the name a set had, with its name now."}
                   at: {type: string, format: date-time, description: "The server's time: when these annotations were so."}
                   next: {type: [string, integer, "null"], description: "Send it as `after` to get the next page. Null: it was the last."}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -10832,7 +10833,7 @@ components:
         id: {description: "The annotation's public id.", oneOf: [{type: string}, {type: integer}]}
         set: {type: string, description: "The name of its set, e.g. `review/flare`. Absent when the collection didn't keep it."}
         project: {type: string, description: "The set's project, if it has one."}
-        labels: {type: array, items: {type: string}, description: "Its labels, the main one first."}
+        labels: {type: array, items: {type: string}, description: "Its labels. Their order means nothing."}
         description: {type: string, description: "Its description, if it had one."}
         color: {type: string, description: "Its color, else its set's, if either had one."}
         attributes: {type: object, additionalProperties: true, description: "What a tool or a script said besides. When it's long, only its `digest`: the run got it all."}
@@ -10843,7 +10844,7 @@ components:
       type: array
       maxItems: 50
       items: {type: string, maxLength: 100}
-      description: "Its labels, the main one first: `[car, occluded]`. Trimmed, without duplicates. Empty for a region without labels."
+      description: "Its labels, in any order: `[car, occluded]`. Trimmed, without duplicates. Empty for a region without labels."
 
     AnnotationDescription:
       type: string
@@ -10885,7 +10886,7 @@ components:
               required: [id]
               properties:
                 id: {description: "Its integer or public id (stored as its public id): one you see from the project, on this input.", oneOf: [{type: integer}, {type: string}]}
-                labels: {type: array, items: {type: string}, description: "Its labels, the main one first."}
+                labels: {type: array, items: {type: string}, description: "Its labels. Their order means nothing."}
                 description: {type: string, description: "Its description, if it had one."}
                 color: {type: string, description: "Its color, else its set's, if either had one."}
                 attributes: {type: object, additionalProperties: true, description: "What a tool or a script said besides, if anything."}

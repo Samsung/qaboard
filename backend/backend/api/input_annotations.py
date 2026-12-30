@@ -482,11 +482,11 @@ def asked_input_ids(names, project_id: str, scope, viewer: Viewer):
 @reads_only
 def find_annotations():
   """
-  {project, sets?, labels?, inputs?, after?, limit?} => {annotations: [Annotation], sets: [Set], inputs: [{id, database, path, metadata}], missing, next}
+  {project, sets?, labels?, inputs?, after?, limit?} => {annotations: [Annotation], sets: [Set], inputs: [{id, database, path, metadata}], missing, renamed, at, next}
   The annotations seen from the project, by input. It only reads: a POST because `inputs` can be long. As open as an input's annotations (GET).
   `sets`: names (also those that sets had before they were renamed), public ids, or patterns like `noise/*`, by default all but the archived. `labels`: the annotations with one of them. `inputs`:
   [{database, path}], as runs name them, by default all those the project sees. In the answer, `sets` and `inputs` are those of the
-  page's annotations, `missing` the `sets` asked that don't exist, `at` the server's time (UTC) of the answer, and `next` what to send as `after` for the next page.
+  page's annotations, `missing` the `sets` asked that don't exist, `renamed` {name asked: name now} of the sets asked by a name they had, `at` the server's time (UTC) of the answer, and `next` what to send as `after` for the next page.
   """
   try:
     found, error = annotations_found(json_body())
@@ -535,7 +535,8 @@ def annotations_found(body: dict):
   if input_ids is None or names is not None:
     # a set the project lists exists, even without annotations on these inputs
     known.update((row['id'], row) for row in annotation_catalog.sets_of(prefixes(project_id), scope, viewer.user_id, archived=True))
-  chosen, missing = choose_sets(list(known.values()), names, personal_sets, annotation_catalog.names_of_before([clean_path(name) for name in names or []], scope_of_sets(project_id)))
+  old_names = annotation_catalog.names_of_before([clean_path(name) for name in names or []], scope_of_sets(project_id))
+  chosen, missing = choose_sets(list(known.values()), names, personal_sets, old_names)
   # an empty list of labels asks for none
   found = [] if labels == [] else annotation_catalog.find_annotations(
     [row['id'] for row in chosen], scope, prefixes(project_id), viewer.user_id, input_ids=input_ids, labels=labels,
@@ -550,6 +551,7 @@ def annotations_found(body: dict):
     "inputs": list({f['input_id']: {"id": f['input_id'], "public_id": f['input_public_id'], "database": f['input_database'], "path": f['input_path'],
                                     "metadata": f['input_metadata']} for f in page}.values()),
     "missing": missing,
+    "renamed": {name: known[old_names[clean_path(name)]]['name'] for name in names or [] if name not in missing and clean_path(name) in old_names},
     "at": iso(at),
     "next": (page[-1]['public_id'] or page[-1]['id']) if len(found) > limit else None,
   }, None

@@ -29,11 +29,11 @@ annotation_sets
   id, public_id
   project_id     null: seen from every project; else restricted to this one and its subprojects
   name           a path: "labels/pedestrians", "review/flare"
-  kind           everyone | project | personal
+  visibility     everyone | project | personal
   shared         false: personal
-  others_can_edit   everyone who sees it edits its annotations, not only its creator
+  editors        who edits its annotations: creator | everyone who sees it
   description, created_by, created_at, updated_at, archived_at
-  unique names on the server
+  unique names on the server; a renamed set keeps those it had (annotation_set_names)
 ```
 
 - **Annotations are shared like the inputs they're about**, not like collections (what the first version did): who can open an

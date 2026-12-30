@@ -15,8 +15,9 @@ from typing import Dict, Optional, List, Tuple
 # is_visible_to: re-exported for the API, like is_shared and is_owner
 from ..access.policy import prefixes
 from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, clean_times, clean_pixels, goes_out, MAX_NAME, REGION_COORDINATES, REGION_TIMES  # noqa: F401
+from qaboard.conventions import is_id
 from qaboard.matching import REGION_TYPES
-from qaboard.run_annotations import MAX_ATTRIBUTES_KEPT, MAX_KEPT
+from qaboard.run_annotations import MAX_ATTRIBUTES_KEPT, MAX_KEPT, MAX_SETS_USED
 
 
 # per input and set, of those not deleted: more answers 413
@@ -42,8 +43,8 @@ MAX_LABELS_LISTED = 200
 MAX_LABEL_QUERY = 100
 # what the history keeps, before and after each change
 SNAPSHOT = ('region', 'labels', 'description', 'color', 'attributes', 'method')
-# What a region is, `type` in every region (REGION_TYPES): so that clients skip those they don't know when others come (a `span`
-# of a text...). Each type has its own keys:
+# What a region is, `type` in every region (REGION_TYPES): so that clients know what they can't read when others come (a `span` of a
+# text...): batches stop, instead of scoring without them. So a key that narrows a region (an angle, a frame) comes with a new type. Each type has its own keys:
 # - bbox: x, y, w, h, in the input's pixels as shown (of a video: during all of it)
 # - interval: start, end, in seconds, of a sound or a video. With x, y, w, h too, or none of them for the whole picture
 # annotations of tools and scripts can say more: {occluded: true, score: 0.9}
@@ -346,12 +347,18 @@ def annotations_of_run(value) -> List[dict]:
 
 
 def annotations_used_of_run(value) -> Optional[dict]:
-  """{version, digest, count} of all the annotations a run got (`annotations_used`, qaboard/run_annotations.py), None for what isn't"""
+  """
+  {version, digest, count, sets?, at?} of all the annotations a run got (`annotations_used`, qaboard/run_annotations.py), None for what isn't.
+  `sets`: the public ids of their sets. `at`: when the server gave them. Not in the digest, what comparisons read
+  """
   version, digest, count = (value.get(key) for key in ('version', 'digest', 'count')) if isinstance(value, dict) else (None, None, None)
   is_count = lambda n: isinstance(n, int) and not isinstance(n, bool) and n >= 0  # noqa: E731
   if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{16}', digest) or not is_count(version) or not is_count(count):
     return None
-  return {'version': version, 'digest': digest, 'count': count}
+  sets, at = value.get('sets'), value.get('at')
+  return {'version': version, 'digest': digest, 'count': count,
+          **({'sets': sets[:MAX_SETS_USED]} if isinstance(sets, list) and sets and all(is_id(s) for s in sets) else {}),
+          **({'at': at} if isinstance(at, str) and re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z', at) else {})}
 
 
 def clean_method(value) -> str:
