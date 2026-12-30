@@ -37,14 +37,19 @@ class TestEntryPoints(unittest.TestCase):
     self.site, self.system = Path(tmp.name) / 'site', Path(tmp.name) / 'system'
     self.site.mkdir()
     self.system.mkdir()
-    self.use_path(self.site, self.system)
+    # without what is installed here, e.g. a site package: it has entry points too
+    nothing_installed = [path for path in sys.path if not any(importlib.metadata.distributions(path=[path]))]
+    self.environment = self.use_path(self.site, self.system, then=nothing_installed)
 
-  def use_path(self, *path):
-    patch = mock.patch.object(sys, 'path', [*map(str, path), *sys.path])
+  def use_path(self, *path, then=None):
+    """Puts folders at the start of sys.path (before `then`, by default what it has). Returns what it was"""
+    before = sys.path
+    patch = mock.patch.object(sys, 'path', [*map(str, path), *(sys.path if then is None else then)])
     patch.start()
     self.addCleanup(patch.stop)
     # on an instance: it isn't a classmethod in the first releases of Python 3.11
     importlib.metadata.MetadataPathFinder().invalidate_caches()
+    return before
 
   def install(self, folder, name='qaboard_site_mysite-1.0.dist-info', entry_points=ENTRY_POINTS):
     (folder / name).mkdir()
@@ -58,6 +63,7 @@ class TestEntryPoints(unittest.TestCase):
         self.assertEqual(sorted(as_tuples(installed.entry_points(group))), sorted(as_tuples(importlib.metadata.entry_points(group=group))))
 
   def test_this_environment(self):
+    self.use_path(then=self.environment)
     self.assertSame(*{e.group for d in importlib.metadata.distributions() for e in d.entry_points}, 'qaboard.no-such-group')
 
   def test_site_package(self):
