@@ -378,30 +378,27 @@ html:not([data-sim-look="clean"], .bp6-dark) .qa-sim :is(.qiv-tool-group > div .
 /* the images, each in its frame: the input is large, small on the left, or closed */
 .qa-sim-frames { flex: 1; min-height: 160px; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); gap: 3px 10px; padding: 0 6px 8px; }
 .qa-sim-frames[data-input="large"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.qa-sim-frames[data-input="large"][data-compared] { grid-template-columns: minmax(0, calc((100% - 109px) / 3 + 36px)) minmax(0, 1fr); } /* the three images are as large */
+.qa-sim-frames[data-input="large"][data-compared] { grid-template-columns: minmax(0, calc((100% - 32px) / 3 + 8px)) minmax(0, 1fr); } /* the three images are as large */
 .qa-sim-frames[data-input="small"] { grid-template-columns: 210px minmax(0, 1fr); }
 .qa-sim-frames[data-input="closed"] { grid-template-columns: 26px minmax(0, 1fr); }
 /* the input folded: its page's edge, all along the side */
 .qa-sim-strip { display: flex; align-items: center; gap: 8px; margin-top: 4px; padding: 10px 0; writing-mode: vertical-rl; font: 700 var(--sim-size)/24px var(--sim-font); color: var(--sim-text); background: var(--sim-page-input); border: 1px solid var(--sim-edge); border-radius: var(--sim-round-caption); cursor: pointer; }
 .qa-sim-strip:hover { background: var(--sim-caption-end); }
 .qa-sim .qa-sim-frames > .qa-sim-panel { max-height: none; align-self: stretch; }
-/* like in a binder: the streams are tabs, and the one shown is a page with its tab, one color, that the images lie on.
-   Pages are white, and as large whatever the images. Each image lies on a small sheet: colored for the input, grey for the
-   output. The title of the page the tools work on is darker */
-.qa-sim .qa-sim-frame { --sheet: var(--sim-face); --mat: var(--sim-page); --around: 18px; display: flex; flex-direction: column; background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible; }
-.qa-sim .qa-sim-frame:has(> h3 > .qa-sim-page-tab) { --mat: var(--sim-page-input); }
+/* the streams are tabs, and the one shown is a page with its tab, one color, that has nothing but its images: as large as
+   they can be, without a border, their names over them. The title of the page the tools work on is darker */
+.qa-sim .qa-sim-frame { --sheet: var(--sim-face); --around: 3px; --names: 24px; position: relative; display: flex; flex-direction: column; background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible; }
 .qa-sim .qa-sim-frame:not([data-selected]) > h3 > strong { color: var(--sim-muted); }
 html[data-sim-palette] .qa-sim .qa-sim-frames > .qa-sim-frame > h3 { position: relative; z-index: 1; align-items: flex-end; gap: 0; min-height: 26px; margin: 0 0 -1px; padding: 0 10px; background: none; border-radius: 0; box-shadow: none; }
 .qa-sim-frame > h3 > strong { align-self: center; margin-right: 10px; }
 .qa-sim-frame > h3 button { display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 12px; margin-right: -1px; font: var(--sim-size)/18px var(--sim-font); color: var(--sim-muted); background: var(--sim-tab); border: 1px dashed var(--sim-edge); border-radius: var(--sim-round) var(--sim-round) 0 0; cursor: pointer; }
 .qa-sim-frame > h3 button:hover:not(:disabled) { color: var(--sim-text); background: var(--sim-caption-end); }
 .qa-sim-frame > h3 button:disabled { opacity: 0.6; cursor: default; }
-.qa-sim .qa-sim-frame > h3 .qa-sim-page-tab { align-self: flex-end; height: 25px; padding: 0 14px; margin: 0; line-height: 23px; background: var(--sheet); border: 1px dashed var(--sim-edge); border-bottom: 1px solid var(--sheet); border-radius: var(--sim-round) var(--sim-round) 0 0; }
 .qa-sim .qa-sim-frame > h3 button[aria-pressed="true"] { height: 25px; font-weight: 700; color: var(--sim-text); background: var(--sheet); border-style: dashed; border-bottom: 1px solid var(--sheet); }
 .qa-sim-frame > h3 button:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: -4px; }
 .qa-sim-frame > h3 .qa-sim-fold { align-self: center; height: 19px; padding: 0 8px; margin: 0; color: var(--sim-text); background: var(--sim-face); border-style: solid; border-radius: var(--sim-round-mark); box-shadow: var(--sim-raised); }
 .qa-sim-folds { display: flex; gap: 3px; align-self: center; margin-left: auto; }
-.qa-sim-room { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; padding: 12px var(--around) 21px; overflow: hidden; background: var(--sheet); border: 1px dashed var(--sim-edge); border-radius: var(--sim-round-caption); }
+.qa-sim-room { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; padding: var(--around); overflow: hidden; background: var(--sheet); border: 1px dashed var(--sim-edge); border-radius: var(--sim-round-caption); }
 .qa-sim-room > * { position: relative; min-width: 0; }
 .qa-sim-frames[data-input="small"] > .qa-sim-frame:first-child > .qa-sim-room { align-content: start; }
 html[data-sim-palette] { --sim-page: color-mix(in srgb, var(--sim-face) 92%, #000000); --sim-page-input: color-mix(in srgb, var(--sim-tint) 80%, #ffffff); --sim-tab: color-mix(in srgb, var(--sim-face) 90%, #000000); }
@@ -410,36 +407,32 @@ html.bp6-dark[data-sim-palette] { --sim-page: var(--night-black); --sim-page-inp
 .qa-sim-room .qa-sim-note { color: var(--sim-text); }
 .qa-sim-room .output-card { box-shadow: none; background: none; border-radius: 0; margin: 0; padding: 0; }
 .qa-sim-room .qiv.qaboard-image-viewer { --qiv-stage: var(--sheet); margin: 0; }
-/* each image lies on its own sheet. Compared, its name is on the sheet's tab, with its line in the analysis */
-.qa-sim-room .qiv-stage { overflow: visible; }
-.qa-sim-room :is(.qiv-pane, .qiv-tile) { box-shadow: 0 0 0 8px var(--mat), 0 0 0 9px var(--sim-edge); }
-.qa-sim-room .qiv-names { z-index: 1; height: 33px; }
-.qa-sim-room .qiv-names .qiv-label { display: flex; align-items: center; gap: 7px; height: 25px; bottom: 8px; margin-left: -9px; padding: 0 14px 0 10px; font: 700 var(--sim-size)/20px var(--sim-font); color: var(--sim-text); background: var(--mat); border: 1px solid var(--sim-edge); border-bottom: 0; border-radius: var(--sim-round) var(--sim-round) 0 0; box-shadow: none; }
-.qa-sim-room .qiv-image-note { bottom: 11px; }
-html[data-sim-palette] .qa-sim .qa-sim-room :is(.qiv-image-note, .qiv-notes) .bp6-tag.bp6-minimal { background: none; border-color: transparent; box-shadow: none; }
+/* compared, each has its name over it, with its line in the analysis */
+.qa-sim-room .qiv-names { height: var(--names); }
+.qa-sim-room .qiv-names .qiv-label { display: flex; align-items: center; gap: 7px; height: var(--names); bottom: 0; padding: 0 7px; font: 700 var(--sim-size)/20px var(--sim-font); color: var(--sim-text); background: none; border-radius: 0; box-shadow: none; }
 .qa-sim-room .qiv-names .qiv-label::before { content: ""; width: 18px; border-top: 2px solid; }
 .qa-sim-room .qiv-names .qiv-label.qiv-warning::before { border-top-style: dashed; }
 .qa-sim-room .qiv-names .qiv-label-diff::before { display: none; }
-.qa-sim-sheet-tabs { z-index: 1; display: flex; align-items: flex-end; width: calc(var(--images, 100%) + 18px); max-width: calc(100% + 18px); height: 25px; margin: 0 auto 8px; justify-self: center; }
-.qa-sim-sheet-tabs button { height: 22px; padding: 0 14px; margin-right: -1px; font: var(--sim-size)/20px var(--sim-font); color: var(--sim-muted); background: var(--sim-tab); border: 1px solid var(--sim-edge); border-radius: var(--sim-round) var(--sim-round) 0 0; cursor: pointer; }
-.qa-sim-sheet-tabs button[aria-pressed="true"] { height: 25px; font-weight: 700; color: var(--sim-text); background: var(--mat); border-bottom: 0; }
-.qa-sim-sheet-tabs button:disabled { opacity: 0.6; cursor: default; }
-.qa-sim-sheet-tabs button:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: -4px; }
-/* compared, the names have the sheets' tabs */
-.qa-sim-room:has(.qiv-names) > .qa-sim-sheet-tabs button { height: 22px; border-bottom: 1px solid var(--sim-edge); border-radius: var(--sim-round); }
-.qa-sim-room .qiv-names-together span + span > .qiv-label { margin-left: -1px; }
-.qa-sim-room .qiv-names-together span:not([data-shown]) > .qiv-label { height: 22px; font-weight: 400; color: var(--sim-muted); background: var(--sim-tab); border-bottom: 1px solid var(--sim-edge); }
+.qa-sim-room .qiv-names-together span:not([data-shown]) > .qiv-label { font-weight: 400; color: var(--sim-muted); }
+.qa-sim-room .qiv-names-together span:not([data-shown]) > .qiv-label:hover { color: var(--sim-text); }
+.qa-sim-room .qiv-image-note { bottom: 1px; }
+html[data-sim-palette] .qa-sim .qa-sim-room :is(.qiv-image-note, .qiv-notes) .bp6-tag.bp6-minimal { background: none; border-color: transparent; box-shadow: none; }
 .qa-sim-room .qiv-notes { right: calc((100% - var(--images, 100%)) / 2); }
-/* the difference's settings: as wide as the images, halfway between the top of the page and the images' tabs (33px high).
+/* beside the output's two images, the input is at their height. What the viewer says of it is where their names are */
+.qa-sim-frames[data-input="large"][data-compared] > .qa-sim-frame:first-child > .qa-sim-room { padding-top: calc(var(--around) + var(--names)); }
+.qa-sim-frames[data-input="small"] > .qa-sim-frame:first-child > .qa-sim-room:has(.qiv-notice .bp6-tag) { padding-top: calc(var(--around) + var(--names)); }
+.qa-sim-frames > .qa-sim-frame .qiv-header:not(:has(.qiv-names)) .qiv-notes { top: calc(1px - var(--names)); }
+/* without names, and as high as its page: it's on the line of the tabs, before the arrow that makes the input small */
+.qa-sim-frames:not([data-stacked]) > .qa-sim-frame > .qa-sim-room { overflow: visible; }
+.qa-sim-frames[data-input="large"]:not([data-compared]) > .qa-sim-frame:first-child .qiv-notes { right: max(46px, calc((100% - var(--images, 100%)) / 2)); }
+/* the difference's settings: as wide as the images, halfway between the top of the page and the images' names.
    They take 30px above them, and move up by half of the room left over that */
 .qa-sim-room:has(.qiv-diff-tools) { container-type: size; }
-.qa-sim-room .qiv-diff-tools { justify-content: space-evenly; flex-wrap: nowrap; height: 30px; margin: 0 auto; transform: translateY(calc(max(0px, 100cqh - 63px - var(--qiv-stage-height)) / -4 - 6.5px)); }
+.qa-sim-room .qiv-diff-tools { justify-content: space-evenly; flex-wrap: nowrap; height: 30px; margin: 0 auto; transform: translateY(calc(max(0px, 100cqh - 30px - var(--names) - var(--qiv-stage-height)) / -4)); }
 .qa-sim-room .qiv-diff-tools .qiv-group { display: contents; }
 .qa-sim .qiv-diff-tools :is(.qiv-button, .qiv-select) { font-size: var(--sim-size); }
 html:not([data-sim-look="clean"], .bp6-dark) .qa-sim .qiv-diff-tools .qiv-button.qiv-active { color: var(--sim-text); background: var(--sim-pressed); box-shadow: var(--sim-sunken); }
 html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim .qiv-diff-tools .qiv-button.qiv-active { color: var(--sim-text); background: var(--sim-tint); }
-/* never on the image: on the line of its sheet's tab, like beside the names of images compared */
-.qa-sim-sheet-tabs ~ * .qiv-header:not(:has(.qiv-names)) .qiv-notes { top: -31px; }
 
 /* their histogram, profiles and statistics: tabs of one white page, always as high, that has all their settings */
 .qa-sim .qa-sim-analysis { flex: none; height: clamp(170px, 30vh, 252px); max-height: none; padding: 0 6px 6px; background: none; border: 0; border-radius: 0; box-shadow: none; }
@@ -449,8 +442,6 @@ html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim .qiv-diff-tools .qiv-button.q
 .qa-sim .qiv-outside-analysis, .qa-sim .qiv-outside-analysis .qiv-analysis { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .qa-sim .qiv-outside-analysis .qiv-analysis { position: relative; margin: 25px 0 0; padding: 7px 12px 4px; font-size: var(--sim-size); background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: var(--sim-round-caption); }
 .qa-sim .qiv-outside-analysis .qiv-analysis-screen { flex: 1; min-height: 0; overflow: auto; }
-/* no names above them: the same room over and under them */
-.qa-sim-room:has(.qiv-tile):not(:has(> .qa-sim-sheet-tabs)) { padding-block: 16.5px; }
 /* they take all the room: what the viewer says is under them, not on their names */
 .qa-sim-room .qiv:has(.qiv-tile) .qiv-header:not(:has(.qiv-names)) .qiv-notes { position: static; height: 0; }
 .qa-sim-room .qiv:has(.qiv-tile) .qiv-header:not(:has(.qiv-names)) .qiv-notes .qiv-toast { position: absolute; z-index: 6; top: auto; bottom: 4px; right: calc((100% - var(--images, 100%)) / 2 + 4px); }
@@ -544,7 +535,15 @@ html[data-sim-palette] .qa-sim .qa-sim-docked .qiv-sensor-tool > .qiv-button { f
 .qa-sim-docked .qiv-tool-groups .qiv-popover-start { left: 6px; right: auto; }
 .qa-sim .qa-sim-frames[data-stacked] { grid-template: none / minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); gap: 4px; padding: 0 6px 5px; }
 .qa-sim .qa-sim-frames[data-stacked]:has(> .qa-sim-folded) { grid-template-rows: auto minmax(0, 1fr); }
-.qa-sim .qa-sim-docked .qa-sim-frame { --around: 12px; }
+/* each image lies on its own sheet: colored for the input, grey for the output. Compared, its name is on the sheet's tab */
+.qa-sim .qa-sim-docked .qa-sim-frame { --mat: var(--sim-page); --around: 12px; --names: 33px; }
+.qa-sim-docked .qa-sim-room .qiv-stage { overflow: visible; }
+.qa-sim-docked .qa-sim-room :is(.qiv-pane, .qiv-tile) { box-shadow: 0 0 0 8px var(--mat), 0 0 0 9px var(--sim-edge); }
+.qa-sim-docked .qa-sim-room .qiv-names { z-index: 1; }
+.qa-sim-docked .qa-sim-room .qiv-names .qiv-label { height: 25px; bottom: 8px; margin-left: -9px; padding: 0 14px 0 10px; background: var(--mat); border: 1px solid var(--sim-edge); border-bottom: 0; border-radius: var(--sim-round) var(--sim-round) 0 0; }
+.qa-sim-docked .qa-sim-room .qiv-image-note { bottom: 11px; }
+.qa-sim-docked .qa-sim-room .qiv-names-together span + span > .qiv-label { margin-left: -1px; }
+.qa-sim-docked .qa-sim-room .qiv-names-together span:not([data-shown]) > .qiv-label { height: 22px; background: var(--sim-tab); border-bottom: 1px solid var(--sim-edge); }
 .qa-sim .qa-sim-docked .qa-sim-room { padding: 8px var(--around) 17px; }
 .qa-sim .qa-sim-docked .qa-sim-room:not(:has(.qiv-names)) { padding-top: 17px; }
 /* what the viewer says is over the image, not on it. The output says what's about the run */

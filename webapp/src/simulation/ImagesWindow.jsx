@@ -68,10 +68,10 @@ const icons = Object.fromEntries(Object.entries({
   sensor: 'sensor', 'region-diffs': 'region_diffs', 'region-presets': 'eye', 'timeline-line-chart': 'profile', th: 'table',
 }).map(([icon, name]) => [icon, <PixelSign key={icon} name={name}/>]));
 const not_selected = { tools: null, values: null, analysis: null };
-// between the images compared: each lies on its own sheet, with a border (simulation.css)
-// (as wide as at the sides of a page, --around, with the borders of two sheets)
-const gap = 27;
-const sheet_tabs_height = 33;
+// between the images compared, at least. In the simulation, each lies on its own sheet, with a border (simulation.css):
+// as wide as at the sides of a page, --around, with the borders of two sheets
+const gap = 6;
+const sheets_gap = 27;
 
 // The room there is for the images in a frame: what its tabs and its page's edges leave. Its content doesn't change it
 const useRoom = () => {
@@ -94,18 +94,16 @@ const useRoom = () => {
 };
 
 // An image, or two when they're compared, on a page as wide as they are. A click selects it, but not on the arrows that resize it
-// `on_sheet`: the page's tab is its title, and the streams are tabs of the image's sheet, like the names of images compared
-const Frame = ({ title, name, selected, onSelect, outside, after, on_sheet, tileColors, ...streams }) => {
+const Frame = ({ title, name, selected, onSelect, outside, after, tileColors, gap, ...streams }) => {
   const [room, height] = useRoom();
   const [width, onStageWidth] = useState(null);
-  const around = useMemo(() => ({ ...(selected ? outside : not_selected), gap, evenly: true, tileColors, onStageWidth }), [selected, outside, tileColors]);
+  const around = useMemo(() => ({ ...(selected ? outside : not_selected), gap, evenly: true, tileColors, onStageWidth }), [selected, outside, tileColors, gap]);
   const select = event => { if (!event.target.closest('.qa-sim-folds')) onSelect(); };
   return <section ref={room} className="qa-sim-panel qa-sim-frame" aria-label={`${title} of ${name}`} data-selected={selected || undefined} style={streams.shown && width ? { '--images': `${width}px` } : undefined} onPointerDownCapture={select} onFocusCapture={select}>
-    <h3><strong className={on_sheet ? 'qa-sim-page-tab' : undefined}>{title}</strong>{!on_sheet && <StreamTabs {...streams}/>}{after}</h3>
+    <h3><strong>{title}</strong><StreamTabs {...streams}/>{after}</h3>
     <div className="qa-sim-room">
-      {on_sheet && <div className="qa-sim-sheet-tabs"><StreamTabs {...streams}/></div>}
       <ImageViewerOutside value={around}>
-        {height !== null && <StreamFile {...streams} max_height={Math.max(100, height - (on_sheet ? sheet_tabs_height : 0))}/>}
+        {height !== null && <StreamFile {...streams} max_height={Math.max(100, height)}/>}
       </ImageViewerOutside>
     </div>
   </section>;
@@ -153,7 +151,7 @@ const Images = ({ project, commit, output, original, label, block, inputs, picks
       {/* the same run's: what it's compared with is picked in its tools */}
       {['large', 'small'].includes(size) && <Frame
         {...frame_of('Input', 'in', inputs)}
-        on_sheet
+        gap={gap}
         card_props={{ ...card_props, output_ref: undefined, labels: { ...card_props.labels, new: 'Input' } }}
         after={<span className="qa-sim-folds">
           {size === 'large' ? resize('small', 'left', 'Make the input small') : <>
@@ -165,6 +163,7 @@ const Images = ({ project, commit, output, original, label, block, inputs, picks
       {size === 'closed' && <button type="button" className="qa-sim-strip" title="Show the input" onClick={() => setSize('small')}><Arrow to="right"/>Input</button>}
       <Frame
         {...frame_of('Output', 'out', block?.outputs ?? [])}
+        gap={gap}
         tileColors={tile_colors[palette]}
         card_props={card_props}
       />
@@ -228,11 +227,13 @@ export const PanelImages = ({ project, commit, output, original, label, block, i
       <div className="qa-sim-frames" data-stacked>
         {inputs.length > 0 && (input_open ? <Frame
           {...input}
+          gap={sheets_gap}
           card_props={{ ...card_props, output_ref: undefined, labels: { ...card_props.labels, new: 'Input' } }}
           after={<span className="qa-sim-folds">{fold}</span>}
         /> : <div className="qa-sim-folded"><strong>Input</strong> {input.shown?.name}{fold}</div>)}
         <Frame
           {...frame_of('Output', 'out', block?.outputs ?? [])}
+          gap={sheets_gap}
           tileColors={tile_colors[palette]}
           card_props={card_props}
         />
