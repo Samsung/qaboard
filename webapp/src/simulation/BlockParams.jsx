@@ -75,8 +75,12 @@ const ParamRow = ({ param, value, original, edited, onChange, onReset }) => {
   const source = describe_source(param);
   const title = [param.key, param.description, describe_type(param), source && `From ${source.full}`].filter(Boolean).join('\n');
   return <div className="qa-sim-param" data-edited={edited || undefined} data-param={param.key} data-wide={fits_table(param, value) && param.shape.at(-1) > 4 || undefined}>
-    <label htmlFor={id} title={title}><span>{param_label(param)}</span>{edited && <PixelSign name="star"/>}</label>
-    <div className="qa-sim-control"><Control id={id} param={param} value={value} error={error} onChange={onChange}/></div>
+    <label htmlFor={id} title={title}>{param_label(param)}</label>
+    <div className="qa-sim-control">
+      <Control id={id} param={param} value={value} error={error} onChange={onChange}/>
+      {/* (its room is always there: the fields don't move when people change them) */}
+      <span className="qa-sim-star">{edited && <PixelSign name="star"/>}</span>
+    </div>
     {edited ? <Button size="small" variant="minimal" icon="undo" aria-label={`Back to ${text_of(original)}`} title={`Back to ${text_of(original)}, as in the run`} onClick={onReset}/> : <span/>}
     {error && <div className="error" role="alert">{error}</div>}
   </div>;

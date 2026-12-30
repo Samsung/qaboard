@@ -254,9 +254,10 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 .qa-sim-section { display: flex; align-items: center; gap: 8px; padding: 10px 10px 4px; }
 .qa-sim-section::before, .qa-sim-section::after { content: ""; flex: 1; border-top: 1px solid var(--sim-shade); border-bottom: 1px solid var(--sim-light); }
 .qa-sim-param { display: grid; grid-template-columns: minmax(90px, 34%) minmax(0, 1fr) 22px; align-items: center; gap: 0 8px; min-height: 26px; padding: 1px 6px 1px 10px; }
-.qa-sim-param > label { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.qa-sim-param > label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.qa-sim-param > label > svg { flex: none; margin-left: auto; color: var(--sim-edited); }
+.qa-sim-param > label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the star is right after the field, before the slider */
+.qa-sim-star { order: 1; flex: none; display: flex; width: 9px; margin-left: -5px; color: var(--sim-edited); }
+.qa-sim-slider { order: 2; }
 .qa-sim-param .error { grid-column: 2 / -1; padding-bottom: 2px; color: var(--sim-error); }
 .qa-sim-param .bp6-button { min-width: 20px; min-height: 20px; padding: 0; border-radius: var(--sim-round); }
 .qa-sim-control { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -282,6 +283,7 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 .qa-sim-control :disabled { color: var(--sim-muted); background-color: var(--sim-face); }
 /* a matrix: a small spreadsheet. The cells selected fill with the light color, the one people are on stays white in them */
 .qa-sim-param:has(.qa-sim-matrix) { align-items: start; padding-top: 3px; padding-bottom: 3px; }
+.qa-sim-param:has(.qa-sim-matrix) .qa-sim-star { align-self: flex-start; margin-top: 4px; }
 .qa-sim-param:has(.qa-sim-matrix) > label { line-height: 18px; }
 .qa-sim-param[data-wide] > .qa-sim-control { grid-area: 2 / 1 / auto / -1; }
 .qa-sim-matrix { max-width: 100%; max-height: 320px; overflow: auto; background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); scrollbar-width: thin; }
