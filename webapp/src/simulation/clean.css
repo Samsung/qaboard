@@ -27,7 +27,6 @@ html[data-sim-look="clean"][data-sim-palette]:not(.bp6-dark) #qa-sider > :is(:fi
 /* fields: no shadow inside */
 html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim :is(.qa-sim-scroll, .qa-sim-control :is(input, select):not([type="range"]), dd) { box-shadow: none; }
 html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim :is(.qa-sim-control :is(input, select), .qa-sim-metrics dd) { border-right-color: var(--sim-edge); border-bottom-color: var(--sim-edge); }
-html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim-bar .bp6-control .bp6-control-indicator { box-shadow: none !important; }
 html[data-sim-look="clean"][data-sim-palette]:not(.bp6-dark) #qa-sider .qa-dark { box-shadow: none; }
 /* the button of the color in use has a dark frame: nothing is raised here */
 html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim-pair::before { border-color: var(--sim-text); }

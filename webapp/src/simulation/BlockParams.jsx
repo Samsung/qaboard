@@ -6,7 +6,7 @@ import { Button } from "@blueprintjs/core";
 import { check_value, format_value, is_number_text, parse_value } from "../components/tuning/values";
 import { describe_source, describe_type } from "../components/tuning/params";
 import { param_label } from "./chain";
-import { MatrixTable, fits_table } from "./MatrixTable";
+import { MatrixTable, fits_table, size_label } from "./MatrixTable";
 import { PixelSign } from "./PixelIcons";
 
 const text_of = value => typeof value === 'string' ? value : format_value(value);
@@ -74,9 +74,13 @@ const ParamRow = ({ param, value, original, edited, onChange, onReset }) => {
   const error = param.readonly ? null : check_value(value, param);
   const source = describe_source(param);
   const title = [param.key, param.description, describe_type(param), source && `From ${source.full}`].filter(Boolean).join('\n');
-  return <div className="qa-sim-param" data-edited={edited || undefined} data-param={param.key} data-wide={fits_table(param, value) && param.shape.at(-1) > 4 || undefined}>
-    <label htmlFor={id} title={title}><span>{param_label(param)}</span>{edited && <PixelSign name="star"/>}</label>
-    <div className="qa-sim-control"><Control id={id} param={param} value={value} error={error} onChange={onChange}/></div>
+  return <div className="qa-sim-param" data-edited={edited || undefined} data-param={param.key}>
+    <label htmlFor={id} title={title}>{param_label(param)}{fits_table(param, value) && <small>{size_label(param)}</small>}</label>
+    <div className="qa-sim-control">
+      <Control id={id} param={param} value={value} error={error} onChange={onChange}/>
+      {/* (its room is always there: the fields don't move when people change them) */}
+      <span className="qa-sim-star">{edited && <PixelSign name="star"/>}</span>
+    </div>
     {edited ? <Button size="small" variant="minimal" icon="undo" aria-label={`Back to ${text_of(original)}`} title={`Back to ${text_of(original)}, as in the run`} onClick={onReset}/> : <span/>}
     {error && <div className="error" role="alert">{error}</div>}
   </div>;

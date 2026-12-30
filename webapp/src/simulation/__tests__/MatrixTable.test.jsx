@@ -108,10 +108,32 @@ it('shows lists as one row', () => {
   expect(value).toEqual([1, 2, 4]);
 });
 
+it('writes long lists on several lines', () => {
+  show({ param: { type: 'Integer', shape: [1, 20] }, start: [Array.from({ length: 20 }, (_, i) => i)] });
+  expect(screen.getAllByRole('row')).toHaveLength(4);
+  // from a line to the next
+  click(7);
+  press('Tab');
+  type('80');
+  press('Enter');
+  expect(value[0][8]).toBe(80);
+  // pasted numbers follow each other, whatever their lines
+  click(18);
+  clipboard('paste', '1\n2\n3');
+  expect(value).toHaveLength(1);
+  expect(value[0].slice(17)).toEqual([17, 1, 2]);
+  // under the short last line
+  click(13);
+  press('ArrowRight');
+  press('ArrowDown');
+  expect(document.activeElement).toBe(cells()[19]);
+});
+
 it('is for numbers that have the shape they should', () => {
   expect(fits_table(param, [[1, 2, 3], [4, 0, 1]])).toBe(true);
   expect(fits_table(param, [[1, 2], [4, 0]])).toBe(false);
   expect(fits_table(param, '[[1')).toBe(false);
   expect(fits_table({ type: 'String', shape: [1] }, ['a'])).toBe(false);
-  expect(fits_table({ type: 'Real', shape: [100] }, Array(100).fill(0))).toBe(false);
+  expect(fits_table({ type: 'Real', shape: [256] }, Array(256).fill(0))).toBe(true);
+  expect(fits_table({ type: 'Real', shape: [5000] }, Array(5000).fill(0))).toBe(false);
 });

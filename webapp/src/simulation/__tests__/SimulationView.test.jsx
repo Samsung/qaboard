@@ -115,6 +115,18 @@ describe('SimulationView', () => {
     expect(started[0].tuning_search.parameter_search).toEqual({ 'denoise.radius': [3], 'denoise.strength': [0.5], 'run.hw': [false] });
   });
 
+  it('can have no block selected', async () => {
+    show(commit_with());
+    const denoise = await screen.findByRole('button', { name: 'denoise' });
+    fireEvent.click(denoise);
+    fireEvent.click(denoise);
+    expect(denoise).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('Select a block to see its parameters.')).toBeInTheDocument();
+    expect(screen.getByText('Select a block to see its images.')).toBeInTheDocument();
+    fireEvent.click(denoise);
+    expect(screen.getByLabelText('radius')).toBeInTheDocument();
+  });
+
   it("shows the run's metrics under the panels, declared or not", async () => {
     show(commit_with(simulated(21, { 'denoise.radius': 5 }, { metrics: { noise: 0.5, compute_time: 2 } })));
     fireEvent.click(await screen.findByTestId('simulation-history'));

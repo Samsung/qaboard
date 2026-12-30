@@ -11,7 +11,7 @@ export const Icon = ({ icon, size = 16, className = '', style }) => {
   if (own) return own;
   const paths = ICONS[icon];
   if (!paths) return null;
-  return <svg className={`qiv-icon ${className}`} width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" style={style}>
+  return <svg className={`qiv-icon ${className}`} data-icon={icon} width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" style={style}>
     {paths.map((d, i) => <path key={i} d={d} fillRule="evenodd" />)}
   </svg>;
 };
