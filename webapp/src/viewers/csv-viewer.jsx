@@ -255,7 +255,7 @@ const CsvViewer = ({ csv, onControlsChange, fallback_to_text, ...props }) => {
   const x = chosen.x ?? x_config;
   const axis = axis_column(table, x);
   const fit = width => typeof width === 'number' ? Math.min(width, room) : width;
-  const width = fit(px(style?.width, '840'));
+  const width = fit(px(style?.width, 840, room));
   const total_size = manifests?.new?.[path]?.st_size;
   const missing = [...(is_compared && !ref_table ? [labels.reference] : []), ...others.filter((_, i) => !tables_others[i]?.table).map(other => other.label)];
 

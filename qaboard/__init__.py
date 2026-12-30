@@ -4,33 +4,15 @@ QA-Board's Python package: the `qa` CLI, and what your code imports from it.
 `import qaboard` has no side effects: names are imported on first access (PEP 562). `qaboard.config`, the
 configuration, reads the current directory's qaboard.yaml and git: scripts that only use `qaboard.runs(url)` must not
 pay for it, nor fail on an unrelated broken qaboard.yaml. The `qa` CLI checks for updates when it starts (qa.py's main).
+It must stay fast, users' scripts pay for it: tests/test_startup.py checks what it imports.
 """
 import sys
 from importlib import import_module
 from types import ModuleType
 from typing import Any
 
-# The version is only defined in pyproject.toml
-def _version() -> str:
-  # Imported from a checkout (tests, PYTHONPATH, an editable install): its pyproject.toml is the truth.
-  # The installed metadata can be another qaboard's (e.g. the deployed CLI in CI) or stale (editable installs).
-  import re
-  from pathlib import Path
-  pyproject = Path(__file__).resolve().parent.parent / 'pyproject.toml'
-  try:
-    text = pyproject.read_text(encoding='utf-8')
-  except OSError:
-    text = ''
-  if re.search(r'^name = "qaboard"$', text, re.MULTILINE):
-    match = re.search(r'^version = "([^"]+)"$', text, re.MULTILINE)
-    if match:
-      return match.group(1)
-  from importlib.metadata import version, PackageNotFoundError
-  try:
-    return version('qaboard')
-  except PackageNotFoundError:
-    return 'unknown'
-__version__ = _version()
+# The version is only defined in pyproject.toml: read when it's first needed (__getattr__)
+__version__: str
 
 # What qaboard logs (diagnostics, qaboard/log_setup.py) shows only where your logging configuration says, not on stderr
 import logging as _logging
@@ -75,6 +57,10 @@ __all__ = ['__version__', *_LAZY]
 
 
 def __getattr__(name: str) -> Any:
+  if name == '__version__':
+    from .installed import qaboard_version
+    version = globals()['__version__'] = qaboard_version()
+    return version
   # not cached: tests forget the project (_testing.py), and get the new one's configuration
   if name in _LAZY:
     module, attribute = _LAZY[name]
@@ -85,7 +71,7 @@ def __getattr__(name: str) -> Any:
 
 
 def __dir__():
-  return sorted({*globals(), *_LAZY, *_LAZY_MODULES})
+  return sorted({*globals(), *__all__, *_LAZY_MODULES})
 
 
 class _Package(ModuleType):

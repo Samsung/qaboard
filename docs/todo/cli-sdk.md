@@ -27,6 +27,9 @@ What each section means: [README.md](README.md).
 - The web app's gate settings keep the project's `accept` and don't show it: only the API sets it (`webapp/src/projectAdmin/rules.js`). [S, behaviour]
 
 ### CLI
+- Runs that send their log to the server sleep at least 0.1 s each time they send it before they end (`wait_for_the_log` in `qa.py`, called
+  by `reporting.py`; twice in a short run, a third of its time): they wait for the log's size to stop changing. The thread that
+  copies what the run prints (`fd_tee.py`) could say when it wrote everything instead. Seen against a stub server. [S]
 - `qa batch` with two batches that list the same run (same input, configurations and label, e.g. `--batch images
   --batch one-image` where both have `a.jpg`) starts it twice. Where runs done again get a new folder (CI, shared
   runs), the second goes to `_attempt2` while the first one's job is checked in the first folder, and fails ("no

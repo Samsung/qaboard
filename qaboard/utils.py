@@ -7,7 +7,6 @@ from pathlib import Path
 from itertools import chain
 from collections.abc import Iterable
 
-import yaml
 import click
 
 
@@ -89,7 +88,8 @@ def load_tuning_search(tuning_search: str, tuning_search_file: Path) -> tuple[di
       tuning_search = f.read()
     suffix = tuning_search_file.suffix
     if suffix == '.yaml' or suffix == '.yml':
-      tuning_search_dict = yaml.load(tuning_search, Loader=yaml.SafeLoader)
+      from .yaml_files import safe_load
+      tuning_search_dict = safe_load(tuning_search)
       filetype = 'yaml'
     elif suffix == '.json':
       tuning_search_dict = _tuning_search_json(tuning_search, f"--tuning-search-file {tuning_search_file}")
