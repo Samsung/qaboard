@@ -322,6 +322,19 @@ describe('the command palette', () => {
     expect(location()).toBe('/group/repo/collections');
   });
 
+  it("doesn't offer a group the pages that only projects have", async () => {
+    renderApp('/kitefin');
+    press('k', { ctrlKey: true });
+    const input = await screen.findByRole('combobox');
+    await screen.findByRole('group', { name: 'Projects' });
+    fireEvent.change(input, { target: { value: 'trends' } });
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Projects' })).not.toBeInTheDocument());
+    expect(screen.queryByRole('option', { name: /Trends/ })).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: 'k3' } });
+    await waitFor(() => expect(screen.getAllByRole('option')[0]).toHaveTextContent('kitefin/k3'));
+    expect(requests('/api/v1/project/branches')).toHaveLength(0);
+  });
+
   it("doesn't look for branches outside of projects, nor batches for signed-out visitors", async () => {
     renderApp('/settings/profile', { user: { is_logged: false, user_id: null } });
     press('k', { ctrlKey: true });

@@ -12,7 +12,8 @@ import { project_url } from "../routing/selection";
 
 const nb_first = 8;
 
-// The project's subprojects, as Explore groups them: {nodes, quiet_nodes}, or null without any
+// The project's subprojects, as Explore groups them: {nodes, quiet_nodes, nb_projects, and their
+// last_activity and activity together}, or null without any
 export const useSubprojects = project => {
   const { data: projects } = useProjects();
   const favorites = usePrefsStore(state => state.favorites);
@@ -26,7 +27,7 @@ export const useSubprojects = project => {
     const { nodes, quiet_nodes } = build_tree(subset, { favorites, now });
     const node = [...nodes, ...quiet_nodes].find(n => n.id === project);
     if (!node || node.children.length + node.quiet_children.length === 0) return null;
-    return { nodes: node.children, quiet_nodes: node.quiet_children, nb_projects: node.nb_projects };
+    return { nodes: node.children, quiet_nodes: node.quiet_children, nb_projects: node.nb_projects, last_activity: node.last_activity, activity: node.activity };
   }, [projects, project, favorites, now]);
 };
 

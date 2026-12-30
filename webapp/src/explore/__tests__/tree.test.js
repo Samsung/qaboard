@@ -2,7 +2,7 @@
  * Explore's tree: projects under their closest ancestor project, groups for shared prefixes, quiet projects.
  * Run with: cd webapp && npm test -- explore
  */
-import { build_tree, count_projects, filter_projects, is_listed, is_quiet, last_activity, path_segments, quiet_after_days } from '../tree';
+import { build_tree, count_projects, filter_projects, is_group, is_listed, is_quiet, last_activity, path_segments, quiet_after_days } from '../tree';
 import { claimView, view_throttle_ms } from '../views';
 
 const now = Date.UTC(2026, 9, 24);
@@ -139,6 +139,23 @@ describe('filter_projects', () => {
   it('lists matches flat, quiet ones included and marked', () => {
     const matches = filter_projects({ 'repo': project(), 'repo/ci-only': quiet(), 'other': project() }, 'repo', { now });
     expect(matches.map(m => [m.id, m.name, m.quiet])).toEqual([['repo', 'repo', false], ['repo/ci-only', 'repo/ci-only', true]]);
+  });
+});
+
+describe('filter_projects, by description', () => {
+  it('finds projects by their description too, after those whose name matches', () => {
+    const about = description => project({ data: { qatools_config: { project: { description } } } });
+    const matches = query => filter_projects({ 'nav': about('A warehouse robot'), 'robot-arm': about('Grasping'), 'isp': about('Images') }, query, { now }).map(m => m.id);
+    expect(matches('robot')).toEqual(['robot-arm', 'nav']);
+    expect(matches('robot -warehouse')).toEqual(['robot-arm']);
+  });
+});
+
+describe('is_group', () => {
+  it('has projects below it, and is none', () => {
+    const projects = { 'group/a': {}, 'group/a/sub': {}, 'groupie': {} };
+    expect(['group', 'group/a', 'group/typo', 'groupi', null].map(path => is_group(path, projects))).toEqual([true, false, false, false, false]);
+    expect(is_group('group', undefined)).toBe(false);
   });
 });
 
