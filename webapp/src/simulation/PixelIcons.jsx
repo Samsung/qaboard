@@ -1035,6 +1035,11 @@ export const Star = () => <svg width={11} height={11} viewBox="0 0 12 12" fill="
   <path d="M6.00 1.30L7.38 4.40L10.76 4.75L8.23 7.03L8.94 10.35L6.00 8.65L3.06 10.35L3.77 7.03L1.24 4.75L4.62 4.40z"/>
 </svg>;
 
+// To fold and close what's beside or under it
+export const Arrow = ({ to }) => <svg width="4" height="7" viewBox="0 0 4 7" shapeRendering="crispEdges" aria-hidden style={{ transform: { left: 'scaleX(-1)', down: 'rotate(90deg)' }[to] }}>
+  <path fill="currentColor" d="M0 0h1v7h-1zM1 1h1v5h-1zM2 2h1v3h-1zM3 3h1v1h-1z"/>
+</svg>;
+
 const menu = 'html[data-sim-palette]:not(.bp6-dark) #qa-sider';
 const image = (rows, colors) => `background-image: url("data:image/svg+xml,${encodeURIComponent(icon_svg(rows, colors))}")`;
 const rules = (icon, look) => `${icon} { ${look} }\n${icon} > svg { visibility: hidden; }`;

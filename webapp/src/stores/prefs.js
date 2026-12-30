@@ -45,6 +45,8 @@ export const usePrefsStore = create()(persist(
     // the window of a simulation's images: its input is 'large', 'small' or 'closed', and whether the area under the images shows (src/simulation/ImagesWindow.jsx)
     simulationInput: 'large',
     simulationAnalysis: true,
+    // the windows of a simulation that are closed: {blocks, params, images} => the side, 'left' or 'right' (src/simulation/Panels.jsx)
+    simulationClosed: {},
     // the images in the simulation: whether the input shows
     simulationPanelInput: true,
     // how lists of commits look: "comfortable" (a few lines per commit) or "compact" (one line per commit)
@@ -175,6 +177,7 @@ export const usePrefsStore = create()(persist(
     setTheme: theme => set({ theme }),
     setSimulationPalette: palette => set({ simulationPalette: palette }),
     setSimulationInput: size => set({ simulationInput: size }),
+    setSimulationClosed: closed => set({ simulationClosed: closed }),
     setSimulationPanelInput: shows => set({ simulationPanelInput: shows }),
     setSimulationAnalysis: shows => set({ simulationAnalysis: shows }),
     setSimulationLook: look => set({ simulationLook: look }),

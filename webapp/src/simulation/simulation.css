@@ -171,7 +171,7 @@ html.bp6-dark[data-sim-palette] .qa-sim-pair::before { background: var(--sim-tin
 @media (prefers-reduced-motion: reduce) { .qa-sim-pair::before { transition: none; } }
 
 .qa-sim[data-full-screen] { border-radius: 0; }
-.qa-sim-panels { display: grid; grid-template-columns: minmax(368px, 1fr) minmax(280px, 0.85fr) minmax(320px, 1.5fr); grid-template-rows: minmax(0, 1fr); gap: 3px; flex: 1; min-height: 300px; }
+.qa-sim-panels { display: grid; grid-template-columns: var(--columns); grid-template-rows: minmax(0, 1fr); gap: 3px; flex: 1; min-height: 300px; }
 .qa-sim-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--sim-shade); border-radius: var(--sim-round-window); }
 .qa-sim-panel > h3 { display: flex; align-items: baseline; gap: 8px; padding: 3px 8px; font: var(--sim-size)/16px var(--sim-font); }
 .qa-sim-panel > h3 small { font-size: var(--sim-size); color: color-mix(in srgb, var(--sim-text) 80%, transparent); }
@@ -346,7 +346,7 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 .qa-sim-status > * { display: flex; align-items: center; min-height: 24px; padding: 1px 10px; }
 /* the metrics share the width: a name, a field, and how it changed */
 .qa-sim-status > .qa-sim-metrics { flex: 1; flex-wrap: wrap; gap: 4px 24px; margin: 0; padding: 4px 8px; }
-.qa-sim-metrics > div { display: flex; flex: 1 1 210px; align-items: center; gap: 8px; max-width: 320px; }
+.qa-sim-metrics > div { display: flex; flex: 1 0 auto; min-width: 210px; align-items: center; gap: 8px; max-width: 320px; }
 .qa-sim-metrics dt { flex: none; font-weight: 400; color: var(--sim-text); }
 .qa-sim-metrics dd { flex: 1; min-width: 60px; margin: 0; padding: 0 5px; font: 400 var(--sim-size)/19px var(--sim-font); font-variant-numeric: tabular-nums; white-space: nowrap; background: var(--sim-field); border: 1px solid var(--sim-edge); border-right-color: var(--sim-line); border-bottom-color: var(--sim-line); border-radius: var(--sim-round); box-shadow: inset 1px 1px var(--sim-shade); }
 .qa-sim-metrics :is(dd.qa-sim-delta, dd.qa-sim-before) { flex: none; min-width: 0; padding: 0; background: none; border: 0; box-shadow: none; }
@@ -575,8 +575,16 @@ html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim .qiv-fields dd { border-right
 .qa-sim-take-out { display: flex; padding: 3px 6px; color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); cursor: pointer; }
 .qa-sim-take-out:hover { background: var(--sim-caption-end); }
 .qa-sim-take-out:active { box-shadow: var(--sim-sunken); }
-.qa-sim-panels[data-images-out] { grid-template-columns: minmax(368px, 1.15fr) minmax(280px, 1fr) 30px; }
 .qa-sim-images-out { flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; padding: 10px 6px; writing-mode: vertical-rl; font: var(--sim-size)/16px var(--sim-font); color: var(--sim-text); background: var(--sim-face); cursor: pointer; }
+/* a window closed to a strip: its caption, on its side */
+.qa-sim-panels > [hidden] { display: none; }
+.qa-sim-panels > .qa-sim-closed { align-self: stretch; }
+.qa-sim-close { padding: 4px 9px; }
+.qa-sim h3 > .qa-sim-close { align-self: center; margin: -2px 0; }
+.qa-sim-closed { flex-direction: row; align-items: center; gap: 8px; padding: 10px 6px; writing-mode: vertical-rl; white-space: nowrap; font: var(--sim-size)/16px var(--sim-font); color: var(--sim-text); background: var(--sim-page-input); cursor: pointer; }
+.qa-sim-closed small { overflow: hidden; text-overflow: ellipsis; font-size: var(--sim-size); color: color-mix(in srgb, var(--sim-text) 80%, transparent); }
+.qa-sim-closed > svg { flex: none; }
+.qa-sim-closed:hover { background: var(--sim-caption-end); }
 .qa-sim-images-out:hover { background: var(--sim-caption-end); }
 
 /* in the simulation, with little room: the input over the output, and the tools in a window at the right */
@@ -650,10 +658,10 @@ html[data-sim-palette] .qa-sim.qa-sim-side .qiv-sensor-tool > .qiv-button { widt
 
 /* narrow windows: one panel under the other, the page scrolls */
 @media (max-width: 1100px) {
-  .qa-sim-panels, .qa-sim-panels[data-images-out] { flex: none; grid-template: none / minmax(0, 1fr); }
+  .qa-sim-panels { flex: none; grid-template: none / minmax(0, 1fr); }
   .qa-sim-desk:not([data-full-screen]) { height: auto; }
   .qa-sim-side.qa-sim-side { position: sticky; top: 60px; align-self: flex-start; }
-  .qa-sim-images-out { writing-mode: horizontal-tb; }
+  :is(.qa-sim-images-out, .qa-sim-closed) { writing-mode: horizontal-tb; }
   .qa-sim-docked { min-height: 640px; }
   .qa-sim-panel:not(:last-child) .qa-sim-scroll { max-height: 45vh; }
 }

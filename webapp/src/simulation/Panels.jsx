@@ -1,0 +1,61 @@
+// The three windows of a simulation, side by side. Each closes to a strip at its side, and another takes its room: the
+// third doesn't move. One at least stays open. People find them as they left them (prefs).
+import { usePrefsStore } from "../stores/prefs";
+import { Arrow } from "./PixelIcons";
+
+const names = ['blocks', 'params', 'images'];
+// their widths: at least, and their part of the rest
+const widths = { blocks: [368, 1], params: [280, 0.85], images: [320, 1.5] };
+// which one takes the room of a closed one, the first that is open. Parameters: the one it goes away from
+const takers = { blocks: ['images', 'params'], images: ['params', 'blocks'], left: ['images', 'blocks'], right: ['blocks', 'images'] };
+
+/** `closed`: {blocks, params, images} => the side it's closed to, or nothing */
+export const columns_of = closed => {
+  const parts = Object.fromEntries(names.map(name => [name, widths[name][1]]));
+  for (const name of names.filter(name => closed[name])) {
+    const taker = takers[name === 'params' ? closed.params : name].find(other => !closed[other]);
+    parts[taker] += widths[name][1];
+  }
+  return names.map(name => closed[name] ? '30px' : `minmax(${widths[name][0]}px, ${parts[name]}fr)`).join(' ');
+};
+
+/** `images_out`: the images are in their own window, a strip stands for them */
+export const usePanels = images_out => {
+  const saved = usePrefsStore(state => state.simulationClosed);
+  const save = usePrefsStore(state => state.setSimulationClosed);
+  const wanted = { ...saved, images: images_out ? 'right' : saved.images };
+  // (e.g. the two others were closed, then the images went to their window)
+  const closed = names.every(name => wanted[name]) ? { ...wanted, params: null } : wanted;
+  const change = (name, side) => {
+    save({ ...saved, params: closed.params, [name]: side });
+    // the focus goes on with what takes the button's place
+    setTimeout(() => document.querySelector(side ? `.qa-sim-closed[data-panel="${name}"]` : `.qa-sim-close[data-panel="${name}"]`)?.focus());
+  };
+  return {
+    closed,
+    columns: columns_of(closed),
+    can_close: names.filter(name => !closed[name]).length > 1,
+    close: change,
+    open: name => change(name, null),
+  };
+};
+
+/** The arrow in a window's caption, to the side it closes to */
+export const CloseArrow = ({ panels, name, label, to }) => panels.can_close && <button
+  type="button"
+  className="qa-sim-take-out qa-sim-close"
+  data-panel={name}
+  aria-label={`Close ${label} to the ${to}`}
+  title={`Close ${label} to the ${to}`}
+  onClick={() => panels.close(name, to)}
+><Arrow to={to}/></button>;
+
+/** What stays of a window that is closed: a click opens it */
+export const ClosedPanel = ({ panels, name, label, children }) => <button
+  type="button"
+  className="qa-sim-panel qa-sim-closed"
+  data-panel={name}
+  aria-label={`Open ${label}`}
+  title={`Open ${label}`}
+  onClick={() => panels.open(name)}
+><Arrow to={panels.closed[name] === 'left' ? 'right' : 'left'}/><span>{label}</span>{children}</button>;

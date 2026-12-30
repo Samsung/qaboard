@@ -24,6 +24,7 @@ import { close_simulation, find_run, same_value, simulation_batches, simulation_
 import { ListScroll } from "./ListScroll";
 import { BlockList } from "./BlockList";
 import { BlockParams } from "./BlockParams";
+import { CloseArrow, ClosedPanel, usePanels } from "./Panels";
 import { PalettePicker, useLook, usePalette } from "./Palette";
 import { PixelIcons } from "./PixelIcons";
 import { RunHistory } from "./RunHistory";
@@ -186,6 +187,8 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
     view: { ...view, controls: { image_mode, image_diff, diff } },
     onChange: ({ pick, controls: changes }) => pick ? onPick(pick) : onControlsChange(changes),
   });
+  const panels = usePanels(images_window.is_open);
+  const { closed } = panels;
   const openImagesWindow = () => {
     if (!images_window.open()) toaster.show({ message: 'The browser blocked the window: allow pop-ups for this site, then try again', intent: Intent.WARNING, timeout: 10000 }, 'simulation-images');
   };
@@ -245,9 +248,11 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
           />
         </div>
       </div>
-      <div className="qa-sim-panels" data-images-out={images_window.is_open || undefined}>
-        <div className="qa-sim-panel">
-          <h3>Blocks</h3>
+      <div className="qa-sim-panels" style={{ '--columns': panels.columns }}>
+        {/* (closed, these two are only hidden: they keep the sub-chains people folded, how far they scrolled...) */}
+        {closed.blocks && <ClosedPanel panels={panels} name="blocks" label="Blocks"/>}
+        <div className="qa-sim-panel" hidden={!!closed.blocks}>
+          <h3>Blocks <span className="qa-sim-take-outs"><CloseArrow panels={panels} name="blocks" label="Blocks" to="left"/></span></h3>
           <ListScroll>
             {blocks.length > 0 ? <BlockList blocks={blocks} has_streams={has_streams} selected={selected} onSelect={index => setSelectedId(blocks[index]?.id ?? false)} edited_blocks={edited_blocks}
               onStop={stop && (block => edit(stop, block?.id ?? ''))}
@@ -256,8 +261,15 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
               : <Missing {...{ user, loading, pending, error: error ?? catalog.errors[0] ?? answered.warnings[0] }}/>}
           </ListScroll>
         </div>
-        <div className="qa-sim-panel">
-          <h3>Parameters {block && <small>{block.name}</small>}</h3>
+        {closed.params && <ClosedPanel panels={panels} name="params" label="Parameters">{block && <small>{block.name}</small>}</ClosedPanel>}
+        <div className="qa-sim-panel" hidden={!!closed.params}>
+          <h3>
+            Parameters {block && <small>{block.name}</small>}
+            <span className="qa-sim-take-outs">
+              <CloseArrow panels={panels} name="params" label="Parameters" to="left"/>
+              <CloseArrow panels={panels} name="params" label="Parameters" to="right"/>
+            </span>
+          </h3>
           <div className="qa-sim-scroll">
             {block && <BlockParams key={block.id} block={block} values={values} originals={originals} edits={edits} onEdit={edit} onReset={reset}/>}
             {!block && blocks.length > 0 && <p className="qa-sim-note">Select a block to see its parameters.</p>}
@@ -266,8 +278,9 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
         {images_window.is_open ? <button type="button" className="qa-sim-panel qa-sim-images-out" title="Close the images' window and put them back here" onClick={images_window.close}>
           <Icon icon="import" size={14}/>
           <span>Bring the images back</span>
-        </button> : <div className="qa-sim-panel">
+        </button> : closed.images ? <ClosedPanel panels={panels} name="images" label="Images">{block && <small>{block.name}</small>}</ClosedPanel> : <div className="qa-sim-panel">
           <h3>
+            <CloseArrow panels={panels} name="images" label="Images" to="right"/>
             Images {block && <small>{block.name}</small>}
             <span className="qa-sim-take-outs">
               <button type="button" className="qa-sim-take-out" aria-label="Open the images in their own window" title="Open the images in their own window, e.g. on another screen" onClick={openImagesWindow}><Icon icon="share" size={12}/></button>
@@ -296,8 +309,8 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
         {ready && shown_metrics.choices.length > 0 && <MetricsSettings project={project} available_metrics={metrics.available_metrics} {...shown_metrics}/>}
       </div>
     </div>
-    {/* a window of its own, as high as the simulation. Not when the images are in theirs, with their tools */}
-    {!images_window.is_open && <aside className="qa-sim qa-sim-side" aria-label="Tools of the images">
+    {/* a window of its own, as high as the simulation. Not when the images are in theirs, with their tools, or closed */}
+    {!closed.images && <aside className="qa-sim qa-sim-side" aria-label="Tools of the images">
       <div className="qa-sim-panel">
         <h3>Tools</h3>
         <div className="qa-sim-tools" ref={setTools}/>

@@ -9,7 +9,7 @@ import { is_running } from "../runs/runStatus";
 import { usePrefsStore } from "../stores/prefs";
 import { ImageViewerOutside } from "../viewers/images/outside";
 import { PalettePicker, tile_colors } from "./Palette";
-import { PixelSign } from "./PixelIcons";
+import { Arrow, PixelSign } from "./PixelIcons";
 import { OnlyTheseRuns, StreamFile, StreamImages, StreamTabs, has_files, pick_key, shownStream, useCardProps } from "./StreamImages";
 import { useSimulationView } from "./imagesWindow";
 import { useWindowSize } from "./useWindowSize";
@@ -115,9 +115,6 @@ const Frame = ({ title, name, selected, onSelect, outside, after, on_sheet, tile
   </section>;
 };
 
-const Arrow = ({ to }) => <svg width="4" height="7" viewBox="0 0 4 7" shapeRendering="crispEdges" aria-hidden style={{ transform: { left: 'scaleX(-1)', down: 'rotate(90deg)' }[to] }}>
-  <path fill="currentColor" d="M0 0h1v7h-1zM1 1h1v5h-1zM2 2h1v3h-1zM3 3h1v1h-1z"/>
-</svg>;
 
 const Images = ({ project, commit, output, original, label, block, inputs, picks, onPick, palette, controls, onControlsChange }) => {
   const card_props = useCardProps({ project, commit, output, original, label, palette, controls, onControlsChange });
