@@ -21,7 +21,7 @@ import { full_date, relative } from "./dates";
 import { toaster } from "../toaster";
 import { plural_number } from "../utils/plural";
 import { LABEL_COLORS } from "../viewers/media/media";
-import { clampRect, sameRect } from "../image-viewer/regionEditing";
+import { clampRect, sameRect, snapRect } from "../image-viewer/regionEditing";
 import { usePrefsStore } from "../stores/prefs";
 import { isGroupShown } from "../viewers/images/regionProviders";
 import {
@@ -492,7 +492,8 @@ const RectFields = ({ annotation, onChange, disabled }) => {
   const bounds = annotation.image_width && annotation.image_height ? { width: annotation.image_width, height: annotation.image_height } : null;
   const commit = key => value => {
     const current = { x: annotation.x, y: annotation.y, w: annotation.w, h: annotation.h };
-    const typed = { ...current, [key]: value };
+    // imported boxes can have decimals: edited here, a box is on whole pixels
+    const typed = snapRect({ ...current, [key]: value });
     const rect = clampRect(typed, bounds);
     setNote(!sameRect(rect, typed) ? `Kept inside the image (${bounds.width}×${bounds.height}): ${rect.w}×${rect.h} at (${rect.x}, ${rect.y})` : null);
     const changes = Object.fromEntries(Object.entries(rect).filter(([k, v]) => current[k] !== v));

@@ -15,7 +15,7 @@ from typing import Optional, List, Tuple
 
 # is_visible_to: re-exported for the API, like is_shared and is_owner
 from ..access.policy import prefixes
-from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, clean_times, MAX_NAME, REGION_COORDINATES, REGION_TIMES  # noqa: F401
+from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, clean_times, clean_pixels, goes_out, MAX_NAME, REGION_COORDINATES, REGION_TIMES  # noqa: F401
 from qaboard.matching import REGION_TYPES
 
 
@@ -123,13 +123,13 @@ def region_type(value: dict) -> str:
 
 
 def inside(region: dict, width: Optional[int], height: Optional[int]):
-  if width is not None and height is not None and (region['x'] + region['w'] > width or region['y'] + region['h'] > height):
+  if width is not None and height is not None and goes_out(region, width, height):
     raise FactError(f"The box goes out of the image ({width}x{height}): x + w and y + h are at most its width and height", reason='invalid_region')
 
 
 def clean_region(value, current: Optional[dict] = None) -> dict:
   """
-  {type: 'bbox', x, y, w, h} (integers, w, h > 0) and {image_width, image_height} (both or none) from `value`: all of x, y, w, h,
+  {type: 'bbox', x, y, w, h} (w, h > 0) and {image_width, image_height} (both or none) from `value`: all of x, y, w, h,
   or with `current` (the region edited) those sent; edits keep the size it was drawn on. Inside the image when its
   size is known.
   {type: 'interval', start, end} (seconds) the same way, with or without a box: x, y, w, h all null take it off.
@@ -153,9 +153,9 @@ def clean_region(value, current: Optional[dict] = None) -> dict:
       current = None  # its box goes, or is new
     if not sent and current is None:
       return region  # the whole picture: no size to say
-  for key, minimum in (('x', 0), ('y', 0), ('w', 1), ('h', 1)):
+  for key in REGION_COORDINATES:
     if value.get(key) is not None:
-      region[key] = integer(value[key], key, minimum)
+      region[key] = clean_pixels(value[key], key, error=FactError)
     elif current is None:
       raise FactError(f"`region.{key}` is required: x, y, w, h in the input's pixels{', or none of them for the whole picture' if kind == 'interval' else ''}", reason='invalid_region')
     else:

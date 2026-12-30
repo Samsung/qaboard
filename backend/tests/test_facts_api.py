@@ -126,7 +126,7 @@ def test_regions():
   from backend.inputs.facts import clean_region, with_input_size, FactError
   assert clean_region({'x': 0, 'y': 1, 'w': 2, 'h': 3.0}) == {'type': 'bbox', 'x': 0, 'y': 1, 'w': 2, 'h': 3}
   assert clean_region({'x': 0, 'y': 0, 'w': 640, 'h': 480, 'image_width': 640, 'image_height': 480})['image_width'] == 640
-  for region in ({'x': 0, 'y': 0, 'w': 0, 'h': 1}, {'x': -1, 'y': 0, 'w': 1, 'h': 1}, {'x': 0.5, 'y': 0, 'w': 1, 'h': 1},
+  for region in ({'x': 0, 'y': 0, 'w': 0, 'h': 1}, {'x': -1, 'y': 0, 'w': 1, 'h': 1}, {'x': 0, 'y': 0, 'w': 0.001, 'h': 1},
                  {'x': True, 'y': 0, 'w': 1, 'h': 1}, {'x': '1', 'y': 0, 'w': 1, 'h': 1}, {'y': 0, 'w': 1, 'h': 1},
                  {'x': 1, 'y': 0, 'w': 640, 'h': 1, 'image_width': 640, 'image_height': 480},
                  {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'image_width': 640}, {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'image_width': 0, 'image_height': 1},
@@ -140,6 +140,11 @@ def test_regions():
     clean_region({'x': 611}, current)
   assert clean_region({'w': 5, 'image_width': 10, 'image_height': 10}, current) == {**REGION, 'w': 5}
   assert clean_region({'x': 10**6 - 10}, {'x': 0, 'y': 0, 'w': 1, 'h': 1}) == {'type': 'bbox', 'x': 10**6 - 10, 'y': 0, 'w': 1, 'h': 1}
+  # datasets' boxes aren't on whole pixels: kept to 1/100th, whole numbers always written the same way
+  assert clean_region({'x': 1.005, 'y': 2.0, 'w': 3.14159, 'h': 0.5}) == {'type': 'bbox', 'x': 1.0, 'y': 2, 'w': 3.14, 'h': 0.5}
+  assert all(isinstance(clean_region({'x': 2.0, 'y': 2, 'w': 3.0, 'h': 4})[key], int) for key in 'xywh')
+  # to the edge of the image, once both numbers are rounded
+  assert clean_region({'x': 630.335, 'y': 0, 'w': 9.665, 'h': 1, 'image_width': 640, 'image_height': 480})['w'] in (9.66, 9.67)
   # the input's size, as the server recorded it
   assert with_input_size({'x': 0, 'y': 0, 'w': 1, 'h': 1}, 640, 480) == {'x': 0, 'y': 0, 'w': 1, 'h': 1, 'image_width': 640, 'image_height': 480}
   assert with_input_size({'x': 0, 'y': 0, 'w': 1, 'h': 1}, None, None) == {'x': 0, 'y': 0, 'w': 1, 'h': 1}
@@ -183,7 +188,7 @@ def test_intervals():
     assert clean({**time, **box, **size}) == {**time, **box, **size}
     assert clean({**time, **dict.fromkeys('xywh')}) == clean({**time, **size}) == time
     for bad in ({'start': None}, {'end': None}, {'start': -0.1}, {'start': 15}, {'start': 16}, {'start': '12'}, {'start': True}, {'start': float('nan')},
-                {'end': float('inf')}, {'end': 1e8}, {'end': 12.4000001}, {'x': 1}, {'x': 1, 'y': 1, 'w': 1}, {**box, 'w': 0}, {**box, 'x': 1.5},
+                {'end': float('inf')}, {'end': 1e8}, {'end': 12.4000001}, {'x': 1}, {'x': 1, 'y': 1, 'w': 1}, {**box, 'w': 0}, {**box, 'w': 0.001}, {**box, 'x': '1.5'}, {**box, 'x': True}, {**box, 'x': float('nan')},
                 {**box, 'image_width': 640}, {**box, 'x': 639, **size}, {'frames': 3}):
       with pytest.raises(error) as e:
         clean({**time, **bad})
