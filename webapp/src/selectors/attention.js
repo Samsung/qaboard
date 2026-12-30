@@ -25,8 +25,8 @@ export const attention_kinds = {
   improved: { label: 'Improved' },
   // its area was redrawn since the reference ran, or it's another one: the numbers are about two crops
   area: { label: 'Not the same area' },
-  // someone changed the annotations that both used since the reference ran: the numbers are against two ground truths
-  annotations: { label: 'Annotations changed' },
+  // someone changed the annotations since the reference ran, or it got others: the numbers are against two ground truths
+  annotations: { label: 'Not the same annotations' },
   // no matching run in the reference: a new test, another configuration...
   unmatched: { label: 'Without a reference run' },
   // they have a reference run, but no metric in common: nothing says whether they changed

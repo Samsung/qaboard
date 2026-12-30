@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..evidence import answers as evidence
 from ..key_metrics import AUTOMATIC_METRICS, with_key_metrics
+from ..matching import is_comparable
 from ..tolerance import within_tolerance
 from ..evidence.base import Api, reference_ref, run_ref
 
@@ -109,6 +110,8 @@ class Facts:
   itself: bool = False
   # of those of other settings, compared with a run that others are compared with too: a tuning's, or a new configuration's. Not the same test
   unlike: int = 0
+  # that worked, like their reference run, and aren't compared with it: they didn't get the same annotations (is_comparable in qaboard/matching.py)
+  not_compared: int = 0
   # what changed in the settings of the others, e.g. "prompt v3 instead of v2", or only their names: "prompt, model"
   settings_change: Optional[str] = None
   metrics: List[MetricFacts] = field(default_factory=list)
@@ -388,6 +391,7 @@ def facts_of(api: Api, selection: evidence.Selection, metrics: Optional[Dict[str
   differences = {t['id']: change for t in tests if (change := settings_change(t))}
   shared = Counter(t.get('reference_id') for t in tests)
   unlike = {t['id'] for t in tests if t['id'] in differences and shared[t['reference_id']] > 1}
+  not_compared = {t['id'] for t in tests if t['id'] not in unlike and not is_comparable(t) and not t.get('is_failed') and not t.get('reference_is_failed')}
   # the page asks for the commit it compares with, that can be a milestone or an old commit: its branch isn't its name, and the
   # page says above which it is
   ref_name = str(ref.get('name') or 'its reference')
@@ -403,7 +407,7 @@ def facts_of(api: Api, selection: evidence.Selection, metrics: Optional[Dict[str
     known_failures=sum(f['reference_failed'] is True for f in data['failures']), misses=data['missed'], new_misses=data['new_misses'],
     new_miss_reasons=list(dict.fromkeys(m['reason'] for m in data['misses'] if m['reference_missed'] is False))[:3],
     added=data['unmatched'], removed=max(0, ref_runs.get('total', 0) - len(matched)) if complete and same_label else 0,
-    other_settings=len(differences), unlike=len(unlike), settings_change=common_change([change for id_, change in differences.items() if id_ not in unlike]),
+    other_settings=len(differences), unlike=len(unlike), not_compared=len(not_compared), settings_change=common_change([change for id_, change in differences.items() if id_ not in unlike]),
     itself=same_label and commit.get('id') is not None and commit.get('id') == ref.get('id'),
     passed_after_retry=sum((commit.get('reruns') or {}).get(k, 0) for k in ('after_failure', 'after_unfinished')),
   )
@@ -418,7 +422,7 @@ def facts_of(api: Api, selection: evidence.Selection, metrics: Optional[Dict[str
     # with a tolerance, the project said which changes of this time matter
     time = is_time(key, info.get('suffix') or '') and info.get('tolerance') is None
     threshold = SMALL_TIME_CHANGE if time else SMALL_CHANGE
-    changes = changes_of([t for t in tests if t['id'] not in unlike], key, info, threshold, traits)
+    changes = changes_of([t for t in tests if t['id'] not in unlike and t['id'] not in not_compared], key, info, threshold, traits)
     if not changes:
       continue
     worse = sorted((c for c in changes if c.gain < 0 and not c.small), key=lambda c: -c.size)

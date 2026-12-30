@@ -124,7 +124,7 @@ export const side_warning = run => {
   const kinds = warned_kinds(run);
   if (kinds.length === 0) return null;
   if (kinds.length === 1 && kinds[0] === 'region') return area_change(run.mismatch);
-  if (kinds.length === 1 && kinds[0] === 'annotations') return 'annotations changed';
+  if (kinds.length === 1 && kinds[0] === 'annotations') return 'other annotations';
   return `≠ ${kinds.length === 1 ? difference_names[kinds[0]] : 'settings'}`;
 };
 

@@ -82,10 +82,10 @@ export const FailedRuns = ({ failed, counts, onChange }) => {
   </span>;
 };
 
-// The runs whose region was redrawn, or whose annotations were changed, since the reference ran: the same code would give other numbers
+// The runs whose region was redrawn since the reference ran, or that didn't get the same annotations: the same code would give other numbers
 export const NotComparable = ({ count, reference_label }) => count > 0 && <span className={styles.counted}
-  title={`Someone changed their annotations since ${reference_label} ran, so the same code would give other numbers. Run ${reference_label} again to compare them.`}>
-  {plural(count, 'run')} not compared: annotations changed
+  title={`They didn't get the same annotations as in ${reference_label}, so the same code would give other numbers: someone changed them since, or their batch asks for others. Each run says which.`}>
+  {plural(count, 'run')} not compared: other annotations
 </span>;
 
 // Which runs the numbers count: the new ones and the reference's matched with them, or all of them. Only when it matters:

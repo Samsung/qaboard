@@ -11,7 +11,7 @@ thousands, all over the table since runs of many batches come at once.
 - `compact()` replaces the rows of a batch by their sum, or by nothing for batches without runs. The jobs worker calls it
   all the time (jobs/worker.py). If it's down, counts are still right, and reads get slower as rows add up.
 - `fingerprint` sums a hash of each run whose metrics are aggregated (its id and its metrics): the aggregates kept in
-  Redis are for a fingerprint (Batch._cached_aggregates). It depends on the runs only, not on how they got there.
+  Redis are for a fingerprint (Batch._cached). It depends on the runs only, not on how they got there.
 - `batch_run_counts_fill(after, until)` compares the counts of the batches with after < id <= until to their runs, and
   adds what's missing. The migration c7e9a1b3d5f8 calls it for the runs from before. It repairs too, e.g. after someone
   changed runs with triggers disabled: SELECT batch_run_counts_fill(0, (SELECT max(id) FROM batches)). It can run at

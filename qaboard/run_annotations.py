@@ -19,10 +19,12 @@ import hashlib
 import json
 import os
 import posixpath
+import uuid
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -197,7 +199,7 @@ def with_annotations(asked: Asked | None, contexts: Iterable['RunContext'], qato
     yield from (replace(context, extra_parameters={**context.extra_parameters, **parameter}) for context in contexts)
     return
   contexts = list(contexts)
-  found = annotations_on(contexts, asked, qatools_config) if contexts else {}
+  found = _kept_or(annotations_on, contexts, asked, qatools_config) if contexts else {}
   made = 0
   for context in contexts:
     on_input = found.get(name_of(context), [])
@@ -218,6 +220,32 @@ def with_annotations(asked: Asked | None, contexts: Iterable['RunContext'], qato
     labels = f" labeled {names(asked.labels)}" if asked.labels else ''
     warning(f'The batch "{batch}" has no annotations{labels} from {names(asked.sets)} on its {inputs}' + (': no runs.' if not made else '.'),
             hint="Check the labels, and that the regions are on these files, as the project's runs name them." if labels else "Check that the regions are on these files, as the project's runs name them.")
+
+
+# `qa optimize` sets it for the `qa batch` of its iterations: a folder where the first one to need a batch's annotations saves them, next to the search
+KEPT_ENV = 'QA_ANNOTATIONS_KEPT_IN'
+
+
+def _kept_or(read: Callable[..., dict[str, list[dict[str, Any]]]], contexts: Sequence['RunContext'], asked: Asked, qatools_config) -> dict[str, list[dict[str, Any]]]:
+  """The annotations a search started with, so that its evaluations are all scored against the same ones, whatever people change meanwhile. Else read now"""
+  if not (folder := os.environ.get(KEPT_ENV)):
+    return read(contexts, asked, qatools_config)
+  question = json.dumps([asdict(asked), sorted({name_of(context) for context in contexts})], sort_keys=True, default=str)
+  kept = Path(folder) / f'{hashlib.sha256(question.encode()).hexdigest()[:32]}.json'
+  if not kept.exists():
+    found = read(contexts, asked, qatools_config)
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    mine = kept.with_name(f'{kept.stem}.{uuid.uuid4().hex}.tmp')
+    mine.write_text(json.dumps(found), encoding='utf-8')
+    try:
+      # iterations can start together: they all use what the first one saved
+      os.link(mine, kept)
+    except FileExistsError:
+      pass
+    except OSError:  # no links on this storage
+      os.replace(mine, kept)
+    mine.unlink(missing_ok=True)
+  return json.loads(kept.read_text(encoding='utf-8'))
 
 
 def of_gone_annotations(runs: Sequence[tuple[str | None, str, Mapping]], known: Iterable[Mapping]) -> list[str]:
@@ -345,32 +373,98 @@ def from_option(value: str) -> tuple[dict | None, list[dict] | None]:
 
 # ---------------------------------------------------------------------------- comparisons
 
-def annotations_change(run: Mapping, reference: Mapping) -> dict[str, int] | None:
+def annotations_change(run: Mapping, reference: Mapping) -> dict[str, Any] | None:
   """
-  How the annotations of a run differ from its reference run's (dicts like the API's): {added, removed, changed}, None when they had the same, or when one of
-  them had none. A run about a region only counts those that overlap it: a box moved elsewhere in the image doesn't change what's there.
-  {} when they differ but one has more than what we keep. Like the web app's (webapp/src/utils/annotationsChange.js), tested on
-  tests/fixtures/annotations-change.json
+  How the annotations of a run differ from its reference run's (dicts like the API's), None when they got the same, or both none:
+  - {added, removed, changed}: how many. An annotation is the same when it says the same, whatever its id: a set imported again under another name is no
+    change. A run about a region only counts those that overlap it: a box moved elsewhere in the image doesn't change what's there
+  - {asked: True, added, removed, changed}: their batches ask for other sets or labels. Running the reference again changes nothing
+  - {only: 'run'} or {only: 'reference'}: the other one got none, its score is against nothing
+  - {} (or {asked: True}) when they differ but one has more than what we keep
+  Like the web app's (webapp/src/utils/annotationsChange.js), tested on tests/fixtures/annotations-change.json
   """
-  data, before = run.get('data') or {}, reference.get('data') or {}
-  used, used_before = data.get('annotations_used'), before.get('annotations_used')
-  if not isinstance(used, Mapping) or not isinstance(used_before, Mapping) or (used.get('version'), used.get('digest')) == (used_before.get('version'), used_before.get('digest')):
+  used, used_before = _used(run), _used(reference)
+  if used is None and used_before is None:
     return None
-  listed, listed_before = data.get('annotations') or [], before.get('annotations') or []
+  if used is None or used_before is None:
+    marked, other = (run, reference) if used_before is None else (reference, run)
+    # not a run (the server always gives their `data`), or it didn't say yet
+    if not isinstance(other.get('data'), Mapping) or other.get('is_pending'):
+      return None
+    # a crop of what someone marked, compared with a crop of the same place: the region is all they got
+    return None if _is_a_crop(marked) else {'only': 'run' if marked is run else 'reference'}
+  if (used.get('version'), used.get('digest')) == (used_before.get('version'), used_before.get('digest')):
+    return None
+  asked, asked_before = ((r.get('extra_parameters') or {}).get(INPUT_ANNOTATIONS) for r in (run, reference))
+  other_question = {'asked': True} if isinstance(asked, Mapping) and isinstance(asked_before, Mapping) and asked != asked_before else {}
+  listed, listed_before = _listed(run), _listed(reference)
   if len(listed) != used.get('count') or len(listed_before) != used_before.get('count'):
-    return {}
+    return other_question
   about = (run.get('extra_parameters') or {}).get(INPUT_REGION)
-  now, then = ({a.get('id'): _content(a) for a in found} for found in (listed, listed_before))
   if is_region(about):
-    near = {a.get('id') for a in (*listed, *listed_before) if not is_region(a.get('region')) or regions_overlap(a['region'], about)}
-    now, then = ({id: said for id, said in found.items() if id in near} for found in (now, then))
-  change = {
-    'added': len(now.keys() - then.keys()), 'removed': len(then.keys() - now.keys()),
-    'changed': sum(now[id] != then[id] for id in now.keys() & then.keys()),
-  }
-  return change if any(change.values()) else None
+    # one that left the region counts, on both sides
+    is_near = lambda a: not is_region(a.get('region')) or regions_overlap(a['region'], about)  # noqa: E731
+    ids = {a.get('id') for a in (*listed, *listed_before) if is_near(a)} - {None}
+    listed, listed_before = ([a for a in some if a.get('id') in ids or is_near(a)] for some in (listed, listed_before))
+  # those that say the same are the same: with the same id first, then any
+  now, then = (Counter((a.get('id'), json.dumps({**(_content(a) or {}), 'id': None}, sort_keys=True)) for a in some) for some in (listed, listed_before))
+  now, then = now - then, then - now
+  texts, texts_before = (Counter(text for _, text in some.elements()) for some in (now, then))
+  nb_now, nb_then = (texts - texts_before).total(), (texts_before - texts).total()
+  # of the others, those with the same id are one that changed
+  same_text = texts & texts_before
+  ids, ids_before = ({id for id, text in some if id is not None and not same_text[text]} for some in (now, then))
+  changed = min(len(ids & ids_before), nb_now, nb_then)
+  change = {'added': nb_now - changed, 'removed': nb_then - changed, 'changed': changed}
+  return {**other_question, **change} if any(change.values()) else None
 
 
-def change_words(change: Mapping[str, int]) -> str:
+def _listed(run: Mapping) -> list[Mapping]:
+  return (run.get('data') or {}).get('annotations') or []
+
+
+def _used(run: Mapping) -> Mapping | None:
+  """What the run says of the annotations it got (told())"""
+  used = (run.get('data') or {}).get('annotations_used')
+  return used if isinstance(used, Mapping) else None
+
+
+def _is_a_crop(run: Mapping) -> bool:
+  """Whether the only annotation it got is the region it's about, and nobody asked to score it against some"""
+  parameters, listed = run.get('extra_parameters') or {}, _listed(run)
+  about = parameters.get(INPUT_REGION)
+  if INPUT_ANNOTATIONS in parameters or not is_region(about) or not (len(listed) == (_used(run) or {}).get('count') == 1):
+    return False
+  region = listed[0].get('region') or {}
+  return all(region.get(key) == about.get(key) for key in ('x', 'y', 'w', 'h', 'start', 'end'))
+
+
+def change_words(change: Mapping[str, Any]) -> str:
   """2 added, 1 changed"""
-  return ', '.join(f"{change[key]} {key}" for key in ('added', 'removed', 'changed') if change.get(key)) or 'they differ'
+  if only := change.get('only'):
+    return 'the reference has none' if only == 'run' else 'only the reference has some'
+  counts = ', '.join(f"{change[key]} {key}" for key in ('added', 'removed', 'changed') if change.get(key))
+  return ': '.join(filter(None, ['other sets or labels', counts])) if change.get('asked') else counts or 'they differ'
+
+
+# Why the numbers of a run and its reference run aren't compared, by kind_of_change: of a run, of several, and what to do. The web app's: utils/annotationsChange.js
+NOT_COMPARED = {
+  'changed': ("its annotations changed since the reference ran", "their annotations changed since the reference ran", "Run the reference again to compare them"),
+  'asked': ("its batch asks for other annotations than the reference's", "their batches ask for other annotations than the reference's",
+            "Run the reference with the same sets and labels to compare them"),
+  'run': ("it was scored against annotations, its reference run wasn't", "they were scored against annotations, their reference runs weren't",
+          "Run the reference with the same annotations to compare them"),
+  'reference': ("its reference run was scored against annotations, it wasn't", "their reference runs were scored against annotations, they weren't",
+                "Run them with the same annotations as the reference to compare them"),
+}
+
+
+def used_by(run: Mapping) -> tuple | None:
+  """What tells the annotations of a run from another's: (version, digest), None when it got none"""
+  used = _used(run)
+  return (used.get('version'), used.get('digest')) if used else None
+
+
+def kind_of_change(change: Mapping[str, Any] | None) -> str:
+  """changed (also when their region was redrawn: no change of annotations), asked, run, reference: the keys of NOT_COMPARED"""
+  return (change or {}).get('only') or ('asked' if (change or {}).get('asked') else 'changed')

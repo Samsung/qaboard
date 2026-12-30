@@ -292,6 +292,18 @@ class TestCompare(FakeServer):
     with mock.patch.object(fake, 'compare_answer', return_value=older):
       self.assertNotIn('targets', evidence.compare(self.api, self.selection()).text)
 
+  def test_misses_with_other_annotations_than_the_reference_arent_new(self):
+    comparison = fake.compare_answer()
+    missed, asked = [t for t in comparison['tests'] if t['reference_id'] and not t['is_failed'] and t['metrics']][:2]
+    missed.update(missed=[{'reason': 'a face is missing'}], reference_missed=None, annotations_changed={'added': 1, 'removed': 0, 'changed': 0})
+    asked.update(annotations_changed={'asked': True, 'added': 0, 'removed': 2, 'changed': 0})
+    with mock.patch.object(fake, 'compare_answer', return_value=comparison):
+      answer = evidence.compare(self.api, self.selection())
+    self.assertEqual((answer.data['missed'], answer.data['new_misses'], answer.data['misses'][0]['reference_missed']), (1, 0, None))
+    self.assertIn("`a face is missing`, not compared with the reference's", answer.text)
+    self.assertIn('1 test(s) aren\'t compared with their reference run: their annotations changed since the reference ran. Run the reference again', answer.text)
+    self.assertIn('other sets or labels: 2 removed', answer.text)
+
   def test_misses_the_reference_has_too(self):
     psnr, ssim, reason = {'metric': 'psnr', 'value': 1, 'target': 30, 'smaller_is_better': False}, {'metric': 'ssim', 'value': 0, 'target': 1, 'smaller_is_better': False}, {'reason': 'too dark'}
     for missed, reference_missed, ref, expected in [
@@ -403,7 +415,7 @@ class TestRuns(FakeServer):
     used = lambda label: {'data': {'annotations': [{'id': 'a', 'labels': [label]}], 'annotations_used': {'version': 1, 'digest': label, 'count': 1}}}
     with mock.patch.dict(fake.NEW_OUTPUTS, {2: {**fake.NEW_OUTPUTS[2], **used('van')}}), mock.patch.dict(fake.REF_OUTPUTS, {12: {**fake.REF_OUTPUTS[12], **used('car')}}):
       answer = evidence_runs.look_at_run(self.api, 2, 12)
-    self.assertIn("didn't get the same annotations, someone changed them since (1 changed): their numbers aren't compared", answer.text)
+    self.assertIn("numbers aren't compared with its reference's: its annotations changed since the reference ran (1 changed). Run the reference again", answer.text)
     self.assertIn('| `psnr` | higher | 28 dB | 25 dB | - | - |', answer.text.replace('.00', ''))
 
   def test_why_a_run_failed(self):
@@ -456,6 +468,33 @@ class TestRuns(FakeServer):
     self.assertEqual((answer.data['tests'], answer.data['reference']['tests'], answer.data['reference']['metrics']['psnr']), (2, 1, 29.0))
     self.assertEqual(answer.data['combinations'][0]['metrics_in_reference']['psnr'], 31.0)
     self.assertIn('on the 1 of these tests it ran', answer.text)
+
+  def test_the_best_runs_can_be_scored_against_other_annotations(self):
+    find = lambda **more: evidence_runs.find_runs(self.api, fake.PROJECT, input='night/02', **more).text
+    self.assertNotIn('annotations', find(sort_by='psnr'))
+    used = {'data': {'annotations_used': {'version': 1, 'digest': 'a', 'count': 1}}}
+    with mock.patch.dict(fake.NEW_OUTPUTS, {2: {**fake.NEW_OUTPUTS[2], **used}}):
+      self.assertIn("1 input(s) have runs scored against other annotations than the others'", find(sort_by='psnr'))
+      self.assertNotIn('annotations', find())
+
+  def test_each_region_of_an_input_is_a_test(self):
+    # the hard region counts as much as the easy one, whatever ran last
+    outputs = {}
+    for id, x, threshold, psnr in ((1, 0, 1, 40), (2, 50, 1, 10), (3, 0, 2, 30), (4, 50, 2, 30)):
+      outputs[id] = {**fake.output(id, 'night/01', {'psnr': psnr}), 'extra_parameters': {'threshold': threshold, 'input_region': {'x': x, 'y': 0, 'w': 9, 'h': 9}}}
+    with mock.patch.dict(fake.TUNING_OUTPUTS, outputs, clear=True):
+      data = evidence_runs.tuning_results(self.api, self.selection(label=fake.TUNING)).data
+    self.assertEqual((data['params'], data['tests']), (['threshold'], 2))
+    self.assertEqual([(c['params']['threshold'], c['metrics']['psnr']) for c in data['combinations']], [(2, 30), (1, 25)])
+
+  def test_a_tuning_scored_against_annotations_that_changed(self):
+    self.assertNotIn('annotations', evidence_runs.tuning_results(self.api, self.selection(label=fake.TUNING)).text)
+    used = lambda digest: {'data': {'annotations_used': {'version': 1, 'digest': digest, 'count': 1}}}
+    outputs = {id: {**o, **used('after' if o['extra_parameters']['threshold'] == 0.3 and o['test_input_path'] == 'night/01' else 'before')} for id, o in fake.TUNING_OUTPUTS.items()}
+    with mock.patch.dict(fake.TUNING_OUTPUTS, outputs):
+      answer = evidence_runs.tuning_results(self.api, self.selection(label=fake.TUNING))
+    self.assertEqual(answer.data['tests_with_other_annotations'], 1)
+    self.assertIn("1 test(s) weren't scored against the same annotations with every combination", answer.text)
 
   def test_nothing_was_tuned(self):
     with self.assertRaisesRegex(evidence.EvidenceError, 'nothing was tuned'):
@@ -987,6 +1026,26 @@ class TestHistoryAndLists(FakeServer):
       answer = evidence.metric_history(self.api, fake.PROJECT, label='nightly')
     self.assertEqual(answer.data['series'][0]['worst_steps'], [])
     self.assertIn('The project tolerates changes up to 10%.', answer.text)
+
+  def test_history_says_when_the_annotations_changed(self):
+    def steps(*used):
+      commits = fake.history_answer()  # the newest first
+      for commit, batch_used in zip(commits, used):
+        commit['batches']['nightly'].update(annotations_used=batch_used, failed_outputs=0)
+      with mock.patch.object(fake, 'history_answer', return_value=commits):
+        answer = evidence.metric_history(self.api, fake.PROJECT, label='nightly')
+      worst = answer.data['series'][0]['worst_steps'][0]
+      self.assertEqual("(the inputs' annotations changed too: maybe not the commit)" in answer.text, worst['annotations_changed'])
+      return worst['annotations_changed']
+    before = {'tests': 't', 'digest': 'a', 'versions': '1'}
+    self.assertTrue(steps({**before, 'digest': 'b'}, before, before))
+    self.assertFalse(steps(before, before, before))
+    # other tests, or digests that mean something else: we can't tell
+    self.assertFalse(steps({**before, 'digest': 'b', 'tests': 'u'}, before, before))
+    self.assertFalse(steps({**before, 'digest': 'b', 'versions': '2'}, before, before))
+    # nothing was scored against annotations before
+    self.assertTrue(steps(before, None, None))
+    self.assertFalse(steps(None, None, None))
 
   def test_history_without_main_metrics(self):
     declared = {'frames': {'smaller_is_better': None}, 'is_failed': {'smaller_is_better': True}, 'psnr': {'smaller_is_better': False}}

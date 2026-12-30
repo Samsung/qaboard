@@ -188,8 +188,11 @@ street-crops:
 [`--action-on-existing skip`](/docs/using-the-qa-cli#dealing-with-existing-results), only those whose annotations changed run again.
 
 Until the reference runs again too, its runs were scored against other annotations. QA-Board doesn't compare their numbers, as the same code would give others: these runs are apart, in
-**Annotations changed**, and averages and the [quality gate](/docs/quality-gate) leave them out and say how many. Run the reference's batch again to compare them. Only what can change a
+**Not the same annotations**, and averages and the [quality gate](/docs/quality-gate) leave them out and say how many. Run the reference's batch again to compare them. Only what can change a
 score counts: regions, labels and attributes, not descriptions, colors or the set's name. For a run about a region, only the annotations that overlap it.
+
+It's the same when the batches ask for other `sets` or `labels`, or when only one of the two runs got annotations. Those runs say **Other annotations**, **Reference has no annotations** or
+**No annotations**. Running the same reference again doesn't help: its commit has to run with the same `annotations`.
 
 With a run per annotation, those about an annotation that was deleted or moved stay on the commit, and count: `qa batch` says which. Use another [`--label`](/docs/using-the-qa-cli) to start afresh.
 For a test set that never moves by itself, save the regions as a [collection](#collections) instead, and pin its version.

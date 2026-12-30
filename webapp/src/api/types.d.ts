@@ -491,7 +491,7 @@ export type ShownSide = {
 export type SideRun = ShownSide & Found & {
   from_code: boolean;
   /** how the annotations the new run used changed since this run (utils/annotationsChange.js), null when they didn't */
-  annotations_changed?: { added?: number; removed?: number; changed?: number } | null;
+  annotations_changed?: import("../utils/annotationsChange").AnnotationsChange | null;
 };
 
 /** Why a reference is there. What each kind means: comparison/provenance.js */

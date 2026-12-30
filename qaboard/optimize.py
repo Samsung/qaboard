@@ -297,7 +297,9 @@ def best_objective(study):
 
 
 def init_optimization(optim_config_file, checkpoint, ctx, parallel_param_sampling=None):
+  from shutil import rmtree
   from .config import project, subproject, commit_id
+  from .run_annotations import KEPT_ENV
   from .optimization import check_resumable, make_storage, make_study, parse_options, parse_search_space, parse_solver
 
   with optim_config_file.open('r') as f:
@@ -359,9 +361,17 @@ def init_optimization(optim_config_file, checkpoint, ctx, parallel_param_samplin
     # Older QA-Board servers and docs give scikit-optimize's pickle (e.g. checkpoint.pkl): we can't resume
     # from it, but we save next to it (e.g. checkpoint.optuna.log), and the same command resumes later.
     checkpoint = checkpoint.with_suffix('.optuna.log')
+  # the annotations the runs got are part of what an evaluation means: the search keeps those it started with
+  annotations = checkpoint.with_name(f'{checkpoint.name}.annotations')
   if not options['resume'] and checkpoint.exists():
     click.secho(f"Starting over (resume: false): removing {checkpoint}", fg='blue', err=True)
     checkpoint.unlink()
+  if not checkpoint.exists() and annotations.exists():
+    rmtree(annotations)
+  os.environ[KEPT_ENV] = str(annotations.resolve())
+  if annotations.exists():
+    click.secho("The runs get the annotations the search started with, not the changes made since: with other ones, its evaluations couldn't be compared. "
+                "`resume: false` starts over with those of now.", fg='blue', err=True)
   if checkpoint.exists() and checkpoint.stat().st_size > 0:
     with checkpoint.open('rb') as f:
       if f.read(1) != b'{':

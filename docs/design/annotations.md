@@ -66,7 +66,10 @@ Built in December 2026: `qaboard/run_annotations.py`.
 - **What the batch asks is part of what makes a run another run, what the run got isn't.** `sets` and `labels` are in its parameters (`input_annotations`), next to the region
   it's about. We first decided that the labels would be too. But then, once someone corrects a label, running the batch again on the same commit would leave the old run next to the new one, and the batch
   would average scores against two ground truths. Instead, the run is done again in its place. Runs record what they got, `data.annotations` (100 at most) and `data.annotations_used`
-  (`{version, digest, count}` of all), so `--action-on-existing skip` does again those whose annotations changed, and comparisons say when the reference's run had others (`annotations_changed`).
+  (`{version, digest, count}` of all), so `--action-on-existing skip` does again those whose annotations changed, and comparisons say when the reference's run had others (`annotations_changed`). They tell apart what someone changed (run the reference again), batches that ask for other sets or labels
+  (`asked`: the same reference run again changes nothing), and runs that got none (`only`). When the ids differ, like in a set imported again, annotations are matched by their content.
+- **An automated search keeps the annotations it started with** (`_kept_or` in `qaboard/run_annotations.py`, a folder next to the search's log): all its evaluations have to be scored against the same.
+  A tuning started by hand can't, so its analysis says when a test was scored against several.
 - **Numbers against two ground truths aren't compared.** We first did, with a warning. But the same code then looks better or worse, and the gate blocked changes because someone had added a box. These pairs
   are now left out of averages, totals and relative gate rules, like regions redrawn since (`is_comparable` in `qaboard/matching.py`, `compared_run` in the web app), and the pages and the gate say how many.
   Limits on the values themselves (`min`, `max`) still count them. Running the reference again brings them back.

@@ -12,7 +12,7 @@ const large_change = 0.25;
 
 // "3 of 10 runs". A metric that only some runs have says so: "both runs" of 10 would read as all of them
 const runs_of = (facts, m, count) => {
-  const some = m.compared < facts.runs - facts.failed - facts.added ? ' that measure it' : '';
+  const some = m.compared < facts.runs - facts.failed - facts.added - facts.not_compared ? ' that measure it' : '';
   if (count !== m.compared) return `${count} of ${plural(m.compared, 'run')}${some}`;
   return count === 1 ? `the only run${some && ' that measures it'}` : count === 2 ? `both runs${some}` : `all ${count} runs${some}`;
 };
@@ -96,6 +96,8 @@ const capitalized = sentence => /[\p{Lu}\d]/u.test(sentence.split(' ')[0].slice(
 const after_but = sentence => has_capitals(sentence.split(' ')[0].slice(1)) ? sentence : sentence[0].toLowerCase() + sentence.slice(1);
 
 const aggregation_name = m => ({ sum: 'total', mean: 'average', geomean: 'geometric mean' })[m.aggregation] ?? m.aggregation;
+const not_compared_text = ({ not_compared, reference }) =>
+  `${plural(not_compared, 'run')} ${not_compared === 1 ? "isn't" : "aren't"} compared with ${reference}: ${not_compared === 1 ? 'its' : 'their'} annotations are different.`;
 const misses_text = facts => `${plural(facts.new_misses, 'run')} now ${facts.new_misses === 1 ? 'misses its' : 'miss their'} targets`;
 // A time that noise could move that much: less than half as much again
 const is_small_time = m => m.time && /^[+-]\d+%$/.test(m.worst_change ?? '') && Math.abs(parseInt(m.worst_change, 10)) < 50;
@@ -153,10 +155,14 @@ const nothing_notable = (facts, noisy, balanced) => {
  */
 export const view_of = facts => {
   const nothing = { tone: 'unknown', text: '', failures: '', start: null, details: [] };
-  // without the project's key metrics, we don't know what matters
-  if (!facts.metrics.some(m => m.main)) return nothing;
   const failures = failures_text(facts);
   const crashed = facts.first.find(r => r.crashed) ?? null;
+  if (!facts.metrics.some(m => m.main)) {
+    // nothing else is
+    if (facts.not_compared > 0 && facts.status === 'complete') return { ...nothing, text: not_compared_text(facts), failures, start: crashed };
+    // without the project's key metrics, we don't know what matters
+    return nothing;
+  }
   // the page says that runs aren't finished
   if (facts.status === 'running') return { ...nothing, tone: 'wait', failures, start: crashed };
   if (facts.status === 'missing') return { ...nothing, failures, start: crashed };
@@ -197,7 +203,7 @@ export const view_of = facts => {
     const text = gains_text(gains);
     const exception = balanced.find(m => m.main && m.worst_size >= large_change && gains.slice(0, max_gains).includes(m));
     if (bad.length === 0) {
-      const nothing_worse = facts.failed === 0 && facts.others_worse === 0 && !facts.metrics.some(m => m.worse_runs > 0);
+      const nothing_worse = facts.failed === 0 && facts.not_compared === 0 && facts.others_worse === 0 && !facts.metrics.some(m => m.worse_runs > 0);
       sentences = [`${text}${nothing_worse ? ', and nothing got worse' : ''}.`];
       if (exception) {
         // most of its runs get better: that's first
@@ -216,6 +222,7 @@ export const view_of = facts => {
   if (lower && sentences.length === 1) sentences.push(both_ways_text(facts, lower));
   if (sentences.length === 0) sentences = [nothing_notable(facts, noisy, balanced)];
   if (facts.settings_change && (facts.other_settings - facts.unlike) * 2 >= facts.runs) sentences.push(`The settings changed too: ${facts.settings_change}.`);
+  if (facts.not_compared > 0) sentences.push(not_compared_text(facts));
   const text = sentences.map(capitalized).join(' ');
   return {
     tone: bad.length > 0 && (gains.length > 0 || both_ways) ? 'mixed' : bad.length > 0 || facts.new_failures > 0 ? 'look' : 'fine',

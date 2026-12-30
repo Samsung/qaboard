@@ -26,6 +26,9 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **Boxes logged on the run's input** (`qaboard.Image(context.input_path, boxes=)`) only show in *Logged media*: compare its hash with `manifest.inputs.json`'s, which the viewer doesn't read. [S, behaviour]
 - **"Region" or "area"**: the Inputs page and the docs say *region*, run cards and comparisons say *area* (*new area*, *redrawn area*: `matching/ReferenceMatchTag.jsx`, `comparison/sides.js`). Say *region* everywhere, in Python's messages too. [S, behaviour]
 - **Links copied from the file browser or the Runs page** don't have the layers. [S, behaviour]
+- **Trends and History don't say where the annotations changed between two commits**, so a step looks like the commit's. `metric_history` (`qa mcp`) does: the lists of commits answer a digest per batch with
+  `?annotations=true` (`annotations_used`, `_annotations_used` in `models/Batch.py`). The pages have to ask for it, and mark the commits where `digest` changes and `tests` doesn't, like `other_annotations` in `evidence/answers.py`. [M, behaviour]
+- **The Runs page's best values** don't say that some runs of an input were scored against other annotations. `find_runs` (`qa mcp`) does. [S, behaviour]
 - **The commit page's filter** doesn't find runs by their region's labels, and Trends draw one line per input, whichever its region. [M, behaviour]
 
 - **From a set of annotations to a test**: nothing leads from the drawing page to a batch that uses the set. The page of the sets gives the YAML to copy: a **Run tests on this set…** could fill the form. [M, behaviour]

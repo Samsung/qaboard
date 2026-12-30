@@ -228,6 +228,14 @@ def test_annotations_that_changed_since_the_reference():
   assert [test.get('annotations_changed') for test in comparison['tests']] == [{'added': 0, 'removed': 0, 'changed': 1}, None, None]
   # the same test all the same: the run still says which run it was, with its numbers
   assert comparison['tests'][0]['reference_mismatch'] is None and comparison['tests'][0]['metrics']['m']['ref'] == 4
+  # but not how they changed
+  assert [(test['metrics']['m']['delta'], test['metrics']['m']['delta_relative']) for test in comparison['tests'][:2]] == [(None, None), (-3, -0.6)]
+  metric = comparison['metrics']['m']
+  assert (metric['delta'], metric['compared'], metric['new']['count'], metric['ref']['count']) == (2.5 - 5, 1, 3, 2)
+  # nothing left to compare
+  alone = compare_outputs([run(1, 'x', used('new', van))], [run(4, 'x', used('old', car))], {'m': {'tolerance': 1}})
+  assert (alone['metrics']['m']['delta'], alone['metrics']['m']['delta_relative'], alone['metrics']['m']['compared']) == (None, None, 0)
+  assert alone['metrics']['m']['within_tolerance'] is False and 'within_tolerance' not in alone['tests'][0]['metrics']['m']
 
 
 def test_the_summary_uses_matched_runs_and_the_gate_all_those_on_the_same_inputs():

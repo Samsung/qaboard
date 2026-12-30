@@ -112,6 +112,12 @@ const insight_content = (insight, { metric_name, label_of, value, onOpenLogs, on
       text: <>The parameters differ from test to test, so a difference in {metric_name} can come from the test as much as from
         the parameters. To compare parameters, run the same tests with each set: <strong>Run tests / tuning</strong> does it.</>,
     };
+  if (kind === 'relabeled')
+    return {
+      icon: 'warning-sign', title: `${plural(insight.tests, 'test')} ${insight.tests === 1 ? "wasn't" : "weren't"} always scored against the same annotations`,
+      text: <>Someone changed them between two runs, so the ranking can be wrong: a difference in {metric_name} can come from the annotations as much as from the parameters.
+        Start the batch again with <strong>Overwrite</strong> off: only the runs whose annotations changed start.</>,
+    };
   if (kind === 'partial')
     return {
       icon: 'warning-sign', title: `${plural(insight.sets, 'parameter set')} ${insight.sets === 1 ? 'is' : 'are'} missing tests`,

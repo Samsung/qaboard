@@ -365,9 +365,36 @@ class TestGateRules(unittest.TestCase):
     for rule in ({'max_regression': '1%'}, {'per_test_max_regression': '1%'}):
       nothing_left = checked(None, rule)
       self.assertEqual(nothing_left['status'], 'unknown')
-      self.assertIn('run it again', nothing_left['message'])
+      self.assertIn('no run can be compared', nothing_left['message'])
+      self.assertIn('Run the reference again to compare them', nothing_left['note'])
     # limits on the values themselves are the same as ever
     self.assertEqual(checked(None, {'min': 20})['status'], checked(0, {'min': 20})['status'])
+
+  def test_runs_that_got_other_annotations_than_the_references(self):
+    comparison = with_values(fixture_comparison(), 'psnr', 0.5)
+    for test, change in zip(comparison['tests'], ({'asked': True, 'added': 3, 'removed': 0, 'changed': 0}, {'only': 'run'}, {})):
+      test['annotations_changed'] = change
+    note = evaluate([{'metric': 'psnr', 'max_regression': '1%'}], comparison)['checks'][0]['note']
+    # what to do depends on why
+    self.assertIn("1 run isn't compared, its batch asks for other annotations than the reference's", note)
+    self.assertIn("1 run isn't compared, it was scored against annotations, its reference run wasn't", note)
+    self.assertIn("1 run isn't compared, its annotations changed since the reference ran", note)
+
+  def test_annotations_can_be_why_runs_miss_their_targets_or_write_other_files(self):
+    """They still count: someone has to look. But the commit may have nothing to do with it"""
+    comparison = with_missed()
+    self.assertNotIn('note', evaluate([], comparison, max_missed_runs=0)['checks'][0])
+    for test in comparison['tests']:
+      test['annotations_changed'] = {'added': 1, 'removed': 0, 'changed': 0}
+    check, = evaluate([], comparison, max_missed_runs=0)['checks']
+    self.assertEqual((check['status'], check['new']), ('fail', 2))
+    self.assertIn("2 runs may miss their targets because their annotations changed since the reference ran, not because of the code: ", check['note'])
+    self.assertNotIn('note', evaluate([], comparison, max_missed_runs=2)['checks'][0])
+    comparison['bit_accuracy'] = {'checked': 6, 'mismatched': 1, 'unavailable': 0}
+    comparison['tests'][0].update(bit_accurate=False, bit_accuracy_mismatch=['out.png'])
+    check, = evaluate([], comparison, require_bit_accuracy=True)['checks']
+    self.assertEqual(check['status'], 'fail')
+    self.assertIn('1 run may write other files because its annotations changed since the reference ran', check['note'])
 
   def test_missing_values(self):
     comparison = fixture_comparison()

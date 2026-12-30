@@ -157,3 +157,13 @@ settings-in-objects:
   false: ['[{}]', 'awb']
   start: 'sensor\.iso: 800\)'
   tone: [mixed, look]
+annotations-corrected:
+  why: Someone corrected the ground truth of a third of the photos, their scores drop. The code made the others better.
+  names: ['PSNR', 'improved', "8 runs aren't compared with main: their annotations are different"]
+  false: ['worse']
+  tone: [fine]
+annotations-all-corrected:
+  why: Someone corrected the ground truth of all the photos. Nothing can be said of the code.
+  names: ["24 runs aren't compared with main: their annotations are different"]
+  false: ['worse', 'improved', 'No notable']
+  tone: [unknown]
