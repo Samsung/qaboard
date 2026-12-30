@@ -498,6 +498,8 @@ export const parse_ref = ref => {
 
 export const collection_path = (project, collection, version) => `/${path_segment(project)}/collections/${typeof collection === 'object' ? ref(collection) : collection}${version ? `?version=${version}` : ''}`;
 export const collections_index_path = project => `/${path_segment(project)}/collections`;
+// the sets of annotations (AnnotationSetsPage.jsx)
+export const annotation_sets_path = project => `/${path_segment(project)}/annotations`;
 export const inputs_path = (project, query = {}) => {
   const search = stringify_query(Object.fromEntries(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== '')));
   return `/${path_segment(project)}/inputs${search ? `?${search}` : ''}`;

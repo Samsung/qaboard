@@ -39,6 +39,8 @@ class FakeServer:
     self.inputs = list(inputs)
     self.collections = {}
     self.sets, self.annotations = [], []
+    # {set: {input id: {id: annotation}}}
+    self.imported = {}
     self.requests = []
     self.stale = False
     # a server from before only/exclude: it ignores them
@@ -57,6 +59,10 @@ class FakeServer:
     path = url.split('/api/v1/')[1]
     if (method, path) == ('GET', 'annotation-sets'):
       return response(200, {"sets": [s for s in self.sets if not s['archived'] or params.get('archived')]})
+    if (method, path) == ('POST', 'annotations/import'):
+      return self.import_annotations(json)
+    if (method, path) == ('POST', 'inputs'):
+      return self.add_inputs(json)
     if (method, path) == ('POST', 'annotations/find'):
       return self.find_annotations(**json)
     if (method, path) == ('GET', 'inputs'):
@@ -98,6 +104,34 @@ class FakeServer:
         for id, region in ((m['input'], {"region": m['region']}) if isinstance(m, dict) else (m, {}) for m in self.collections[name][number - 1])]})
     return response(404, {"error": "not found"})
 
+  def add_inputs(self, body):
+    answer, added = [], 0
+    for asked in body['inputs']:
+      known = next((i for i in self.inputs if (i['database'], i['path']) == (asked['database'], asked['path'])), None)
+      if known is None:
+        known, added = {"id": 100 + len(self.inputs), "database": asked['database'], "path": asked['path'], "data": {}}, added + 1
+        self.inputs.append(known)
+      answer.append({k: known[k] for k in ('id', 'database', 'path')})
+    return response(200, {"inputs": answer, "added": added, "known": len(answer) - added})
+
+  def import_annotations(self, body):
+    """Like the server (backend/api/input_annotations.py import_annotations): what each input has is replaced. Refuses those with a negative x"""
+    done = dict.fromkeys(('added', 'updated', 'deleted', 'unchanged', 'kept'), 0)
+    refused, created = [], body['set'] not in self.imported
+    saved = self.imported.setdefault(body['set'], {})
+    for of_input in body['inputs']:
+      before, now = saved.get(of_input['input'], {}), {}
+      for index, annotation in enumerate(of_input['annotations']):
+        key = str(annotation.get('id') or f"auto:{index}")
+        if (annotation['region'].get('x') or 0) < 0:
+          refused.append({"input": of_input['input'], "id": annotation.get('id') and key, "index": index, "error": "`x` must be from 0"})
+          continue
+        now[key] = annotation
+        done['added' if key not in before else 'unchanged' if before[key] == annotation else 'updated'] += 1
+      done['deleted'] += len(set(before) - set(now))
+      saved[of_input['input']] = now
+    return response(200, {"set": {"id": 1, "name": body['set']}, "created": created, **done, "refused": refused})
+
   def find_annotations(self, project, sets=None, labels=None, inputs=None, after=None, limit=5000):
     """Like the server (backend/api/input_annotations.py find_annotations), but for archived sets, that only answer to their exact name"""
     current = [s for s in self.sets if not s['archived']]
@@ -124,6 +158,108 @@ class DataTestCase(unittest.TestCase):
     for p in (mock.patch('requests.Session.request', side_effect=self.server), mock.patch.dict(os.environ, environ, clear=True)):
       p.start()
       self.addCleanup(p.stop)
+
+
+COCO = {
+  "images": [{"id": 1, "file_name": "a.png", "width": 100, "height": 50}, {"id": 2, "file_name": "night/b.png", "width": 100, "height": 50}],
+  "categories": [{"id": 3, "name": "car"}, {"id": 4, "name": "bus"}],
+  "annotations": [
+    {"id": 10, "image_id": 1, "category_id": 3, "bbox": [1.5, 2, 30, 40], "iscrowd": 0},
+    {"id": 11, "image_id": 1, "category_id": 4, "bbox": [70, -0.4, 30.3, 10], "iscrowd": 1, "attributes": {"occluded": True}, "score": 0.5},
+  ],
+}
+
+
+class TestSaveAnnotations(DataTestCase):
+  def save(self, annotations, name='labels/cars', **kwargs):
+    import qaboard
+    return qaboard.annotations.save(name, annotations, project=PROJECT, **kwargs)
+
+  def sent(self):
+    return [r['json'] for r in self.server.requests if r['url'].endswith('annotations/import')]
+
+  def test_save_again_when_they_change(self):
+    boxes = {"/mnt/data/night/b.raw": [{"id": 1, "x": 1, "y": 2, "w": 3, "h": 4, "label": "car"}, {"start": 1, "end": 2.5, "labels": ["horn", "loud"], "attributes": {"db": 80}}],
+             ("/mnt/data", "new.raw"): []}
+    saved = self.save(boxes, color='tomato', kind='project')
+    self.assertEqual((saved.created, saved.added, bool(saved)), (True, 2, True))
+    self.assertEqual(str(saved), "labels/cars: 2 added")
+    request = self.sent()[0]
+    self.assertEqual({k: request[k] for k in ('project', 'set', 'method', 'color', 'kind')}, {'project': PROJECT, 'set': 'labels/cars', 'method': 'import', 'color': 'tomato', 'kind': 'project'})
+    # the file QA-Board didn't know was added
+    new = self.server.inputs[-1]
+    self.assertEqual((new['database'], new['path']), ('/mnt/data', 'new.raw'))
+    self.assertIn({"input": new['id'], "annotations": []}, request['inputs'])
+    self.assertIn([{"id": 1, "region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4}, "labels": ["car"]},
+                   {"region": {"type": "interval", "start": 1, "end": 2.5}, "labels": ["horn", "loud"], "attributes": {"db": 80}}], [i['annotations'] for i in request['inputs']])
+    again = self.save(boxes)
+    self.assertEqual((again.unchanged, bool(again)), (2, False))
+    boxes["/mnt/data/night/b.raw"] = [{"id": 1, "x": 1, "y": 2, "w": 3, "h": 4, "label": "bus"}, {"id": 5, "x": -1, "y": 2, "w": 3, "h": 4}]
+    changed = self.save(boxes)
+    self.assertEqual((changed.updated, changed.deleted, len(changed.refused)), (1, 1, 1))
+    self.assertEqual((changed.refused[0]['input'], changed.refused[0]['id']), ("/mnt/data/night/b.raw", '5'))
+    self.assertEqual(str(changed), "labels/cars: 1 updated, 1 deleted, 1 refused")
+
+  def test_what_find_gives_can_be_saved(self):
+    import qaboard
+    item = next(qaboard.inputs.find(project=PROJECT))
+    self.save([(item, [{"region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4, "annotation": {"id": "f"}}, "labels": "car"}])], method='model:x')
+    self.assertEqual(self.sent()[0]['inputs'], [{"input": 1, "annotations": [{"region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4}, "labels": ["car"]}]}])
+    # its id is known: no need to add it
+    self.assertFalse([r for r in self.server.requests if r['method'] == 'POST' and r['url'].endswith('/inputs')])
+
+  def test_an_inputs_annotations_are_in_one_request(self):
+    import qaboard.annotations
+    box = lambda n: {"id": n, "x": n, "y": 0, "w": 1, "h": 1}
+    with mock.patch.object(qaboard.annotations, 'SAVED_ANNOTATIONS', 3):
+      saved = self.save((f"/mnt/data/{name}.raw", [box(n) for n in range(count)]) for name, count in (('a', 2), ('b', 2), ('c', 5), ('d', 1)))
+    self.assertEqual([[len(i['annotations']) for i in request['inputs']] for request in self.sent()], [[2], [2], [5], [1]])
+    self.assertEqual((saved.added, saved.created), (10, True))
+    with mock.patch.object(qaboard.annotations, 'SAVED_INPUTS', 1), self.assertRaisesRegex(qaboard.annotations.CollectionError, "there twice"):
+      self.save([("/mnt/data/a.raw", [box(1)]), ("/mnt/data/a.raw", [box(2)])])
+
+  def test_mistakes(self):
+    from qaboard.input_collections import CollectionError
+    for wrong, why in (({"x": 1, "y": 2, "width": 3, "h": 4}, "unknown width"), ([1, 2, 3, 4], "can't be saved"), ({"label": "a", "labels": ["b"]}, "both")):
+      with self.subTest(wrong=wrong), self.assertRaisesRegex(CollectionError, why):
+        self.save({"/mnt/data/a.raw": [wrong]})
+    self.assertEqual(self.sent(), [])
+
+  def test_coco(self):
+    from qaboard.annotations import from_coco
+    from qaboard.input_collections import CollectionError
+    first, second = from_coco(COCO, images="/mnt/images")
+    self.assertEqual((first[0], second), ("/mnt/images/a.png", ("/mnt/images/night/b.png", [])))
+    self.assertEqual(first[1][0], {"id": 10, "x": 1.5, "y": 2, "w": 30, "h": 40, "label": "car"})
+    # out of its image by a rounding: cut
+    bus = first[1][1]
+    self.assertEqual((bus['x'], bus['y'], bus['w'], round(bus['h'], 6)), (70, 0, 30, 9.6))
+    self.assertEqual(bus['attributes'], {"occluded": True, "iscrowd": True, "score": 0.5})
+    self.assertEqual([item for item, _ in from_coco(COCO, images=lambda image: ("s3://bucket", image['file_name']))], [("s3://bucket", "a.png"), ("s3://bucket", "night/b.png")])
+    far = {**COCO, "annotations": [{**COCO['annotations'][0], "bbox": [90, 2, 30, 40]}]}
+    self.assertEqual(next(from_coco(far, images=""))[1][0]['w'], 30)
+    for wrong, why in (([], "file of results"), ({**COCO, "images": []}, "isn't in `images`"), ({**COCO, "categories": []}, "isn't in `categories`")):
+      with self.subTest(why=why), self.assertRaisesRegex(CollectionError, why):
+        list(from_coco(wrong))
+
+  def test_command(self):
+    from click.testing import CliRunner
+    from qaboard.annotations import annotations
+    with tempfile.TemporaryDirectory() as folder:
+      file = Path(folder).resolve() / 'labels.json'
+      file.write_text(json.dumps(COCO))
+      result = CliRunner().invoke(annotations, ['import', 'labels/cars', str(file), '--project', PROJECT])
+      self.assertEqual(result.exit_code, 0, result.output)
+      self.assertTrue(result.output.endswith("labels/cars: 2 added\n"), result.output)
+      # next to the file by default
+      self.assertEqual(f"{self.server.inputs[-2]['database']}/{self.server.inputs[-2]['path']}".replace('//', '/'), f"{file.parent.as_posix()}/a.png")
+      file.write_text(json.dumps({**COCO, "annotations": [{**COCO['annotations'][0], "bbox": [-20, 2, 30, 40]}]}))
+      result = CliRunner().invoke(annotations, ['import', 'labels/cars', str(file), '--project', PROJECT])
+      self.assertEqual(result.exit_code, 1)
+      self.assertIn("a.png, annotation 10: `x` must be from 0", result.output)
+      file.write_text('[')
+      result = CliRunner().invoke(annotations, ['import', 'labels/cars', str(file), '--project', PROJECT])
+      self.assertIn("isn't a COCO file", result.output)
 
 
 class TestFind(DataTestCase):

@@ -106,16 +106,14 @@ def db(request, monkeypatch):
 
       -- as the migration e4a6c8d0f2b5 leaves them (docs/rfcs/input-annotations.md)
       CREATE TEMPORARY TABLE annotation_sets (
-        id serial PRIMARY KEY, public_id varchar(32) UNIQUE, project_id text REFERENCES projects (id) ON DELETE CASCADE, name text NOT NULL,
+        id serial PRIMARY KEY, public_id varchar(32) UNIQUE, project_id text REFERENCES projects (id) ON DELETE CASCADE, scope text NOT NULL DEFAULT '', name text NOT NULL,
         kind text NOT NULL DEFAULT 'personal', shared boolean NOT NULL DEFAULT false, others_can_edit boolean NOT NULL DEFAULT false, description text NOT NULL DEFAULT '', color text,
         created_by integer REFERENCES users (id) ON DELETE SET NULL,
         created_at timestamp NOT NULL, updated_at timestamp NOT NULL, archived_at timestamp,
         CONSTRAINT ck_annotation_sets_kind CHECK (kind IN ('project', 'everyone', 'personal') AND (kind = 'personal') = (NOT shared)
           AND (kind = 'everyone') = (shared AND project_id IS NULL))
       ) ON COMMIT DROP;
-      CREATE UNIQUE INDEX ON annotation_sets (name) WHERE shared AND project_id IS NULL;
-      CREATE UNIQUE INDEX ON annotation_sets (project_id, name) WHERE shared AND project_id IS NOT NULL;
-      CREATE UNIQUE INDEX ON annotation_sets (created_by, (coalesce(project_id, '')), name) WHERE NOT shared;
+      CREATE UNIQUE INDEX ON annotation_sets (scope, name);
       CREATE TEMPORARY TABLE annotations (
         id bigserial PRIMARY KEY, public_id varchar(32) UNIQUE, set_id integer NOT NULL REFERENCES annotation_sets (id) ON DELETE CASCADE,
         input_id integer NOT NULL REFERENCES test_inputs (id) ON DELETE CASCADE,
@@ -123,10 +121,11 @@ def db(request, monkeypatch):
         output_id integer REFERENCES outputs (id) ON DELETE SET NULL,
         created_by integer REFERENCES users (id) ON DELETE SET NULL, created_at timestamp NOT NULL,
         updated_by integer REFERENCES users (id) ON DELETE SET NULL, updated_at timestamp NOT NULL,
-        deleted_at timestamp, version integer NOT NULL DEFAULT 1
+        deleted_at timestamp, version integer NOT NULL DEFAULT 1, external_id text, imported_version integer
       ) ON COMMIT DROP;
       CREATE INDEX ON annotations (input_id) WHERE deleted_at IS NULL;
       CREATE INDEX ON annotations (set_id, input_id);
+      CREATE UNIQUE INDEX ON annotations (set_id, input_id, external_id) WHERE external_id IS NOT NULL;
       CREATE TEMPORARY TABLE annotation_changes (
         id bigserial PRIMARY KEY, annotation_id bigint NOT NULL REFERENCES annotations (id) ON DELETE CASCADE,
         version integer NOT NULL, action text NOT NULL, changed_by integer REFERENCES users (id) ON DELETE SET NULL,

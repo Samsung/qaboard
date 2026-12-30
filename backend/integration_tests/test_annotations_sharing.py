@@ -69,7 +69,8 @@ def test_two_people_in_unrelated_projects(world):
   # a name everyone sees is taken for him too, and the answer says by whom
   taken = bob.post('/api/v1/annotation-sets', json={"project": "mobile/night", "name": "alice/annotations"})
   assert taken.status_code == 409 and taken.get_json()['set']['created_by']['user_name'] == 'alice'
-  assert bob.post('/api/v1/annotation-sets', json={"project": "mobile/night", "name": "alice/annotations", "kind": "personal"}).status_code == 201
+  # whoever would see his
+  assert bob.post('/api/v1/annotation-sets', json={"project": "mobile/night", "name": "alice/annotations", "kind": "personal"}).status_code == 409
 
   # she restricts it to her project: bob's page changes, his box too. An admin still helps
   annotators = alice.get(f'/api/v1/annotation-sets/{set_id}?project=optics/denoise').get_json()['annotators']
@@ -150,12 +151,78 @@ def test_the_name_of_an_archived_set(world):
   assert (again.status_code, again.get_json()['reason']) == (409, 'name_taken')
   taken = again.get_json()['set']
   assert (taken['public_id'], taken['archived'], taken['can_share'], taken['shared']) == (mine['public_id'], True, True, False)
-  # bob isn't told about it
-  assert bob.post(sets, json={"project": "mobile/night", "name": "isp/private", "kind": "project"}).status_code == 201
-  # back, it's still only hers: then the name is free for a set everyone sees, that she makes knowingly
+  # bob is only told that the name is taken
+  refused = bob.post(sets, json={"project": "mobile/night", "name": "isp/private", "kind": "project"})
+  assert (refused.status_code, refused.get_json()['reason'], 'set' in refused.get_json(), 'lice' in refused.get_json()['error']) == (409, 'name_taken', False, False)
+  # back, it's still only hers. Its name is its own: she can show it to anyone
   back = alice.patch(f"{sets}/{taken['public_id']}", json={"archived": False, "project": "optics/denoise"}).get_json()
   assert (back['archived'], back['kind']) == (False, 'personal')
-  assert alice.post(sets, json={"project": "optics/denoise", "name": "isp/private"}).status_code == 201
+  for kind in ('everyone', 'project', 'personal', 'project', 'everyone'):
+    switched = alice.patch(f"{sets}/{taken['public_id']}", json={"kind": kind, "project": "optics/denoise"})
+    assert (switched.status_code, switched.get_json().get('kind')) == (200, kind)
+
+
+def test_import(world):
+  """The labels of a file, again each time it changes, next to what people do in the same set"""
+  alice, bob, x, y = world['alice'], world['bob'], world['x.png'], world['y.png']
+  project, url = {"project": "optics/denoise"}, '/api/v1/annotations/import'
+  car = lambda x, id=None, label='car': {"region": {"x": x, "y": 1, "w": 5, "h": 5}, "labels": [label], **({"id": id} if id else {})}
+
+  def send(of_x, of_y=(), client=alice, **body):
+    response = client.post(url, json={**project, "set": "labels/cars", "inputs": [{"input": x, "annotations": of_x}, {"input": y, "annotations": list(of_y)}], **body})
+    answer = response.get_json()
+    return answer if response.status_code != 200 else tuple(answer[k] for k in ('created', 'added', 'updated', 'deleted', 'unchanged', 'kept'))
+  assert send([car(1, 1), car(2, 2), car(3)], [car(1, 1)], color='tomato') == (True, 4, 0, 0, 0, 0)
+  assert send([car(1, 1), car(2, 2), car(3)], [car(1, 1)]) == (False, 0, 0, 0, 4, 0)
+  shown = lambda: {a['external_id']: a for a in alice.get(f'/api/v1/inputs/{x}/annotations?project=optics/denoise').get_json()['annotations']}
+  first = shown()['1']
+  assert (first['method'], first['version'], first['created_by']['user_name']) == ('import', 1, 'alice')
+  # she corrects a label, deletes another, draws one
+  assert alice.patch(f"/api/v1/annotations/{first['id']}", json={**project, "version": 1, "labels": ["van"]}).status_code == 200
+  assert alice.delete(f"/api/v1/annotations/{shown()['2']['id']}?version=1&project=optics/denoise").status_code == 200
+  set_id = first['set_id']
+  assert alice.post(f'/api/v1/inputs/{x}/annotations', json={**project, "set": set_id, "region": REGION}).status_code == 201
+  # the file changes: the 1 and 2 are hers now, the one without an id moved, y's has another label
+  assert send([car(10, 1), car(2, 2), car(4)], [car(1, 1, 'bus')]) == (False, 1, 1, 1, 0, 2)
+  assert shown()['1']['labels'] == ['van'] and '2' not in shown() and None in shown()
+  # emptied: hers stay
+  assert send([]) == (False, 0, 0, 2, 0, 1)
+  assert set(shown()) == {'1', None}
+  history = alice.get(f"/api/v1/annotations/{first['id']}/history?project=optics/denoise").get_json()['changes']
+  assert [c['action'] for c in history] == ['update', 'create']
+  # who can't edit it, nor see the input
+  assert bob.post(url, json={"project": "optics/denoise", "set": "x", "inputs": []}).status_code in (403, 404)
+  assert send([], project='mobile/night', client=bob)['reason'] == 'input_not_found'
+  mine = {"project": "mobile/night", "set": "labels/cars", "inputs": [{"input": x, "annotations": []}]}
+  assert bob.post(url, json=mine).get_json()['reason'] == 'not_allowed'
+  listed = alice.get('/api/v1/annotation-sets?project=optics/denoise&counts=1').get_json()['sets']
+  assert [(s['name'], s['count'], s['inputs'], s['elsewhere']) for s in listed] == [('labels/cars', 2, 1, 0)] and listed[0]['changed_at']
+  from backend.models import AuditEvent
+  events = [e.meta for e in AuditEvent.query.filter_by(action='annotation_set.import').order_by(AuditEvent.id)]
+  assert [(e['added'], e['updated'], e['deleted'], e['kept']) for e in events] == [(4, 0, 0, 0), (1, 1, 1, 2), (0, 0, 2, 1)]
+
+
+def test_two_imports_at_once(world):
+  """In a set, one after the other: the second finds what the first made"""
+  from concurrent.futures import ThreadPoolExecutor
+  alice, x = world['alice'], world['x.png']
+  body = {"project": "optics/denoise", "set": "labels/cars", "inputs": [{"input": x, "annotations": [{"id": n, "region": {"x": n, "y": 1, "w": 5, "h": 5}} for n in range(50)]}]}
+  assert alice.post('/api/v1/annotations/import', json={**body, "inputs": []}).status_code == 200
+  with ThreadPoolExecutor(4) as pool:
+    answers = [response.get_json() for response in pool.map(lambda _: alice.post('/api/v1/annotations/import', json=body), range(4))]
+  assert sorted((a['added'], a['unchanged']) for a in answers) == [(0, 50), (0, 50), (0, 50), (50, 0)], answers
+
+
+def test_names_where_namespaces_dont_share(world, monkeypatch):
+  """inputs.shared_by: namespace: another organization's names neither collide nor show"""
+  monkeypatch.setenv('QABOARD_INPUTS_SHARED_BY', 'namespace')
+  from backend import settings
+  settings.invalidate_cache()
+  alice, bob = world['alice'], world['bob']
+  make = lambda client, project: client.post('/api/v1/annotation-sets', json={"project": project, "name": "labels/cars"})
+  hers, his = make(alice, 'optics/denoise'), make(bob, 'mobile/night')
+  assert (hers.status_code, his.status_code) == (201, 201)
+  assert bob.get(f"/api/v1/annotation-sets/{hers.get_json()['id']}?project=mobile/night").status_code == 404
 
 
 def test_find_the_annotations_of_files(world):

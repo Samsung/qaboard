@@ -25,7 +25,7 @@ import { useLabelKeys } from "./labelKeys";
 import { thumbnail_url } from "./api";
 import {
   annotation_region, copy_fields, default_draw_group, drawable_groups, input_size, is_group_visible, visibility_key, listed_groups, own_group, to_input_pixels, same_aspect,
-  group_owner, is_narrower, annotationGroupQuery, other_annotators, OWN_GROUP, inputAnnotationsQuery,
+  group_owner, OWN_GROUP, inputAnnotationsQuery,
   annotation_label, clean_labels, has_box, has_time, is_saved_id, REGION_FIELDS,
 } from "./annotations";
 
@@ -218,10 +218,8 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
       const made = await group_info.create({ name: group.name, kind: 'everyone', ...fields });
       return pickGroup(made.id);
     }
-    if (!told && fields.kind && is_narrower(fields.kind, group)) {
-      const known = await queryClient.fetchQuery(annotationGroupQuery(group.id, project));
-      if (other_annotators(known).length > 0) return setDialog({ narrow: known, fields });
-    }
+    const narrow = told ? null : await group_info.hides_from_others(group, fields);
+    if (narrow) return setDialog({ narrow, fields });
     await group_info.update(group, fields);
   };
   const share_or_say = (...args) => share(...args).catch(error => {

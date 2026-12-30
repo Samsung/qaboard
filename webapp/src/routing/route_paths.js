@@ -30,6 +30,8 @@ export const route_paths = {
   // collections and the pages below: their public id, or integer id (links from before public ids)
   collection: "/:project_id+/collections/:collection_id(\\d+|[a-z2-7]{16})",
   collections: "/:project_id+/collections",
+  // the sets of annotations of its inputs (docs/design/annotations.md)
+  annotations: "/:project_id+/annotations",
   // a project's runs across commits, by experiment: /<project>/runs/<experiment with slashes> (src/runs/). After the
   // other pages: experiments can't have levels named like them (commit, commits, history, milestone...)
   runs: "/:project_id+/runs/:name*",
@@ -38,7 +40,7 @@ export const route_paths = {
 
 // Pages with nothing after their name in the URL, matched exactly: /team/access/tools is the project
 // "team/access/tools", not the Access page of "team" (the other pages' URLs go on, with branches and commits)
-export const exact_route_names = ['project_admin', 'access', 'inputs', 'collection', 'collections'];
+export const exact_route_names = ['project_admin', 'access', 'inputs', 'collection', 'collections', 'annotations'];
 // The projects' pages, as matchRoutes reads them, in matching order
 export const project_routes = Object.entries(route_paths).map(([name, path]) => ({ name, path, exact: exact_route_names.includes(name) }));
 

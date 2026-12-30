@@ -69,10 +69,11 @@ export const said_fields = fields => ({
 
 // {groups: [Set], can_create, own_set_name}: the user's sets, those restricted to the project (or a parent), and the ones
 // everyone sees that have annotations on the project's inputs. `own_set_name`: where the first box goes (own_group)
-export const annotationGroupsQuery = (project, { archived = false } = {}) => queryOptions({
-  queryKey: ['annotation-sets', project, { archived: !!archived }],
+// `counts`: each with {count, inputs, elsewhere, changed_at}, for the page that lists them. The server reads all their annotations
+export const annotationGroupsQuery = (project, { archived = false, counts = false } = {}) => queryOptions({
+  queryKey: ['annotation-sets', project, { archived: !!archived, ...(counts ? { counts: true } : {}) }],
   queryFn: async ({ signal }) => {
-    const data = (await http.get('/api/v1/annotation-sets', { params: { project, archived: archived ? 1 : 0 }, signal })).data;
+    const data = (await http.get('/api/v1/annotation-sets', { params: { project, archived: archived ? 1 : 0, ...(counts ? { counts: 1 } : {}) }, signal })).data;
     return { ...data, groups: (data?.sets ?? []).map(from_set) };
   },
   enabled: !!project,
@@ -199,7 +200,7 @@ export const temporary_id = () => `new-${next_temporary++}`;
 export const is_saved_id = id => typeof id === 'number' || (typeof id === 'string' && (/^\d+$/.test(id) || /^[a-z2-7]{16}$/.test(id)));
 
 
-// -- Set names: like collections' (segments of [A-Za-z0-9._ -] joined by "/"), unique among the sets the same people see
+// -- Set names: like collections' (segments of [A-Za-z0-9._ -] joined by "/"), unique on the server
 
 export const normalize_group_name = name => {
   const parts = String(name ?? '').split('/').map(part => part.trim().replace(/\s+/g, ' ')).filter(Boolean);
@@ -241,6 +242,12 @@ export const sharing_words = group => {
   const seen = group.kind === 'project' ? `Only seen from ${group.project}` : 'Everyone who can open the input sees it';
   if (!group.others_can_edit) return `${seen}. Only ${group.mine ? 'you edit' : `${group_owner(group)} edits`} it.`;
   return group.kind === 'project' ? `${seen}. Everyone who sees it can edit its annotations.` : `${seen}, and can edit its annotations.`;
+};
+
+// The same in a few words, for lists: "Everyone · only you edit it"
+export const sharing_summary = group => {
+  const seen = { everyone: 'Everyone', project: `People on ${group.project}`, personal: 'Only you' }[group.kind];
+  return group.kind === 'personal' ? seen : `${seen} · ${group.others_can_edit ? 'they can edit it' : `only ${group.mine ? 'you edit' : `${group_owner(group)} edits`} it`}`;
 };
 
 // The set of their own that users draw into before they have one: the server makes it with the first box

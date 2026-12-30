@@ -2520,11 +2520,12 @@ paths:
       summary: List the sets a project sees
       description: >-
         By name: your own sets, those restricted to the project or to an ancestor, and of the sets seen from every
-        project, those with annotations about the project's inputs. Archived ones only with `archived=1`. Without counts: an
-        input's are in `GET /inputs/{input_id}/annotations`.
+        project, those with annotations about the project's inputs. Archived ones only with `archived=1`. Without counts, unless you ask:
+        an input's are in `GET /inputs/{input_id}/annotations`.
       parameters:
         - $ref: "#/components/parameters/project"
         - {name: archived, in: query, description: "`1`: also the archived sets.", schema: {type: string, enum: ["0", "1"], default: "0"}}
+        - {name: counts, in: query, description: "`1`: each with `count`, `inputs`, `elsewhere` and `changed_at`. Slower: it reads all their annotations.", schema: {type: string, enum: ["0", "1"], default: "0"}}
       responses:
         "200":
           description: The sets.
@@ -2545,9 +2546,9 @@ paths:
       summary: Create a set
       description: >-
         Anyone who reads the project makes them. By default everyone who can open an input sees its boxes, from any
-        project, and only you edit them. Names are like paths (`noise/flat-areas`), unique among the sets seen from every
-        project, in a project for those restricted to it, and among your personal ones. `409` (`name_taken`) says which `set` has it:
-        also one you archived, whoever saw it, to bring back (`PATCH` it with `archived: false`).
+        project, and only you edit them. Names are like paths (`noise/flat-areas`), and unique on the server, whoever sees the set (in your
+        namespace, on servers whose namespaces don't share their inputs): who sees it can change, and a name is always the same set.
+        `409` (`name_taken`) has the `set` that has it when you see it: also an archived one, to bring back (`PATCH` it with `archived: false`).
       requestBody:
         required: true
         content:
@@ -2664,6 +2665,87 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
 
+  /annotations/import:
+    post:
+      tags: [Annotations]
+      operationId: importAnnotations
+      summary: Save the annotations of many inputs in a set
+      description: >-
+        From a file, a model or a script, and again each time they change. For each input you list, send all its annotations: new ones are added, those that
+        changed are updated, those that an earlier import made and that aren't there anymore are deleted. What people drew, changed or deleted
+        stays as it is. Inputs you don't list stay as they are. In Python: `qaboard.annotations.save()`, which also registers the files.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project, set, inputs]
+              properties:
+                project: {type: string, description: "The project you look from: it must see the inputs."}
+                set: {type: string, maxLength: 200, example: labels/road-users, description: "The set's name. Made if there's none, with the `description`, `color`, `kind` and `others_can_edit` below: an existing set's don't change."}
+                description: {type: string, maxLength: 20000}
+                color: {$ref: "#/components/schemas/AnnotationColor"}
+                kind: {$ref: "#/components/schemas/AnnotationSetKind"}
+                others_can_edit: {type: boolean, default: false}
+                method: {type: string, default: import, description: "How they were made: `import`, `script` or `model:<name>`."}
+                inputs:
+                  type: array
+                  maxItems: 5000
+                  description: "At most 10,000 annotations in all. Send many inputs in several requests."
+                  items:
+                    type: object
+                    required: [input, annotations]
+                    properties:
+                      input: {type: [integer, string], description: "Its id. `POST /inputs` registers files, and answers the ids of those there already."}
+                      annotations:
+                        type: array
+                        items:
+                          type: object
+                          required: [region]
+                          properties:
+                            id: {type: [string, integer, "null"], description: "What your file or tool calls it, unique for its input. Without it, one that moves or is relabeled is another one."}
+                            region: {$ref: "#/components/schemas/AnnotationRegion"}
+                            labels: {$ref: "#/components/schemas/AnnotationLabels"}
+                            description: {$ref: "#/components/schemas/AnnotationDescription"}
+                            color: {$ref: "#/components/schemas/AnnotationColor"}
+                            attributes: {$ref: "#/components/schemas/AnnotationAttributes"}
+      responses:
+        "200":
+          description: What changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  set: {$ref: "#/components/schemas/AnnotationSet"}
+                  created: {type: boolean, description: The set was made.}
+                  added: {type: integer}
+                  updated: {type: integer}
+                  deleted: {type: integer}
+                  unchanged: {type: integer}
+                  kept: {type: integer, description: "Changed or deleted by people since they were imported: left as they are."}
+                  refused:
+                    type: array
+                    description: Those that aren't valid, e.g. boxes that go out of their image. The others are saved.
+                    items:
+                      type: object
+                      properties:
+                        input: {type: [integer, string], description: As you sent it.}
+                        id: {type: [string, "null"]}
+                        index: {type: integer, description: "Where it is in its input's `annotations`, from 0."}
+                        error: {type: string}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/AnnotationSetNameTaken"}
+        "413":
+          description: "Too many annotations: in the request, or on an input (10,000 per set). Nothing was imported."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
   /annotations/find:
     post:
       tags: [Annotations]
@@ -2692,7 +2774,7 @@ paths:
                   type: string
                   enum: [all, named]
                   default: all
-                  description: "`named`: your personal sets only when `sets` has their exact name, and no shared set does. What batches ask, for their results not to depend on who starts them."
+                  description: "`named`: your personal sets only when `sets` has their exact name. What batches ask, for their results not to depend on who starts them."
                 inputs:
                   type: array
                   maxItems: 5000
@@ -10653,7 +10735,10 @@ components:
         can_edit: {type: boolean, description: "You add, change and delete its annotations."}
         can_share: {type: boolean, description: "You rename, describe, color and archive it, say who sees it and who edits its annotations: you created it, or you're a server admin."}
         inherited: {type: boolean, description: "It's restricted to an ancestor of the project you look from."}
-        count: {type: integer, description: "Its annotations on the input, with an input's annotations only (lists of sets don't count them)."}
+        count: {type: integer, description: "Its annotations: on the input, with an input's annotations; on the project's inputs, in lists with `counts=1`. Else not there."}
+        inputs: {type: integer, description: "With `counts=1`: how many of the project's inputs it has annotations on."}
+        elsewhere: {type: integer, description: "With `counts=1`: its annotations on inputs the project doesn't have."}
+        changed_at: {type: [string, "null"], format: date-time, description: "With `counts=1`: the last change of its annotations."}
 
     Annotation:
       type: object
@@ -10683,6 +10768,7 @@ components:
         updated_at: {type: string, format: date-time}
         deleted_at: {type: [string, "null"], format: date-time}
         version: {type: integer, description: "+1 per change: send it with edits."}
+        external_id: {type: [string, "null"], description: "What the file or tool it was imported from calls it (`POST /annotations/import`). Null when it wasn't imported."}
         can_edit: {type: boolean}
 
     AnnotationRegion:
