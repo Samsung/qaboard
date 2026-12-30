@@ -34,7 +34,6 @@ Docs: /docs/computing-quantitative-metrics
 import decimal
 import json
 import math
-import statistics
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -87,7 +86,8 @@ def aggregate(values: Sequence[float], aggregation: str = DEFAULT_AGGREGATION) -
   if aggregation == 'geomean':
     return math.exp(math.fsum(math.log(value) for value in values) / len(values)) if min(values) > 0 else None
   if aggregation == 'median':
-    return statistics.median(values)
+    from statistics import median
+    return median(values)
   total = sum(values)
   return total if aggregation == 'sum' else total / len(values)
 

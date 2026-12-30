@@ -25,7 +25,6 @@ How qa talks to the QA-Board server: one request, tried again when it may work l
 - Errors are `ResultsError`: `status` (None when the server didn't answer), `reason` (the server's reason code, for
   programs: qaboard/conventions.py `Reason`), `body` (its JSON answer), and a message for people.
 """
-import email.utils
 import hashlib
 import logging
 import os
@@ -128,7 +127,8 @@ def _retry_after(r) -> float | None:
   except ValueError:
     pass
   try:
-    when = email.utils.parsedate_to_datetime(value)
+    from email.utils import parsedate_to_datetime
+    when = parsedate_to_datetime(value)
     return max(0.0, when.timestamp() - time.time())
   except (TypeError, ValueError, IndexError, OverflowError):
     return None

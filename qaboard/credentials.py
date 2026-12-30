@@ -29,8 +29,6 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-import yaml
-
 from .http_client import LOG_HOOKS
 from .site_config import site_config, secrets, user_secrets, user_secrets_path, user_config_dir, _load_secrets, _site_defaults
 
@@ -291,6 +289,7 @@ def saved_logins() -> list[tuple[str, dict[str, Any]]]:
 
 def write_hosts(hosts: dict[str, Any]):
   """Replaces hosts.yaml atomically, readable only by the user."""
+  import yaml
   path = hosts_path()
   path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
   tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -405,13 +404,13 @@ _exchanged: dict[str, str | None] = {}
 
 def ci_id_token(audience: str) -> tuple[str | None, str | None]:
   """(the CI job's OIDC ID token, None), (None, None) without one, or (None, why) when the CI didn't give it."""
-  import requests
   token = os.environ.get(ID_TOKEN_ENV, '').strip()
   if token:
     return token, None
   url, request_token = os.environ.get('ACTIONS_ID_TOKEN_REQUEST_URL'), os.environ.get('ACTIONS_ID_TOKEN_REQUEST_TOKEN')
   if not url or not request_token:
     return None, None
+  import requests
   try:
     r = requests.request('GET', url, params={'audience': audience}, headers={'Authorization': f"bearer {request_token}"}, timeout=30, hooks=LOG_HOOKS)
     value = json_body(r).get('value') if r.status_code == 200 else None
@@ -427,7 +426,6 @@ def exchange_ci_token(server_url: str) -> str | None:
   In CI jobs with an OIDC ID token, a short-lived token of the service account that trusts the job, once per process.
   Prints why when it fails, and returns None: the server then says what it needs.
   """
-  import requests
   key = normalize_url(server_url)
   if key in _exchanged:
     return _exchanged[key]
@@ -448,6 +446,7 @@ def exchange_ci_token(server_url: str) -> str | None:
   if problem:
     failed(f"{problem}: qa sends results without a token.")
     return None
+  import requests
   from .site_config import as_requests_verify
   prefix = site_config('QABOARD_API_PREFIX') if same_server(server_url, default_server()[0]) else None
   url = f"{(prefix or f'{key}/api/v1').rstrip('/')}/auth/token-exchange"
