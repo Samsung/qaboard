@@ -94,6 +94,18 @@ class TestBatches(unittest.TestCase):
     self.assertEqual((used['annotations_used']['sets'], used['annotations_used']['at'], 'set_id' in used['annotations'][0]), (['uri77krxte74puod'], AT, False))
     self.assertEqual(used['annotations_used']['digest'], told(None, runs[0].annotations)['annotations_used']['digest'])
 
+  def test_a_search_keeps_the_annotations_it_started_with(self):
+    batch = {'inputs': self.INPUTS, 'annotations': {'sets': 'labels/cars'}}
+    with mock.patch.dict(os.environ, {run_annotations.KEPT_ENV: str(self.database / 'kept')}):
+      first = [r.annotations for r in self.given(batch)]
+      self.server.annotations.pop(0)
+      self.assertEqual([r.annotations for r in self.given(batch)], first)
+      self.assertEqual(len(self.server.asked), 1)
+      # another question isn't answered by it
+      self.assertEqual([len(r.annotations) for r in self.given({**batch, 'annotations': {'sets': 'labels/cars', 'labels': ['car']}})], [0, 1, 0])
+      self.assertEqual([p.suffix for p in (self.database / 'kept').iterdir()], ['.json'] * 2)
+    self.assertNotEqual([r.annotations for r in self.given(batch)], first)
+
   def test_a_run_per_annotation(self):
     runs = self.given({'inputs': self.INPUTS, 'annotations': {'sets': 'labels/cars'}, 'one_run_per': 'annotation'})
     self.assertEqual([(r.input, r.annotation['labels'], r.extra_parameters['input_region']['x']) for r in runs], [('a.png', ['car'], 1), ('a.png', ['van'], 50), ('b.png', ['car'], 1)])

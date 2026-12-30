@@ -121,6 +121,10 @@ describe("the runs about a region whose code didn't read which one", () => {
     unmount();
     renderWithProviders(<OutputTags output={used(1, 'van')} output_ref={used(2, 'van')}/>);
     expect(screen.queryByText('Annotations changed')).not.toBeInTheDocument();
+    // the reference's batch asked for none
+    const without = renderWithProviders(<OutputTags output={used(1, 'van')} output_ref={{ ...finished(2, undefined), data: {} }}/>);
+    expect(screen.getByText('Reference has no annotations')).toBeInTheDocument();
+    without.unmount();
     // its area was redrawn too: said once
     renderWithProviders(<OutputTags output={used(1, 'van')} output_ref={used(2, 'car')} mismatch={{ region: { x: 0, y: 0, w: 9, h: 9, redrawn: true } }}/>);
     expect(screen.getByText('Area redrawn')).toBeInTheDocument();

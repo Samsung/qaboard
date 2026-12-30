@@ -514,6 +514,16 @@ export type Batch = {
   aggregated_metrics: Record<string, number>;
   /** Those of the `metrics` parameter that aren't in `aggregated_metrics`, because there are more than 20. */
   metrics_not_aggregated: Array<string>;
+  /**
+   * With `annotations=true`, in the lists of a project's commits: what its finished runs were scored against. Two
+   * batches with the same `tests` and `versions`, and another `digest`, ran the same tests with other annotations.
+   * Null when no run got any.
+   */
+  annotations_used?: {
+    tests: string;
+    digest: string;
+    versions: string;
+  } | null;
   /** The runs, by id. Only when runs are asked for. */
   outputs?: Record<string, Run>;
 };
@@ -765,7 +775,10 @@ export type Comparison = {
      * default the average.
      */
     aggregation?: "sum" | "average" | "median" | "geomean";
-    /** New median minus reference median. */
+    /**
+     * New median minus reference median, without the runs that can't be compared with their reference run
+     * (`reference_mismatch.region`, `annotations_changed`). Null when none can.
+     */
     delta?: number | null;
     /** `delta` divided by the reference median's absolute value. */
     delta_relative?: number | null;
@@ -800,10 +813,16 @@ export type Comparison = {
      */
     reference_mismatch?: Record<string, any> | null;
     /**
-     * Someone changed the annotations that the run and its reference run used, between the two: their numbers
-     * aren't compared, and `metrics` leaves the pair out. Absent otherwise. Empty when there are too many to count.
+     * The run and its reference run didn't get the same annotations: their numbers aren't compared (`delta` is
+     * null), and `metrics` leaves the pair out. Absent when they got the same, or both none. Usually someone
+     * changed them between the two: `added`, `removed` and `changed` count how, and are absent when there are too
+     * many to compare.
      */
     annotations_changed?: {
+      /** `true` when their batches ask for other sets or labels: running the reference again changes nothing. */
+      asked?: boolean;
+      /** Only this one got annotations. */
+      only?: "run" | "reference";
       added?: number;
       removed?: number;
       changed?: number;
@@ -855,6 +874,7 @@ export type Comparison = {
     metrics?: Record<string, {
       new?: number;
       ref?: number | null;
+      /** Null when the two runs can't be compared: see `annotations_changed` and `reference_mismatch.region`. */
       delta?: number | null;
       delta_relative?: number | null;
       /** Only for metrics with a `tolerance`. */
@@ -943,7 +963,10 @@ export type MetricStats = {
    */
   value?: number | null;
   median?: number | null;
-  /** Runs with a number for this metric. */
+  /**
+   * Runs with a number for this metric: what `median` is over. `value` only counts those that can be compared: see
+   * `compared`.
+   */
   count?: number;
   /** Share of runs that meet the target (0 to 1). */
   pass_rate?: number | null;

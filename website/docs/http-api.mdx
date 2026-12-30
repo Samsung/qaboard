@@ -251,7 +251,7 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
   `missing` means runs or the reference are missing, and `messages` says what.
 - `value` and `pass_rate` are the [Summary's](/docs/user-guide/metrics#summary), over the reference runs matched with the commit's.
   `median`, `count` and the metric's `delta` are over all the reference's runs on the same inputs: they're kept for `qa` from before
-  August 2027. The [gate](/docs/quality-gate) computes its numbers from `tests`, over the runs paired with a reference run, and so should you.
+  August 2027. That `delta` leaves out the runs that can't be compared (`annotations_changed`, or a region redrawn). The [gate](/docs/quality-gate) computes its numbers from `tests`, over the runs paired with a reference run, and so should you.
   Failed runs aren't in these numbers, unless `count_failed_runs` is `true` in the answer. They are in `tests`, with `is_failed`.
 - `reference` is a branch (its latest commit with runs with the label), a commit sha, or a shared
   [milestone](/docs/references-and-milestones)'s name. Without it, the commit's `gate.reference` in *qaboard.yaml*,
@@ -264,8 +264,9 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
   run, and `lost_metrics`, in `tests`, the values a reference run has and the commit's run doesn't, or returned as NaN or infinity.
 - `reference_mismatch` isn't `null` when the reference run isn't the same test (another input, configuration or
   platform): it says what differs.
-- `annotations_changed` (`{added, removed, changed}`) is there when someone changed the [annotations](/docs/batches-running-on-multiple-inputs#annotations) both
-  runs used, since the reference's: their numbers aren't compared, and `metrics` leaves the pair out.
+- `annotations_changed` is there when the two runs didn't get the same [annotations](/docs/batches-running-on-multiple-inputs#annotations): their numbers aren't
+  compared, their `delta` is `null`, and `metrics` leaves the pair out. `{added, removed, changed}` count what someone changed since the reference's run.
+  With `asked: true`, their batches ask for other sets or labels. `{only: "run"}` or `{only: "reference"}`: the other one got none.
 
 <details>
 <summary>Every parameter, and the rest of the answer</summary>

@@ -118,7 +118,8 @@ export function Tuning({ data, route }) {
     </div>}
     <Notes notes={[
       data.unfinished ? `${plural(Number(data.unfinished), "run")} not finished: the ranking may change.` : null, data.failed ? `${plural(Number(data.failed), "run")} failed: ${Number(data.failed) === 1 ? "it doesn't" : "they don't"} count in the averages.` : null,
-      data.tests_left_out ? `Averages are over the ${plural(Number(data.tests) || 0, "test")} that every combination ran (${data.tests_left_out} left out).` : null, data.same_tests === false ? "The combinations didn't run the same tests: compare them with care." : null,
+      data.tests_left_out ? `Averages are over the ${plural(Number(data.tests) || 0, "test")} that every combination ran (${data.tests_left_out} left out).` : null, data.tests_with_other_annotations ? `${plural(Number(data.tests_with_other_annotations), "test")} not scored against the same annotations with every combination: someone changed them in between, so the ranking can be wrong.` : null,
+      data.same_tests === false ? "The combinations didn't run the same tests: compare them with care." : null,
     ].filter(Boolean)}/>
     <div className="qa-row qa-links">
       <Button aria-pressed={trying} onClick={() => setTrying(!trying)}><Icon icon="cog" size={12}/> Try other values</Button>

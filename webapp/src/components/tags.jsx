@@ -37,7 +37,7 @@ import { ran_local_changes, redo_local_note } from "./LocalChanges/localChanges"
 import { LazyPopover } from "./LazyPopover"
 import { runName, without_steps } from "../utils/runName"
 import { area_change, region_words, is_region } from "../utils/runArea"
-import { annotations_change, change_words } from "../utils/annotationsChange"
+import { annotations_change, why_not_compared } from "../utils/annotationsChange"
 import { PickReferenceMenuItem } from "../matching/PickReferenceMenuItem"
 import { started_from_code } from "../viewers/runView"
 
@@ -100,16 +100,18 @@ const MismatchTags = ({mismatch, configurations, tuning, input = true, config = 
 }
 
 
-// People changed the annotations that both runs used, since the reference's
+// The runs didn't get the same annotations: people changed them, or their batches ask for others
 const AnnotationsChangedTag = ({ output, output_ref, mismatch = output?.reference_mismatch }) => {
   // when it was redrawn, that's what it says
   const change = area_change(mismatch) ? null : annotations_change(output, output_ref);
-  return change && <div>
+  if (!change) return null;
+  const { tag, why, advice } = why_not_compared(change);
+  return <div>
     <Tooltip content={<div>
-      <h3>The reference run got other annotations: {change_words(change)}.</h3>
-      <p>Someone changed them since, so their numbers aren't compared: the same code would give others. Run the reference again to compare them.</p>
+      <h3>{why}.</h3>
+      <p>Their numbers aren't compared: the same code would give others. {advice}.</p>
     </div>}>
-      <Tag intent={Intent.WARNING} icon="not-equal-to" style={{ verticalAlign: 'baseline', marginLeft: "4px" }}>Annotations changed</Tag>
+      <Tag intent={Intent.WARNING} icon="not-equal-to" style={{ verticalAlign: 'baseline', marginLeft: "4px" }}>{tag}</Tag>
     </Tooltip>
   </div>;
 };

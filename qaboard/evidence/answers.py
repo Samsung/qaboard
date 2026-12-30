@@ -34,7 +34,7 @@ from ..metric_directions import undeclared_definition
 from ..key_metrics import chosen_metrics, key_metrics, with_owners_definitions, with_key_metrics
 from ..matching import area_label, is_comparable, is_other_area, with_area, without_region
 from ..metrics import DEFAULT_AGGREGATION, aggregation_of
-from ..run_annotations import change_words
+from ..run_annotations import NOT_COMPARED, change_words, kind_of_change
 from ..results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
 from ..targets import count_text, describe as describe_missed, missed_targets
 from ..tolerance import tolerance_of, within_tolerance
@@ -327,11 +327,11 @@ def misses_targets(run: Dict[str, Any]) -> bool:
 
 def missed_in_reference(test: Dict[str, Any]) -> Optional[bool]:
   """
-  Whether the reference's run misses the same targets, for the same reasons, None without one: like the web app
+  Whether the reference's run misses the same targets, for the same reasons, None without one or when it didn't get the same annotations: like the web app
   (`reference_misses` in webapp/src/selectors/attention.js).
   Runs from before servers saved it don't say: their values do, for the targets of metrics.
   """
-  if not test.get('reference_id'):
+  if not test.get('reference_id') or not is_comparable(test):
     return None
   reference = test.get('reference_missed') or []
   targets = {m['metric']: {**m, 'target_passfail': True} for m in test['missed'] if 'metric' in m}
@@ -468,7 +468,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   missing = [t for t in tests if misses_targets(t)]
   definitions = {**metric_definitions(api.project(project)), **infos} if missing else {}
   misses_data: List[Dict[str, Any]] = [{'run_id': run_ref(t), 'test': test_name(t, index), 'missed': t['missed'], 'reason': describe_missed(t['missed'], definitions),
-                                        'reference_missed': missed_in_reference(t),
+                                        'reference_missed': missed_in_reference(t), **({} if is_comparable(t) else {'other_annotations': True}),
                                         'url': api.run_url(project, commit_id, selection.label, run_ref(t), ref_id, ref_label)} for t in missing[:MAX_ITEMS]]
   new_misses = [t for t in missing if missed_in_reference(t) is False]
   unmatched = [t for t in tests if not t.get('reference_id')]
@@ -581,7 +581,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     lines.append(f"### {len(missing)} run(s) that miss their targets")
     lines.append(MISSED_MEANS)
     for miss in misses_data[:top]:
-      in_reference = {False: 'new', True: 'also in the reference', None: 'no reference run'}[miss['reference_missed']]
+      in_reference = {False: 'new', True: 'also in the reference', None: "not compared with the reference's" if miss.get('other_annotations') else 'no reference run'}[miss['reference_missed']]
       lines.append(f"- {code(miss['test'])} (run {miss['run_id']}): {code(miss['reason'])}, {in_reference}")
     if len(missing) > top:
       lines.append(f"- … and {len(missing) - top} more.")
@@ -596,8 +596,9 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   if redrawn:
     lines.append(f"{len(redrawn)} test(s) aren't about the same area as their reference run (the annotation was redrawn since, or one of the two never read its region and ran on the whole input): their numbers aren't compared.")
   if relabeled := [t for t in tests if t.get('annotations_changed') is not None]:
-    lines.append(f"{len(relabeled)} test(s) got other annotations than their reference run (someone changed them since): their numbers aren't compared. Run the reference again to compare them. "
-                 f"E.g. {code(test_name(relabeled[0], index))}: {change_words(relabeled[0]['annotations_changed'])}.")
+    for kind, (_, why, advice) in NOT_COMPARED.items():
+      if some := [t for t in relabeled if kind_of_change(t['annotations_changed']) == kind]:
+        lines.append(f"{len(some)} test(s) aren't compared with their reference run: {why}. {advice}. E.g. {code(test_name(some[0], index))}: {change_words(some[0]['annotations_changed'])}.")
   lines.append('')
   lines.append("QA-Board doesn't measure noise: without a tolerance, don't call a small change of a noisy metric (latency...) an improvement "
                "without repeated runs. To look at outputs: `look_at_output` with a run id and its `reference_run_id`.")
@@ -1266,6 +1267,16 @@ def direction_of(definition: Dict[str, Any]) -> Optional[bool]:
   return bool(value)
 
 
+def other_annotations(before: Dict[str, Any], after: Dict[str, Any]) -> bool:
+  """Whether the runs of two points of a history ran the same tests with other annotations. Older servers don't say"""
+  used, used_before = after['annotations_used'], before['annotations_used']
+  if not used and not used_before:
+    return False
+  if not used or not used_before:
+    return (before['runs'], before['failed'], before['unfinished']) == (after['runs'], after['failed'], after['unfinished'])
+  return used['digest'] != used_before['digest'] and all(used[key] == used_before[key] for key in ('tests', 'versions'))
+
+
 def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = None, branch: Optional[str] = None, label: str = 'default',
                    limit: int = 30, days: int = 90, steps: int = 3) -> Answer:
   project_data = api.project(project)
@@ -1287,7 +1298,7 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
   since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
   params = {'project': project, 'batch': label, 'metrics': json.dumps({m: (definitions.get(m) or {}).get('target') for m in metrics}),
             # `limit` counts commits with any batch: most may not have this label, ask for many and keep the latest
-            'limit': 1000, 'from': since}
+            'limit': 1000, 'from': since, 'annotations': 'true'}
   try:
     commits = api.get(f"commits/{quote(branch, safe='')}" if branch else 'commits', params)
   except ResultsError as e:
@@ -1301,7 +1312,7 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
     points.append({
       'commit': c['id'], 'date': c.get('authored_datetime'), 'message': one_line(c.get('message'), 72), 'committer': c.get('committer_name'),
       'branch': c.get('branch'), 'runs': batch.get('valid_outputs', 0) + batch.get('failed_outputs', 0) + batch.get('pending_outputs', 0), 'failed': batch.get('failed_outputs', 0),
-      'missed': batch.get('missed_outputs') or 0, 'unfinished': batch.get('pending_outputs', 0),
+      'missed': batch.get('missed_outputs') or 0, 'unfinished': batch.get('pending_outputs', 0), 'annotations_used': batch.get('annotations_used'),
       'values': {m: aggregated.get(f"{m}_{aggregation_of(definitions.get(m))}") for m in metrics},
       'url': api.page(project, 'commit', c['id'], batch=label),
     })
@@ -1319,7 +1330,9 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
       changes.append({'commit': after['commit'], 'from_commit': before['commit'], 'before': a, 'after': b, 'delta_relative': finite(relative),
                       'verdict': verdict(relative, direction, within_tolerance(b, a, definition)), 'message': after['message'], 'url': after['url'],
                       # a number over other tests: runs failed or were added
-                      'runs_changed': (before['runs'], before['failed']) != (after['runs'], after['failed'])})
+                      'runs_changed': (before['runs'], before['failed']) != (after['runs'], after['failed']),
+                      # scored against another ground truth: maybe not the commit
+                      'annotations_changed': other_annotations(before, after)})
     by_size = sorted(changes, key=lambda c: -abs(change_of(c['after'], c['before']) or 0))
     adverse = [c for c in by_size if c['verdict'] == 'worse'][:steps]
     favorable = [c for c in by_size if c['verdict'] == 'better'][:steps]
@@ -1371,7 +1384,8 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
       if steps_list:
         lines.append(f"{title}: " + '; '.join(
           f"{c['commit'][:8]} {format_number(c['before'])} → {format_number(c['after'])} ({format_change(c['delta_relative'])}) {code(one_line(c['message'], 50))}"
-          + (' (other runs: some failed or were added)' if c['runs_changed'] else '') for c in steps_list))
+          + (' (other runs: some failed or were added)' if c['runs_changed'] else '')
+          + (" (the inputs' annotations changed too: maybe not the commit)" if c['annotations_changed'] else '') for c in steps_list))
   lines.append("\nTo see what a step changed: `compare` with the commit and `reference` set to the commit before it.")
   return Answer('\n'.join(lines), data)
 

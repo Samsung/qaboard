@@ -383,6 +383,10 @@ paths:
         - $ref: "#/components/parameters/onlyCiBatches"
         - $ref: "#/components/parameters/withOutputsFalse"
         - $ref: "#/components/parameters/metricsToAggregate"
+        - name: annotations
+          in: query
+          schema: {type: string, enum: ["true", "false"], default: "false"}
+          description: "`true`: batches have `annotations_used`, to tell whether the annotations of the inputs changed from a commit to the next."
       responses:
         "200": {$ref: "#/components/responses/Commits"}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -10177,6 +10181,16 @@ components:
           type: array
           items: {type: string}
           description: "Those of the `metrics` parameter that aren't in `aggregated_metrics`, because there are more than 20."
+        annotations_used:
+          type: [object, "null"]
+          description: >-
+            With `annotations=true`, in the lists of a project's commits: what its finished runs were scored against. Two batches with the same `tests` and `versions`,
+            and another `digest`, ran the same tests with other annotations. Null when no run got any.
+          required: [tests, digest, versions]
+          properties:
+            tests: {type: string}
+            digest: {type: string}
+            versions: {type: string}
         outputs:
           type: object
           description: The runs, by id. Only when runs are asked for.
@@ -10432,7 +10446,7 @@ components:
                 description: >-
                   How the **Summary** makes one number (`value`) of the runs' values: as the metric's definition says, by
                   default the average.
-              delta: {type: [number, "null"], description: New median minus reference median.}
+              delta: {type: [number, "null"], description: "New median minus reference median, without the runs that can't be compared with their reference run (`reference_mismatch.region`, `annotations_changed`). Null when none can."}
               delta_relative: {type: [number, "null"], description: "`delta` divided by the reference median's absolute value."}
         target_changes:
           type: array
@@ -10467,8 +10481,13 @@ components:
                 additionalProperties: true
               annotations_changed:
                 type: object
-                description: "Someone changed the annotations that the run and its reference run used, between the two: their numbers aren't compared, and `metrics` leaves the pair out. Absent otherwise. Empty when there are too many to count."
+                description: >-
+                  The run and its reference run didn't get the same annotations: their numbers aren't compared (`delta` is null), and `metrics` leaves the pair
+                  out. Absent when they got the same, or both none. Usually someone changed them between the two: `added`, `removed` and `changed`
+                  count how, and are absent when there are too many to compare.
                 properties:
+                  asked: {type: boolean, description: "`true` when their batches ask for other sets or labels: running the reference again changes nothing."}
+                  only: {type: string, enum: [run, reference], description: "Only this one got annotations."}
                   added: {type: integer}
                   removed: {type: integer}
                   changed: {type: integer}
@@ -10523,7 +10542,7 @@ components:
                   properties:
                     new: {type: number}
                     ref: {type: [number, "null"]}
-                    delta: {type: [number, "null"]}
+                    delta: {type: [number, "null"], description: "Null when the two runs can't be compared: see `annotations_changed` and `reference_mismatch.region`."}
                     delta_relative: {type: [number, "null"]}
                     within_tolerance: {type: boolean, description: Only for metrics with a `tolerance`.}
               lost_metrics:
@@ -10600,7 +10619,7 @@ components:
       properties:
         value: {type: [number, "null"], description: "What the **Summary** shows: the metric's `aggregation`, input by input: over the new runs that have a value on both sides, each against its reference run (all the new runs when none has; totals: all the runs, each once). null for the geometric mean of values that aren't all above 0."}
         median: {type: [number, "null"]}
-        count: {type: integer, description: Runs with a number for this metric.}
+        count: {type: integer, description: "Runs with a number for this metric: what `median` is over. `value` only counts those that can be compared: see `compared`."}
         pass_rate: {type: [number, "null"], description: Share of runs that meet the target (0 to 1).}
 
     Milestone:

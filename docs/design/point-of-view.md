@@ -27,6 +27,7 @@ exchange, MTF50 (+52%) and Noise (-53%) improved."
 - **Like with like**: a run whose reference run is also another run's (a tuning's parameter sets, a configuration the reference
   doesn't have) isn't compared. When that's most runs, it's silent. When settings changed one for one (another model), it compares, and
   says what changed. Runs of the reference are only "gone" from a batch with the same label.
+- **Nor two ground truths**: runs that didn't get the same annotations as their reference run, or whose area was redrawn, are left out, and it says how many. When they all are, that's all it says.
 - **Better or worse, or both ways**: a metric improves when it's better on twice as many runs as it's worse on. When about as many get
   better and worse, about as much, it moved both ways: neither a regression nor something the average hides. When the average or most
   of those runs get worse, that's only for changes under 25%. One run that gets much worse among many that improve is said after

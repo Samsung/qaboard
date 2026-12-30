@@ -29,6 +29,12 @@ export const short_value = (value, max = 60) => {
   return text.length <= max ? text : `${text.slice(0, max / 2 - 1)}…${text.slice(-(max / 2 - 1))}`;
 };
 
+// which annotations a run got: '' when it got none
+const annotations_of = output => {
+  const used = output.data?.annotations_used;
+  return used ? `${used.version}:${used.digest}` : '';
+};
+
 const average = values => values.reduce((a, b) => a + b, 0) / values.length;
 const median = values => {
   const sorted = [...values].sort((a, b) => a - b);
@@ -81,6 +87,7 @@ const is_done = o => !o.is_pending && !o.is_running && !o.is_failed && !o.delete
 // - sets: [{id, key, params, all_params, tests: Map(test => run), runs, done, failed, pending, metrics, counts}]
 // - tests: the tests' keys; `names[test]` is how to call them
 // - confounded: no test ran with 2 parameter sets: we can't tell the parameters' effect from the tests'
+// - relabeled: how many tests weren't scored against the same annotations with every parameter set
 // - inputs: [{name, reason: annotation|region|per_test}], settings that change but describe the input (the annotation
 //   a run is about, a crop, a region, a command line made for each image): part of the test, not parameters
 export const analyze = (outputs, { aggregation = 'average' } = {}) => {
@@ -165,6 +172,8 @@ export const analyze = (outputs, { aggregation = 'average' } = {}) => {
   const per_test = new Map();
   for (const set of all_sets)
     for (const test of set.tests.keys()) per_test.set(test, (per_test.get(test) ?? 0) + 1);
+  // tests whose parameter sets weren't all scored against the same annotations: someone changed them between two runs
+  const relabeled = [...per_test].filter(([test, n]) => n > 1 && new Set(all_sets.filter(set => set.tests.has(test)).map(set => annotations_of(set.tests.get(test)))).size > 1).length;
   const metrics = new Set(all_sets.flatMap(set => Object.keys(set.metrics)));
   return {
     parameters,
@@ -179,6 +188,7 @@ export const analyze = (outputs, { aggregation = 'average' } = {}) => {
       failed: all_sets.reduce((n, s) => n + s.failed, 0),
       pending: all_sets.reduce((n, s) => n + s.pending, 0),
     },
+    relabeled,
     confounded: all_sets.length > 1 && [...per_test.values()].every(n => n < 2),
     inputs,
   };
@@ -446,6 +456,8 @@ export const insights = (analysis, comparison, second = null, untried = null) =>
     found.push({ kind: 'pending', intent: 'primary', runs: analysis.runs.pending });
   if (analysis.confounded)
     found.push({ kind: 'confounded', intent: 'warning' });
+  if (analysis.relabeled > 0)
+    found.push({ kind: 'relabeled', intent: 'warning', tests: analysis.relabeled });
   if (comparison.partial.length > 0 && analysis.runs.pending === 0)
     found.push({ kind: 'partial', intent: 'warning', sets: comparison.partial.length, coverage: comparison.coverage });
   if (!best || ranked.length < 2) return found;
