@@ -262,7 +262,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
           </ListScroll>
         </div>
         {closed.params && <ClosedPanel panels={panels} name="params" label="Parameters">{block && <small>{block.name}</small>}</ClosedPanel>}
-        <div className="qa-sim-panel" hidden={!!closed.params}>
+        <div className="qa-sim-panel qa-sim-params" hidden={!!closed.params}>
           <h3>
             Parameters {block && <small>{block.name}</small>}
             <span className="qa-sim-take-outs">
@@ -282,8 +282,8 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
           <h3>
             Images {block && <small>{block.name}</small>}
             <span className="qa-sim-take-outs">
-              <button type="button" className="qa-sim-take-out" aria-label="Open the images in their own window" title="Open the images in their own window, e.g. on another screen" onClick={openImagesWindow}><Icon icon="share" size={12}/></button>
               <CloseArrow panels={panels} name="images" label="Images" to="right"/>
+              <button type="button" className="qa-sim-take-out" aria-label="Open the images in their own window" title="Open the images in their own window, e.g. on another screen" onClick={openImagesWindow}><Icon icon="share" size={12}/></button>
               <button type="button" className="qa-sim-take-out" aria-label="Images full screen" title="The images full screen, here" onClick={openImagesFull}><Icon icon="maximize" size={12}/></button>
             </span>
           </h3>

@@ -135,7 +135,7 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
     const field = (label, content, title) => <div key={label} title={title}><dt>{label}</dt><dd>{content}</dd></div>;
     return <div className={`qiv-readout-row ${pinned ? 'qiv-pinned' : ''}`}>
       {pinned && <PinnedTag onUnpin={() => controller.unpin()} />}
-      <dl className="qiv-fields">
+      <dl className="qiv-fields" data-color={shown.some(name => gray(of_image(name) ?? display[name]?.slice(0, 3) ?? []).length > 1) || undefined}>
         {field('Pixel', coordinates ? `x ${coordinates.x}, y ${coordinates.y}` : '–', `The pixel under the pointer: ${pinHint}`)}
         {shown.map(name => field(names[name] ?? name, text(of_image(name) ?? display[name]?.slice(0, 3)), of_image(name) ? IMAGE_VALUES : DISPLAY_VALUES))}
         {comparing && field('Change', text(image_delta ?? delta?.delta, true), `${names[first]} − ${names[second]}`)}
