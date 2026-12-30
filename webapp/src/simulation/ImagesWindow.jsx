@@ -3,6 +3,7 @@
 // Under its caption, one toolbar for the image selected: its viewer puts its tools there, its analysis under the images
 // and its values in the last line (`outside`). The input is large, small on the left, or folded in a strip along the side.
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button, Spinner } from "@blueprintjs/core";
 
 import { is_running } from "../runs/runStatus";
@@ -68,11 +69,13 @@ const icons = Object.fromEntries(Object.entries({
   search: 'zoom', 'actual-size': 'actual_size', duplicate: 'copy', 'key-command': 'keyboard', fullscreen: 'screen',
   sensor: 'sensor', 'region-diffs': 'region_diffs', 'region-presets': 'eye', 'timeline-line-chart': 'profile', th: 'table',
 }).map(([icon, name]) => [icon, <PixelSign key={icon} name={name}/>]));
-const not_selected = { tools: null, values: null, analysis: null };
+const not_selected = { tools: null, values: null, analysis: null, icons };
 // between the images compared: each lies on its own sheet, with a border (simulation.css)
 // (as wide as at the sides of a page, --around, with the borders of two sheets)
 const gap = 27;
 const sheet_tabs_height = 33;
+// around the output alone: its sheet stays off the page's edges
+const alone_margin = 14;
 
 // The room there is for the images in a frame: what its tabs and its page's edges leave. Its content doesn't change it
 const useRoom = () => {
@@ -97,22 +100,48 @@ const useRoom = () => {
 // An image, or two when they're compared, on a page as wide as they are. A click selects it, but not on the arrows that resize it
 // `on_sheet`: the page's tab is its title, and the stream's is on the image's sheet, like the names of images compared
 // `until`: up to which block the runs went, when they stopped before the end
-const Frame = ({ title, name, selected, onSelect, outside, after, on_sheet, until, tileColors, ...file }) => {
+const Frame = ({ title, name, selected, onSelect, outside, sensor, after, on_sheet, alone, until, tileColors, ...file }) => {
   const [room, height] = useRoom();
   const [width, onStageWidth] = useState(null);
-  const around = useMemo(() => ({ ...(selected ? outside : not_selected), gap, evenly: true, tileColors, onStageWidth }), [selected, outside, tileColors]);
-  const select = event => { if (!event.target.closest('.qa-sim-folds')) onSelect(); };
+  const around = useMemo(() => ({ ...(selected ? outside : not_selected), sensor, gap, evenly: true, tileColors, onStageWidth }), [selected, outside, sensor, tileColors]);
+  // (what its viewer puts elsewhere, e.g. its sensor's settings, isn't the image)
+  const select = event => { if (event.currentTarget.contains(event.target) && !event.target.closest('.qa-sim-folds')) onSelect(); };
   return <section ref={room} className="qa-sim-panel qa-sim-frame" aria-label={`${title} of ${name}`} data-selected={selected || undefined} style={file.image && width ? { '--images': `${width}px` } : undefined} onPointerDownCapture={select} onFocusCapture={select}>
     <h3><strong className={on_sheet ? 'qa-sim-page-tab' : undefined}>{title}</strong>{!on_sheet && <StreamTab image={file.image}/>}{until && <small className="qa-sim-until" title={until}>{until}</small>}{after}</h3>
     <div className="qa-sim-room">
       {on_sheet && <div className="qa-sim-sheet-tabs"><StreamTab image={file.image}/></div>}
       <ImageViewerOutside value={around}>
-        {height !== null && <StreamFile {...file} max_height={Math.max(100, height - (on_sheet ? sheet_tabs_height : 0))}/>}
+        {height !== null && <StreamFile {...file} max_height={Math.max(100, height - (on_sheet ? sheet_tabs_height : alone ? alone_margin : 0))}/>}
       </ImageViewerOutside>
     </div>
   </section>;
 };
 
+
+/**
+ * The sensor's settings (pattern, black level...) are about the raw image: the button is the input's, whichever image is
+ * selected. {input, output: what their viewers get, button: in its place when the input doesn't show: it shows it}
+ * Without an input, it's the selected image's, as in other pages.
+ */
+const useSensor = ({ has_input, input_open, openInput }) => {
+  const [element, place] = useState(null);
+  const [open, onOpenChange] = useState(false);
+  const [input, output] = useMemo(() => has_input ? [{ place, element, open, onOpenChange }, { place }] : [], [has_input, element, open]);
+  const button = has_input && !input_open && element && createPortal(<span className="qiv-sensor-tool">
+    <button type="button" className="qiv-button" title="The sensor of the input: its pattern, black level... It shows the input" onClick={() => {
+      openInput();
+      onOpenChange(true);
+    }}>{icons.sensor}<span>Sensor</span></button>
+  </span>, element);
+  return { input, output, button };
+};
+
+// The output's menu of what it's compared with also offers it alone, without the original run's: the same in the simulation and in its window
+const useOutputAlone = () => {
+  const withoutReference = usePrefsStore(state => state.simulationOutputAlone);
+  const onWithoutReferenceChange = usePrefsStore(state => state.setSimulationOutputAlone);
+  return { withoutReference, onWithoutReferenceChange };
+};
 
 const Images = ({ project, commit, output, original, label, images, original_images, palette, controls, onControlsChange }) => {
   const card_props = useCardProps({ project, commit, output, original, label, palette, controls, onControlsChange });
@@ -120,16 +149,18 @@ const Images = ({ project, commit, output, original, label, images, original_ima
   const setSize = usePrefsStore(state => state.setSimulationInput);
   const showAnalysis = usePrefsStore(state => state.simulationAnalysis);
   const onShowAnalysisChange = usePrefsStore(state => state.setSimulationAnalysis);
+  const { withoutReference, onWithoutReferenceChange } = useOutputAlone();
   const [selection, setSelection] = useState('out');
   const [tools, setTools] = useState(null);
   const [values, setValues] = useState(null);
   const [analysis, setAnalysis] = useState(null);
   // under the images: the regions of interest, or the analysis
   const [showRegions, onShowRegionsChange] = useState(false);
-  const outside = useMemo(() => ({ tools, values, analysis, icons, showAnalysis, onShowAnalysisChange, showRegions, onShowRegionsChange }), [tools, values, analysis, showAnalysis, onShowAnalysisChange, showRegions]);
+  const outside = useMemo(() => ({ tools, values, analysis, icons, showAnalysis, onShowAnalysisChange, showRegions, onShowRegionsChange, withoutReference, onWithoutReferenceChange }), [tools, values, analysis, showAnalysis, onShowAnalysisChange, showRegions, withoutReference, onWithoutReferenceChange]);
   const size = !images.input ? 'none' : ['small', 'closed'].includes(saved_size) ? saved_size : 'large';
   const selected = selection === 'in' && ['large', 'small'].includes(size) ? 'in' : 'out';
   const frame_of = (title, side, image) => ({ title, name: label, image, selected: selected === side, onSelect: () => setSelection(side), outside });
+  const sensor = useSensor({ has_input: !!images.input, input_open: size !== 'closed', openInput: () => setSize('small') });
   // Without the panel, a large input would leave the output as small, in the middle of empty space: it's small meanwhile
   const has_panel = !!(showAnalysis || showRegions);
   const had_panel = useRef(has_panel);
@@ -145,10 +176,12 @@ const Images = ({ project, commit, output, original, label, images, original_ima
   const resize = (to, arrow, title) => <button type="button" className="qa-sim-fold" title={title} aria-label={title} onClick={() => setSize(to)}><Arrow to={arrow}/></button>;
   return <OnlyTheseRuns labels={card_props.labels}>
     <div className="qa-sim-tools" ref={setTools}/>
-    <div className="qa-sim-frames" data-input={size} data-compared={!!original || undefined}>
+    {sensor.button}
+    <div className="qa-sim-frames" data-input={size} data-compared={(!!original && !withoutReference) || undefined}>
       {/* the same run's: what it's compared with is picked in its tools */}
       {['large', 'small'].includes(size) && <Frame
         {...frame_of('Input', 'in', images.input)}
+        sensor={sensor.input}
         on_sheet
         card_props={{ ...card_props, output_ref: undefined, labels: { ...card_props.labels, new: 'Input' } }}
         after={<span className="qa-sim-folds">
@@ -161,8 +194,10 @@ const Images = ({ project, commit, output, original, label, images, original_ima
       {size === 'closed' && <button type="button" className="qa-sim-strip" title="Show the input" onClick={() => setSize('small')}><Arrow to="right"/>Input</button>}
       <Frame
         {...frame_of('Output', 'out', images.output)}
+        sensor={sensor.output}
+        alone={withoutReference}
         file_ref={original ? original_images.output?.file : undefined}
-        until={until_label({ label, original, images, original_images })}
+        until={until_label({ label, original: withoutReference ? null : original, images, original_images })}
         tileColors={tile_colors[palette]}
         card_props={card_props}
       />
@@ -185,6 +220,7 @@ export const PanelImages = ({ tools, project, commit, output, original, label, i
   const card_props = useCardProps({ project, commit, output, original, label, palette, controls, onControlsChange });
   const shows_input = usePrefsStore(state => state.simulationPanelInput);
   const setShowsInput = usePrefsStore(state => state.setSimulationPanelInput);
+  const { withoutReference, onWithoutReferenceChange } = useOutputAlone();
   const [selection, setSelection] = useState('out');
   const [values, setValues] = useState(null);
   const [analysis, setAnalysis] = useState(null);
@@ -205,28 +241,34 @@ export const PanelImages = ({ tools, project, commit, output, original, label, i
       tools, values, analysis, icons,
       showAnalysis, onShowAnalysisChange: shows => { setShowAnalysis(shows); opens(shows, showRegions); },
       showRegions, onShowRegionsChange: shows => { setShowRegions(shows); opens(shows, showAnalysis); },
+      withoutReference, onWithoutReferenceChange,
     };
-  }, [tools, values, analysis, showAnalysis, showRegions, has_panel, selected]);
+  }, [tools, values, analysis, showAnalysis, showRegions, has_panel, selected, withoutReference, onWithoutReferenceChange]);
   const toggleInput = () => {
     setShowsInput(!input_open);
     setFolded(false);
   };
   const frame_of = (title, side, image) => ({ title, name: label, image, selected: selected === side, onSelect: () => setSelection(side), outside });
   const input = frame_of('Input', 'in', images.input);
+  const sensor = useSensor({ has_input: !!images.input, input_open, openInput: toggleInput });
   const fold = <button type="button" className="qa-sim-sign-fold" aria-expanded={input_open} aria-label={`${input_open ? 'Hide' : 'Show'} the input`} title={`${input_open ? 'Hide' : 'Show'} the input`} onClick={toggleInput}><PixelSign name={input_open ? 'minus' : 'plus'}/></button>;
   return <OnlyTheseRuns labels={card_props.labels}>
+    {sensor.button}
     <div className="qa-sim-docked">
       <div className="qa-sim-docked-images">
         <div className="qa-sim-frames" data-stacked>
           {images.input && (input_open ? <Frame
             {...input}
+            sensor={sensor.input}
             card_props={{ ...card_props, output_ref: undefined, labels: { ...card_props.labels, new: 'Input' } }}
             after={<span className="qa-sim-folds">{fold}</span>}
           /> : <div className="qa-sim-folded"><strong>Input</strong> {images.input.name}{fold}</div>)}
           <Frame
             {...frame_of('Output', 'out', images.output)}
+            sensor={sensor.output}
+            alone={withoutReference}
             file_ref={original ? original_images.output?.file : undefined}
-            until={until_label({ label, original, images, original_images })}
+            until={until_label({ label, original: withoutReference ? null : original, images, original_images })}
             tileColors={tile_colors[palette]}
             card_props={card_props}
           />

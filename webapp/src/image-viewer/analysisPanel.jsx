@@ -97,7 +97,7 @@ const SensorBox = ({ controller, images, comparing, sizes, getPixels, getImageAn
   const state = useImageAnalysis({ controller, images, comparing, sizes, getPixels, getImageAnalysis, setting: sensor, active: true });
   return <SensorCard state={state} setting={sensor} onSettingChange={onSensorChange} names={names} comparing={comparing} remembered={sensorRemembered} unfolded />;
 };
-export const SensorTool = ({ unavailable, ...props }) => <Popover className="qiv-sensor-tool" button={button => <Button
+export const SensorTool = ({ unavailable, open, onOpenChange, ...props }) => <Popover className="qiv-sensor-tool" open={open} onOpenChange={onOpenChange} button={button => <Button
   {...button}
   icon="sensor"
   text="Sensor"

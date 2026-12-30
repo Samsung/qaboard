@@ -1,6 +1,7 @@
 // The tools, the values and the analysis in elements of the app
+import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import OpenSeadragon from 'openseadragon';
 
 import { ImageViewer } from '../ImageViewer';
@@ -54,6 +55,30 @@ describe('outside', () => {
     for (const radio of tools.getAllByRole('radio')) expect(radio).toBeDisabled();
     expect(tools.getByText('Blind test').closest('button')).toBeDisabled();
     expect(tools.getByText('Adjust').closest('button')).toBeEnabled();
+  });
+
+  it('shows the image alone, without its reference, when users pick it, and brings the reference back', async () => {
+    const outside = place();
+    document.body.append(outside.tools);
+    const App = () => {
+      const [alone, setAlone] = useState(false);
+      return <ImageViewer image={{ url: '/new.png', label: 'Run 1' }} reference={{ url: '/reference.png', label: 'original' }} outside={outside} withoutReference={alone} onWithoutReferenceChange={setAlone}/>;
+    };
+    render(<App/>);
+    await act(async () => {});
+    const tools = within(outside.tools);
+    const names = () => [...outside.values.querySelectorAll('dt')].map(name => name.textContent);
+    fireEvent.click(tools.getByText('original').closest('button'));
+    fireEvent.click(screen.getByRole('option', { name: /Only Run 1/ }));
+    await act(async () => {});
+    expect(names()).not.toContain('original');
+    expect(tools.getByRole('radio', { name: 'Wipe' })).toBeDisabled();
+    fireEvent.click(tools.getByText('only Run 1').closest('button'));
+    expect(screen.getByRole('option', { name: /Only Run 1/ })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('option', { name: /original/, selected: false }));
+    await act(async () => {});
+    expect(names()).toContain('original');
+    outside.tools.remove();
   });
 
   it("shows no tools while they're another viewer's", async () => {
@@ -131,6 +156,20 @@ describe('outside', () => {
     expect(outside.tools.querySelector('button').textContent).toBe('Sensor');
     fireEvent.click(within(outside.tools).getByText('Sensor'));
     expect(within(outside.tools).getByRole('dialog')).toBeTruthy();
+  });
+
+  it("has another viewer's sensor in its place, when the app says so", async () => {
+    const outside = place();
+    const element = document.createElement('div');
+    const place_of = vi.fn();
+    const getPixels = () => new Promise(() => {});
+    render(<ImageViewer image="/out.png" outside={{ ...outside, sensor: { place: place_of } }} getPixels={getPixels}/>);
+    render(<ImageViewer image="/raw.png" outside={{ tools: null, values: null, analysis: null, sensor: { place: place_of, element } }} getPixels={getPixels}/>);
+    await act(async () => {});
+    expect(within(outside.tools).queryByText('Sensor')).toBeNull();
+    expect(place_of).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(element).getByText('Sensor'));
+    expect(within(element).getByRole('dialog')).toBeTruthy();
   });
 
   it('has a page for how more than two images compare, instead of a table above them', async () => {

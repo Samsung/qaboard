@@ -529,6 +529,7 @@ html[data-sim-palette="blue"] { --sim-other: #ee6ca8; }
 .qa-sim .qiv-outside-analysis .qiv-distances tr > :nth-child(2), .qa-sim .qiv-outside-analysis .qiv-distances tbody > tr:last-child { display: none; }
 .qa-sim .qiv-outside-analysis .qiv-histogram-header:not(:has(.qiv-analysis-values)) { min-height: 0; }
 /* the sensor: a square before the groups of tools, that opens all about it. In the color of their titles, as high as what's under them */
+.qa-sim .qiv-sensor-place { display: contents; }
 .qa-sim .qiv-sensor-tool { flex: none; align-self: flex-end; }
 html[data-sim-palette] .qa-sim .qiv-sensor-tool > .qiv-button { --sign-fill: var(--sim-field); flex-direction: column; justify-content: center; gap: 3px; width: 54px; height: 52px; padding: 0; font: var(--sim-size)/14px var(--sim-font); color: var(--sim-text); background: var(--sim-tint); border: 1px solid var(--sim-edge); border-radius: var(--sim-round-caption); box-shadow: var(--sim-raised); }
 html[data-sim-palette] .qa-sim .qiv-sensor-tool > .qiv-button:hover:not(:disabled) { background: color-mix(in srgb, var(--sim-tint) 75%, var(--sim-field)); }

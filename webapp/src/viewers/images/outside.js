@@ -1,5 +1,5 @@
 // Where the image viewers under it show their tools, values and analysis, when it isn't around their images: { tools, values,
-// analysis, icons, gap, evenly, onStageWidth, showAnalysis, onShowAnalysisChange, showRegions, onShowRegionsChange }, see `outside` in the viewer's README.md. Apart from the viewer, that loads later.
+// analysis, icons, gap, evenly, onStageWidth, sensor, showAnalysis, onShowAnalysisChange, showRegions, onShowRegionsChange, withoutReference, onWithoutReferenceChange }, see `outside` in the viewer's README.md. Apart from the viewer, that loads later.
 import { createContext } from 'react';
 
 export const ImageViewerOutside = createContext(null);

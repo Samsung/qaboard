@@ -8,7 +8,7 @@ import { Comparison, touchFirst } from './comparison';
 import { CompareLine, ComparePanel, useDistances } from './comparePanel';
 import { formatDistance, formatSize, gridLayout, hasSource, nextShown, addedColor, otherColor, sizesDiffer, tileColor, tileName } from './grid';
 import { Tile } from './tiles';
-import { compareTag, CompareWithMenu, ImageName, normalizeComparedAs, pickedImage } from './compareWith';
+import { compareTag, CompareWithMenu, IMAGE_ALONE, ImageName, normalizeComparedAs, pickedImage } from './compareWith';
 import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdjustments, toneOf } from './adjustments';
 import { DEFAULT_DIFF, normalizeDiff } from './metrics';
 import { NO_FILTERS, coloredLayers, hiddenRegions, layerRegions } from './layers';
@@ -125,7 +125,7 @@ const summarizeStates = states => {
 
 export const ImageViewer = ({
   image,
-  reference = null,
+  reference: given_reference = null,
   more = [],
   anchor: anchor_prop,
   defaultAnchor = 0,
@@ -153,6 +153,10 @@ export const ImageViewer = ({
   maxImages = null,
   added: added_prop,
   onAddedChange,
+  // Whether the image shows alone, without its reference: with onWithoutReferenceChange, the menu of what it's compared
+  // with offers it
+  withoutReference = false,
+  onWithoutReferenceChange,
   // What the image picked is when there's a reference too: 'image' (it takes the reference's place) or 'target' (the
   // image and its reference are both compared with it: see compareWith.jsx)
   comparedAs: compared_as_prop,
@@ -254,13 +258,18 @@ export const ImageViewer = ({
 }) => {
   // What the image is compared with: the reference, or one of the app's other images, e.g. another file of the same
   // run (compareWith.jsx). Controlled with onComparedChange, e.g. the same for several viewers, or not.
-  const [compared_id, setCompared] = useControllable(compared_prop, defaultCompared, onComparedChange);
+  const [compared_setting, setCompared] = useControllable(compared_prop, defaultCompared, onComparedChange);
+  // Users can ask for the image alone: it's then as if it had no reference, but the menu still has it
+  const can_be_alone = !!onWithoutReferenceChange && !!given_reference && more.length === 0;
+  const without = can_be_alone && !!withoutReference;
+  const reference = without ? null : given_reference;
+  const compared_id = without ? null : compared_setting;
   const chosen = compared_id != null ? compareWith.find(candidate => candidate.id === compared_id) ?? null : null;
   const alternative = chosen && !chosen.unavailable ? chosen : null;
   const alternative_name = alternative ? compareTag(alternative) : null;
   // e.g. a file the other viewers' runs have, but not this one's: we show the reference and say it
   const missing = compared_id == null || alternative || chosen?.loading ? null : chosen ? compareTag(chosen) : compared_id;
-  const reference_name = normalizeImage(reference)?.label ?? 'reference';
+  const reference_name = normalizeImage(given_reference)?.label ?? 'reference';
   // "the reference", or its own name, e.g. "ISP v1": as everywhere else
   const the_reference = reference_name === 'reference' ? 'the reference' : reference_name;
   // All the images compared, in order: the image, its reference, then `more`. With more than two, one is the anchor:
@@ -754,7 +763,14 @@ export const ImageViewer = ({
     if (alternative_id !== null) last_other.current = alternative_id;
   }, [alternative_id]);
   const pickCompared = id => {
-    if (id === (compared_id ?? null)) return;
+    if (id === (without ? IMAGE_ALONE : compared_id ?? null)) return;
+    if (id === IMAGE_ALONE) {
+      onWithoutReferenceChange(true);
+      setCompared(null);
+      if (added.length > 0) setAdded([]);
+      return notify(`Only ${labels.a}`);
+    }
+    if (without) onWithoutReferenceChange(false);
     if (id !== null) last_other.current = id;
     setCompared(id);
     const candidate = id !== null ? compareWith.find(c => c.id === id) : null;
@@ -762,7 +778,7 @@ export const ImageViewer = ({
       : candidate && (several || (compared_as === 'beside' && reference)) ? `Showing ${compareTag(candidate)} too`
       : candidate ? `Comparing with ${compareTag(candidate)}`
       : several ? `Without ${alternative_name ?? 'the other image'} again`
-      : reference ? `Comparing with ${the_reference} again` : 'The image alone again';
+      : given_reference ? `Comparing with ${the_reference} again` : 'The image alone again';
     notify(scope_phrase ? `${what} ${scope_phrase}` : what);
     // the target shows in the difference
     if (candidate && compared_as === 'target' && reference && mode !== 'difference') setMode('difference');
@@ -789,7 +805,7 @@ export const ImageViewer = ({
     }
   };
   const toggleCompared = () => {
-    if (compared_id != null) return pickCompared(null);
+    if (without || compared_id != null) return pickCompared(null);
     if (compareWith.some(c => c.id === last_other.current && !c.unavailable)) return pickCompared(last_other.current);
     setPickerOpen(true);
   };
@@ -1262,16 +1278,17 @@ export const ImageViewer = ({
             : several ? 'Show another image too, e.g. another file of a run (c: the image picked last)'
             : `Compare with ${alternative_name ?? (reference ? the_reference : 'another image')}. Click to compare with another image (c: ${alternative ? `back to ${the_reference}` : 'the image picked last'})`}
         >
-          {comparing ? <><span className="qiv-compare-vs">{beside ? 'also' : 'vs'}</span> <span className="qiv-compare-current">{target ? `${several ? '' : `${reference_name} · `}target ${target.label}` : alternative_name ?? reference_name}</span>{comparedNote && <span className="qiv-compare-note">{comparedNote}</span>}{added.length > 0 && compared_images.length > 1 && <span className="qiv-compare-note">+{added.length}</span>}</> : 'Compare with…'}
+          {comparing ? <><span className="qiv-compare-vs">{beside ? 'also' : 'vs'}</span> <span className="qiv-compare-current">{target ? `${several ? '' : `${reference_name} · `}target ${target.label}` : alternative_name ?? reference_name}</span>{comparedNote && <span className="qiv-compare-note">{comparedNote}</span>}{added.length > 0 && compared_images.length > 1 && <span className="qiv-compare-note">+{added.length}</span>}</> : without ? `only ${labels.a}` : 'Compare with…'}
           <Icon icon="chevron-down" size={12} />
         </Button>}>
           {({ close }) => <CompareWithMenu
-            reference={reference}
+            reference={given_reference}
+            imageAlone={can_be_alone ? labels.a : null}
             referenceName={reference_name}
             theReference={the_reference}
             several={several ? sources.filter(Boolean).map(tileName) : null}
             candidates={compareWith}
-            selected={alternative?.id ?? null}
+            selected={without ? IMAGE_ALONE : alternative?.id ?? null}
             onSelect={pickCompared}
             close={close}
             scopes={compareScopes}
@@ -1474,12 +1491,14 @@ export const ImageViewer = ({
     <div className={`qiv qiv-outside ${name} ${className}`} data-theme={theme} style={imageColors(images.a, images.b)}>{content}</div>, element);
   const tool_groups = [
     ['Compare', mode_picker],
-    ['With what', <>{all_button}{compareWith.length > 0 && compare_with_picker}{n_way ? flip_through_button : swap_button}{blind_button}</>],
+    ['With what', <>{all_button}{(compareWith.length > 0 || can_be_alone) && compare_with_picker}{n_way ? flip_through_button : swap_button}{blind_button}</>],
     ['Inspect', numeric ? regions_button : <>{draw_button}{regions_button}{adjust_button}{clipped_button}{values_button}{analysis_button}</>],
     ['View', <>{zoom_button}{actual_size_button}{copy_button}{keys_button}{can_fullscreen && fullscreen_button}</>],
   ];
 
   const sensor_tool = !numeric && <SensorTool
+      open={out?.sensor?.open}
+      onOpenChange={out?.sensor?.onOpenChange}
       controller={controller}
       images={images}
       comparing={comparing}
@@ -1571,7 +1590,7 @@ export const ImageViewer = ({
     </> : <div className="qiv-toolbar">
       {(comparing || n_way) && mode_picker}
       {all_button}
-      {compareWith.length > 0 && compare_with_picker}
+      {(compareWith.length > 0 || can_be_alone) && compare_with_picker}
       {mode === 'difference' && !n_way && with_images}
       {n_way && flip_through_button}
       {comparing && !n_way && swap_button}
@@ -1822,12 +1841,14 @@ export const ImageViewer = ({
       <Minimap controller={controller} image={hidden ? images[first] : images.a} size={size_a} />
     </div>
     {out && place(out.tools, 'qiv-tool-groups', <OwnIcons value={out.icons ?? null}>
-      {sensor_tool}
+      {/* the app's place for it: another viewer may put its own there */}
+      {out.sensor ? <div ref={out.sensor.place} className="qiv-sensor-place"/> : sensor_tool}
       {tool_groups.map(([title, tools]) => <div key={title} className="qiv-tool-group" role="group" aria-label={title}>
         <span className="qiv-tool-title" aria-hidden="true">{title}</span>
         <div>{tools}</div>
       </div>)}
     </OwnIcons>)}
+    {out?.sensor?.element && createPortal(<OwnIcons value={out.icons ?? null}>{sensor_tool}</OwnIcons>, out.sensor.element)}
     {out && place(out.values, 'qiv-outside-values', n_way && !(show_analysis && images_page) ? <CompareLine entries={entries} main={controller} tiles={tiles} base={base} size={size_text ?? '…'} /> : readout)}
     {valuesBelow && !out && <div className="qiv-footer">
       {readout}

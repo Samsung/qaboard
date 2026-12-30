@@ -49,6 +49,8 @@ export const usePrefsStore = create()(persist(
     simulationClosed: {},
     // the images in the simulation: whether the input shows
     simulationPanelInput: true,
+    // a simulation's output shows alone, without the original run's image
+    simulationOutputAlone: false,
     // how lists of commits look: "comfortable" (a few lines per commit) or "compact" (one line per commit)
     commitListDensity: 'comfortable',
     // a branch's commit list shows its Trends (numbers and chart above the commits): closed until users open it
@@ -179,6 +181,7 @@ export const usePrefsStore = create()(persist(
     setSimulationInput: size => set({ simulationInput: size }),
     setSimulationClosed: closed => set({ simulationClosed: closed }),
     setSimulationPanelInput: shows => set({ simulationPanelInput: shows }),
+    setSimulationOutputAlone: alone => set({ simulationOutputAlone: alone }),
     setSimulationAnalysis: shows => set({ simulationAnalysis: shows }),
     setSimulationLook: look => set({ simulationLook: look }),
     // null: the project's again
