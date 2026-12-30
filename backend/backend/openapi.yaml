@@ -2349,7 +2349,7 @@ paths:
                           inputs: {type: array, items: {type: object}}
                       file_url: {type: string, description: "Its file, `/s/...` (or a link to the bucket it is in). Absent when the caller can't read it, or the server doesn't."}
                       size: {type: integer, description: "Of its file, in bytes."}
-                      tiles: {type: boolean, description: "The image server shows its file like browsers do: true for images whose pixels are stored upright (no EXIF orientation), else absent."}
+                      tiles: {type: boolean, description: "QA-Board's image server shows its file as it is: true for images browsers decode and TIFFs whose pixels are stored upright (no EXIF orientation), in a kind of TIFF it reads, else absent. Of a folder: its TIFFs, from the one that shows it."}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}

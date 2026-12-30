@@ -427,6 +427,38 @@ def test_the_image_server_shows_only_upright_images(apis, image, dummy_app):
   assert [name for name in ('rotated.jpg', 'mirrored.jpg', 'rotated.png', 'late.png', 'cmyk.jpg', 'broken.jpg') if tiles(name)] == []
 
 
+def test_the_image_server_shows_the_tiffs_it_reads(apis, image, dummy_app):
+  """The others it answers with other pixels, not with an error: turned, noise, nothing (tried on Cantaloupe 5.0.8)"""
+  import numpy as np
+  import tifffile
+  from PIL import Image
+  gray, rgb = np.zeros((20, 40)), np.zeros((20, 40, 3))
+  (image / 'frames').mkdir()
+  (image / 'depth').mkdir()
+  tifffile.imwrite(image / 'gray16.tif', gray.astype('uint16'))
+  tifffile.imwrite(image / 'rgb16.TIFF', rgb.astype('uint16'), photometric='rgb', compression='zlib')
+  tifffile.imwrite(image / 'upright.tif', rgb.astype('uint8'), photometric='rgb', extratags=[(274, 'H', 1, 1, True)])
+  Image.new('RGB', (40, 20)).save(image / 'jpeg.tif', compression='jpeg')
+  tifffile.imwrite(image / 'turned.tif', rgb.astype('uint16'), photometric='rgb', extratags=[(274, 'H', 1, 3, True)])
+  tifffile.imwrite(image / 'float.tif', gray.astype('float32'))
+  tifffile.imwrite(image / 'uint32.tif', gray.astype('uint32'))
+  Image.new('RGB', (40, 20)).save(image / 'zstd.tif', compression='zstd')
+  Image.new('CMYK', (40, 20)).save(image / 'cmyk.tif')
+  (image / 'broken.tif').write_bytes(b'not a tiff')
+  for i in range(3):
+    tifffile.imwrite(image / 'frames' / f'{i}.tif', gray.astype('uint16') + 1000 * i)
+    tifffile.imwrite(image / 'depth' / f'{i}.tif', gray.astype('float32') + i)
+  apis.sql.input_runs.return_value = []
+  def tiles(name):
+    apis.sql.input_in_scope.side_effect = None
+    apis.sql.input_in_scope.return_value = {'id': 6, 'database': str(image), 'path': name, 'data': {}, 'runs': 1, 'first_run_at': DATE, 'last_run_at': DATE}
+    data = call(dummy_app, apis.inputs.get_input, 6, url='/api/v1/inputs/6?project=a').get_json()
+    assert data['file_url'] == f"/s{image}/{name}"
+    return data.get('tiles', False)
+  assert [name for name in ('gray16.tif', 'rgb16.TIFF', 'upright.tif', 'jpeg.tif', 'frames') if not tiles(name)] == []
+  assert [name for name in ('turned.tif', 'float.tif', 'uint32.tif', 'zstd.tif', 'cmyk.tif', 'broken.tif', 'depth') if tiles(name)] == []
+
+
 def test_thumbnails(apis, image, dummy_app):
   from PIL import Image
   import io

@@ -422,7 +422,7 @@ describe('the Annotations panel', () => {
     const raw = { ...the_input, path: 'night/a.raw', name: 'a.raw', image_width: null, image_height: null };
     renderPanel(server({ 'GET /api/v1/inputs/5/facts': { facts: [to_fact(annotation(9, { image_width: null, image_height: null })), to_fact(annotation(10, { group: 4, labels: ['theirs'], can_edit: false }))], sets: groups } }), raw);
     await screen.findByRole('button', { name: /^day/ });
-    act(() => { editor.current.setPreview(true); editor.current.viewer.onImageSize({ width: 1024, height: 512 }); });
+    act(() => { editor.current.setPicture({ preview: true, rendered: false }); editor.current.viewer.onImageSize({ width: 1024, height: 512 }); });
     expect(await screen.findByText(/annotations can't be drawn on its preview/)).toBeInTheDocument();
     expect(editor.current.can_draw).toBe(false);
     expect(editor.current.viewer.onRegionCreate).toBeUndefined();
@@ -442,7 +442,7 @@ describe('the Annotations panel', () => {
     await waitFor(() => expect(editor.current.isPending).toBe(false));
     // loading: neither why it can't be drawn on, nor that users can't
     expect(screen.queryByText(/can't/)).not.toBeInTheDocument();
-    act(() => { editor.current.setPreview(true); editor.current.viewer.onImageSize({ width: 1024, height: 512 }); });
+    act(() => { editor.current.setPicture({ preview: true, rendered: false }); editor.current.viewer.onImageSize({ width: 1024, height: 512 }); });
     await waitFor(() => expect(editor.current.can_draw).toBe(true));
     expect(editor.current.frame).toEqual({ width: 4096, height: 2048 });
     expect(calls.filter(c => c.url.includes('/thumbnail')).map(c => c.url)).toEqual(['/api/v1/inputs/5/thumbnail?project=p&size=1024']);
@@ -453,7 +453,7 @@ describe('the Annotations panel', () => {
     const raw = { ...the_input, path: 'night/a.raw', name: 'a.raw', image_width: null, image_height: null };
     const { calls } = renderPanel(server({ 'GET /api/v1/inputs/5/facts': { facts: [to_fact(annotation(9))], sets: groups, image_width: 4096, image_height: 2048 } }), raw);
     await screen.findByRole('button', { name: /^day/ });
-    act(() => { editor.current.setPreview(true); editor.current.viewer.onImageSize({ width: 1024, height: 512 }); });
+    act(() => { editor.current.setPicture({ preview: true, rendered: false }); editor.current.viewer.onImageSize({ width: 1024, height: 512 }); });
     expect(await screen.findByTestId('annotations-frame')).toHaveTextContent("In the input's pixels, 4096×2048: shown on its 1024×512 preview, scaled.");
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Draw into' })).toHaveValue('2'));
     act(() => { editor.current.viewer.onRegionCreate({ x: 10, y: 10, w: 20, h: 20, imageWidth: 1024, imageHeight: 512 }); });

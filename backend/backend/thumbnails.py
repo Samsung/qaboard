@@ -41,7 +41,7 @@ import logging
 import threading
 from pathlib import Path
 from functools import lru_cache
-from typing import Callable, List, Optional, Tuple
+from typing import Any, Callable, List, Optional, Tuple
 
 from qaboard.thumbnails import to_8bit_rgb, site_decoders, _stretch, from_pixels  # noqa: F401 (site decoders may import them from here)
 
@@ -263,6 +263,40 @@ def is_upright(path: str) -> bool:
   """
   try:
     return _is_upright(path, os.stat(path).st_mtime_ns)
+  except OSError:
+    return False
+
+
+TIFF_EXTENSIONS = {'.tif', '.tiff'}
+# What Cantaloupe 5.0.8 shows right, tried on each. It answers 200 for the others, with something else: nothing for zstd and
+# LZMA, noise for 32-bit integers, wrong colors for CMYK and Lab, white over 1 for floats (e.g. depth in meters)
+TIFF_PHOTOMETRICS = {0, 1, 2, 3, 6}  # white or black is zero, RGB, palette, YCbCr
+TIFF_COMPRESSIONS = {1, 2, 3, 4, 5, 7, 8, 32773, 32946}  # none, CCITT, LZW, JPEG, deflate, PackBits, deflate's older number
+UNSIGNED = 1
+
+
+@lru_cache(maxsize=4096)
+def _is_plain_tiff(path: str, mtime_ns: int) -> bool:
+  import tifffile
+  try:
+    with tifffile.TiffFile(path) as tiff:
+      page: Any = tiff.pages.first
+      bits = page.bitspersample if isinstance(page.bitspersample, tuple) else (page.bitspersample,)
+      orientation = page.tags.get(274)
+      return ((orientation is None or orientation.value == 1) and page.photometric in TIFF_PHOTOMETRICS
+              and page.compression in TIFF_COMPRESSIONS and page.sampleformat == UNSIGNED
+              and max(bits) <= 16 and page.samplesperpixel in (1, 3, 4))
+  except Exception:
+    return False
+
+
+def is_plain_tiff(path: str) -> bool:
+  """
+  Whether the image server shows the TIFF as it is, all its pixels the right way up (is_upright, for a format browsers don't
+  decode). Read from its header.
+  """
+  try:
+    return _is_plain_tiff(path, os.stat(path).st_mtime_ns)
   except OSError:
     return False
 

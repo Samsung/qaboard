@@ -87,8 +87,6 @@ What each section means: [README.md](README.md).
 - **Blueprint's icons** (`blueprintIcons.js`): both sizes are registered for every name (`blueprint-icons` 55 kB gzip, of which ~20 kB is Blueprint's own code); only icons drawn at 20px or more need the 20px paths, about half of it.
 - **Large inputs are sharp later when the image server's cache is empty** than when browsers downloaded the whole file: 24 MP, no network limit, a PNG
   takes 2.5 s instead of 1.2 s (1.8 s instead of 1.4 s for a JPEG at 100 Mbit/s). A preview shows meanwhile. Warm the cache when inputs are added, or make pyramids. [M, no change]
-- **Raw inputs with an image server of the site** (`image_servers`) only show their 1024 px preview: their tiles would be the full size, once
-  we know which way up they are. [M, behaviour]
 
 ### Accessibility
 - Small ones: the header's pickers without results are a `listbox` without options (`aria-required-children`, `HeaderPickers.jsx`); muted text on the version shown on a collection's page, light (`.qa-versions a[aria-current]`, 4.0:1, `color-contrast`); a link told apart only by its color on a project's Admin → Storage and Secrets (`link-in-text-block`).
@@ -219,6 +217,10 @@ What each section means: [README.md](README.md).
   before a text joins it ("jversion"). Files over 16 MB (a model) or not read whole (a page) are compared at the same addresses: bytes
   inserted in them make the rest look different. Files over 512 MB are never read whole in a page. RAW14, bit fields, pointers and structs inside structs
   aren't read. ZIP64 archives' entries aren't listed. [M, behaviour]
+- **Inputs shown by an image server** (`webapp/src/inputs/pictures.js`): a site's image server that turns an image by 180° or mirrors it can't be
+  told from one that doesn't, so regions drawn on it would be in the wrong place: it must show the pixels as the file has them. Turned by 90° or cropped,
+  the shape differs and nothing is drawn. TIFFs that Cantaloupe shows wrong keep their 1024 px preview (`is_plain_tiff` in `backend/backend/thumbnails.py`: floats,
+  32 bits, CMYK, zstd, an EXIF orientation...), as do inputs in buckets, that image servers don't read. A folder's TIFFs are judged by its cover. [M, behaviour]
 - **The reference branch's own commits** are compared with its latest one: the latest with itself, older ones with a newer one, so that changes
   read backwards. Decided in December 2026: not for now. Pick the commit before as the reference.
 - **Projects that count failed runs** (`count_failed_runs` in their metrics settings) do in comparisons and the gate only: Trends, lists, emails and
