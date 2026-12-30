@@ -94,8 +94,11 @@ triggers on a site's project names, paths or files), but could become settings.
   at the head. A database with data but no version makes `migrate.sh` fail: stamp it by hand at the migration it has.
 - Deploys need docker compose ≥ 2.24 on the hosts and on the GitLab runner (`${VAR:+...}` interpolation,
   `pull --policy`). SIRC's hosts run Docker Engine 24 (API 1.43): fine, but not healthcheck `start_interval`.
-- With docker compose, nginx is restarted (~1s of refused connections) when the *proxy image* changes.
-  Config changes are reloaded without a restart, and new versions with the same image don't restart it.
+- With docker compose, the proxy is recreated (a second or two of refused connections, more when the host is slow to stop
+  and start it or its DNS is slow) when its image's nginx or Debian, or its settings in the compose files, change.
+  Config changes are reloaded without a restart, although they make another image (`same_image` in `deploy.py`).
+- nginx resolves the names in its `proxy_pass http://<host>` when it starts and at each reload, one after the other: a slow
+  DNS makes deploys slower, and it doesn't start when one doesn't resolve. The deploy's output says when it takes 2s or more.
 - Publishing:
   - PyPI: create a GitHub release with a tag matching the version (`pypy.yml`). Needs trusted publishing
     configured on PyPI, or a `PYPI_API_TOKEN` secret.
