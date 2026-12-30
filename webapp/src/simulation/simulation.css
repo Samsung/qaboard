@@ -283,12 +283,15 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 .qa-sim-control :is(input.text, select) { flex: 1; }
 .qa-sim-control input[aria-invalid="true"] { color: var(--sim-error); background-color: var(--sim-error-field); }
 .qa-sim-control :disabled { color: var(--sim-muted); background-color: var(--sim-face); }
-/* a matrix: a small spreadsheet. The cells selected fill with the light color, the one people are on stays white in them */
-.qa-sim-param:has(.qa-sim-matrix) { align-items: start; padding-top: 3px; padding-bottom: 3px; }
+/* a matrix: a small spreadsheet, next to its name, or under it when it doesn't fit there. Large ones scroll under their
+   titles. The cells selected fill with the light color, the one people are on stays white in them */
+.qa-sim-param:has(.qa-sim-matrix) { position: relative; display: flex; flex-wrap: wrap; align-items: start; gap: 2px 8px; padding: 3px 36px 5px 10px; }
+.qa-sim-param:has(.qa-sim-matrix) > label { flex: 0 0 max(90px, 34% + 9px); line-height: 18px; }
+.qa-sim-param:has(.qa-sim-matrix) > .bp6-button { position: absolute; top: 2px; right: 6px; }
+.qa-sim-param:has(.qa-sim-matrix) .qa-sim-control { max-width: 100%; }
 .qa-sim-param:has(.qa-sim-matrix) .qa-sim-star { align-self: flex-start; margin-top: 4px; }
-.qa-sim-param:has(.qa-sim-matrix) > label { line-height: 18px; }
-.qa-sim-param[data-wide] > .qa-sim-control { grid-area: 2 / 1 / auto / -1; }
-.qa-sim-matrix { max-width: 100%; max-height: 320px; overflow: auto; background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); scrollbar-width: thin; }
+.qa-sim-param > label > small { margin-left: 6px; font-size: calc(var(--sim-size) - 1px); color: var(--sim-muted); }
+.qa-sim-matrix { min-width: 0; max-height: 306px; overflow: auto; background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); scrollbar-width: thin; scrollbar-color: var(--sim-shade) transparent; }
 .qa-sim-matrix table { border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
 .qa-sim-matrix :is(th, td) { height: 20px; padding: 0; border: solid var(--sim-line); border-width: 0 1px 1px 0; }
 .qa-sim-matrix :is(th, td):last-child { border-right: 0; }
@@ -296,10 +299,11 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 .qa-sim-matrix th { min-width: 22px; font-weight: 400; color: var(--sim-muted); background: var(--sim-face); border-color: var(--sim-shade); }
 .qa-sim-matrix thead th { position: sticky; top: 0; z-index: 2; height: 17px; }
 .qa-sim-matrix tbody th { position: sticky; left: 0; z-index: 1; }
+.qa-sim-matrix thead th:first-child { left: 0; z-index: 3; }
 .qa-sim-matrix th > button { display: block; width: 100%; height: 100%; min-height: 16px; padding: 0 4px; font: calc(var(--sim-size) - 1px)/16px var(--sim-font); color: inherit; background: none; border: 0; cursor: pointer; }
 .qa-sim-matrix th:is([data-on], :hover) { color: var(--sim-text); background: var(--sim-tint); }
-.qa-sim-matrix td { position: relative; min-width: 34px; text-align: right; cursor: cell; user-select: none; }
-.qa-sim-matrix td > span { display: block; padding: 0 6px; white-space: nowrap; }
+.qa-sim-matrix td { position: relative; min-width: 38px; scroll-margin: 18px 0 0 34px; text-align: right; cursor: cell; user-select: none; }
+.qa-sim-matrix td > span { display: block; max-width: 84px; overflow: hidden; text-overflow: ellipsis; padding: 0 6px; white-space: nowrap; }
 .qa-sim-matrix td[aria-selected="true"] { background: var(--sim-tint); }
 .qa-sim-matrix td[data-here] { background: var(--sim-field); }
 .qa-sim-matrix td[aria-invalid] { color: var(--sim-error); background: var(--sim-error-field); }
