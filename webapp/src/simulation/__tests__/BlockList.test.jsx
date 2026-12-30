@@ -44,3 +44,10 @@ it('goes over a closed sub-chain with the arrow keys', () => {
   fireEvent.keyDown(button('sensor'), { key: 'ArrowDown' });
   expect(onSelect).toHaveBeenLastCalledWith(3);
 });
+
+it('puts the + and - of sub-chains with the signs, and a star on what changed', () => {
+  show({ edited_blocks: new Set(['color']) });
+  const signs = [...document.querySelectorAll('tbody tr')].map(row => !!row.querySelector('.qa-sim-gutter [data-sign="fold"]'));
+  expect(signs).toEqual([false, true, false, false, false]);
+  expect(screen.getByRole('img', { name: 'Changed' }).closest('tr')).toHaveAttribute('data-block', 'color');
+});

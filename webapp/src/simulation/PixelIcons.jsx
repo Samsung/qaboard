@@ -558,6 +558,18 @@ export const small = {
     '.ddddddddd.',
     '...ddddd...',
   ],
+  // what people changed
+  star: [
+    '....d....',
+    '....d....',
+    '...ddd...',
+    'ddddddddd',
+    '.ddddddd.',
+    '..ddddd..',
+    '..ddddd..',
+    '.ddd.ddd.',
+    '.d.....d.',
+  ],
   // to open and close a sub-chain, like the folders of old file managers
   plus: [
     '.ddddddddd.',

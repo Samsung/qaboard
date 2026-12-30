@@ -3,8 +3,8 @@
 // - "from": the outputs that feed the block selected, always shown
 // - "to": an output of the block selected and the inputs that read it, while the pointer is on one of them
 // - "hover": both ends of a stream of another block, while the pointer is on it
-// On the left, a column to choose the block after which runs stop, like a breakpoint, and those they bypass. The rows of
-// those that don't run are shaded.
+// On the left, signs in columns: the block after which runs stop, like a breakpoint, those they bypass, and the + and - of
+// sub-chains. The rows of those that don't run are shaded.
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { PixelSign } from "./PixelIcons";
@@ -41,8 +41,9 @@ const why_shaded = block => !block.enabled ? 'This block is off' : block.bypasse
 /** `blocks`: from blocks_of_run(). `onStop(block or null)`, when runs can stop after a block. `onBypass(blocks, on)` */
 export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_blocks, onStop, onBypass }) => {
   const has_bypass = blocks.some(block => block.bypass);
-  const has_signs = !!onStop || has_bypass;
   const rows = useMemo(() => rows_from(blocks), [blocks]);
+  const has_chains = rows.some(row => row.group);
+  const signs = [!!onStop, has_bypass, has_chains].filter(Boolean).length;
   const { feeds, missing } = useMemo(() => connections(blocks, selected), [blocks, selected]);
   // the sub-chains people closed, by id. A closed one stands for its blocks: it's selected with them
   const [closed, setClosed] = useState(() => new Set());
@@ -82,16 +83,18 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
 
   const row_of = ({ id, name, depth, number, is_last, is_selected, off, stops, bypassed, can_bypass, edited, fold, inputs, outputs, index, ...on }) => {
     return <tr key={id} {...on.row} data-depth={depth} data-last={is_last || undefined} data-off={off ? true : undefined} data-stop={stops || undefined} data-selected={is_selected || undefined}>
-      {has_signs && <td className="qa-sim-gutter">
+      {signs > 0 && <td className="qa-sim-gutter"><div>
         {onStop && <Switch sign="stop" on={stops} is_selected={is_selected} label={`Stop after ${name}`} title={stops ? 'Runs stop here: click to run all the blocks' : `Stop after ${name}`} onClick={on.onStop}/>}
         {can_bypass && <Switch sign="bypass" on={bypassed} is_selected={is_selected} label={`Bypass ${name}`} title={bypassed ? 'Bypassed: click to run it again' : `Bypass ${name}: runs skip it`} onClick={on.onBypass}/>}
-      </td>}
+        {/* (the row's button is over it: it opens and closes the sub-chain) */}
+        {fold && <span className="qa-sim-sign" data-sign="fold"><PixelSign name={fold}/></span>}
+      </div></td>}
       {/* (one cell for both columns, so that the blocks of a sub-chain step in whole: number, line and name) */}
       <td className="qa-sim-block" colSpan={2} style={{ '--depth': depth }}><div>
         <span className="qa-sim-number">{number}</span>
         {/* it covers the row (simulation.css): a click anywhere selects the block, or opens and closes the sub-chain */}
-        <button type="button" className="qa-sim-name" title={off || undefined} onClick={on.onClick} onKeyDown={onKeyDown} {...on.button}>{name}{fold && <PixelSign name={fold}/>}</button>
-        {edited && <span className="qa-sim-edited" role="img" aria-label="Changed" title="You changed its parameters"/>}
+        <button type="button" className="qa-sim-name" title={off || undefined} onClick={on.onClick} onKeyDown={onKeyDown} {...on.button}>{name}</button>
+        {edited && <span className="qa-sim-edited" role="img" aria-label="Changed" title="You changed its parameters"><PixelSign name="star"/></span>}
       </div></td>
       {has_streams && <>
         <td>{streams_of(index, 'in', inputs)}</td>
@@ -129,12 +132,13 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
     });
   };
 
-  return <table className="qa-sim-blocks" aria-label="Blocks">
+  return <table className="qa-sim-blocks" aria-label="Blocks" style={{ '--signs': signs }}>
     <thead><tr>
-      {has_signs && <th scope="col" className="qa-sim-gutter" aria-label="Stop, bypass">
+      {signs > 0 && <th scope="col" className="qa-sim-gutter" aria-label="Stop, bypass, open or close"><div>
         {onStop && <span className="qa-sim-sign" data-sign="stop" title="Where the run stops"><PixelSign name="stop"/></span>}
         {has_bypass && <span className="qa-sim-sign" data-sign="bypass" title="Blocks that the run skips"><PixelSign name="bypass"/></span>}
-      </th>}
+        {has_chains && <span className="qa-sim-sign" data-sign="fold" title="Sub-chains: open or close them"><PixelSign name="plus"/></span>}
+      </div></th>}
       <th scope="col" className="qa-sim-number">#</th>
       <th scope="col">Block</th>
       {has_streams && <><th scope="col" title="The streams it reads">In</th><th scope="col" title="The streams it writes">Out</th></>}

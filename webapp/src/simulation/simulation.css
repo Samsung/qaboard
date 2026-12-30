@@ -146,7 +146,6 @@ html.bp6-dark[data-sim-palette] .qa-sim-image .output-card { text-shadow: none; 
 .qa-sim :is(.qa-sim-bar, .qa-sim-status) .bp6-button:disabled { color: var(--sim-muted); opacity: 0.65; }
 .qa-sim .qa-sim-bar .bp6-button.bp6-intent-primary { font-weight: 700; outline: 1px solid var(--sim-edge); }
 .qa-sim .qa-sim-bar .bp6-button.bp6-intent-primary .bp6-icon { color: var(--sim-select); }
-.qa-sim .bp6-button:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: -4px; }
 /* the menus of the header and the history: the light tone while open, without a frame */
 html[data-sim-palette] .qa-comparison-header .bp6-button:hover:not(:disabled) { background: var(--sim-caption-end); }
 html[data-sim-palette] :is(.qa-comparison-header .bp6-button, .qa-sim .qa-sim-bar .qa-sim-history)[aria-expanded="true"] { background: var(--sim-tint) !important; border-color: transparent !important; box-shadow: none !important; }
@@ -165,7 +164,6 @@ html.bp6-dark[data-sim-palette] .qa-sim-pair::before { background: var(--sim-tin
 .qa-sim-pair [data-paint="clean"]::before { background: #ffffff; }
 .qa-sim-pair [data-paint="blue"]::before { background: #8fd0f7; }
 .qa-sim-pair [data-paint="pink"]::before { background: #f08cb9; }
-.qa-sim-pair button:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { .qa-sim-pair::before { transition: none; } }
 
 .qa-sim[data-full-screen] { border-radius: 0; }
@@ -200,7 +198,10 @@ html.bp6-dark .qa-sim-thumb { background: var(--sim-text); }
 .qa-sim-blocks tbody tr:last-child td { border-bottom-color: transparent; }
 .qa-sim-blocks td + td { border-left: 1px solid var(--sim-line); }
 /* the signs and the numbers have their columns */
-.qa-sim-blocks .qa-sim-gutter { width: 44px; min-width: 44px; max-width: 44px; padding: 0; font-size: 0; }
+.qa-sim-blocks .qa-sim-gutter { --width: calc(var(--signs) * 22px); width: var(--width); min-width: var(--width); max-width: var(--width); padding: 0; font-size: 0; }
+.qa-sim-gutter > div { display: grid; grid-template-columns: repeat(var(--signs), 22px); }
+/* (in the last of the columns, also on rows that can't stop or be skipped) */
+.qa-sim-gutter [data-sign="fold"] { grid-column: -2 / -1; }
 .qa-sim-blocks th.qa-sim-number { width: 28px; min-width: 28px; max-width: 28px; padding: 0; text-align: center; }
 .qa-sim-blocks td.qa-sim-block { padding: 0; }
 .qa-sim-block > div { display: flex; align-items: center; height: 24px; padding-right: 7px; }
@@ -212,8 +213,8 @@ tr:not([data-depth="0"]) > .qa-sim-block .qa-sim-number { border-left: 1px solid
 .qa-sim-blocks tr[data-block] { position: relative; cursor: pointer; }
 .qa-sim-blocks button.qa-sim-name { padding: 0; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 .qa-sim-blocks button.qa-sim-name::after { content: ""; position: absolute; inset: 0; }
-.qa-sim-blocks button.qa-sim-name:focus-visible { outline: none; }
-.qa-sim-blocks button.qa-sim-name:focus-visible::after { outline: 1px dotted var(--sim-select-text); outline-offset: -2px; }
+/* (the block with the focus is the one selected; a sub-chain isn't) */
+.qa-sim-blocks tr:not([data-selected]):has(.qa-sim-name:focus-visible) { background-color: var(--sim-tint); }
 .qa-sim-blocks tr[data-selected] { color: var(--sim-select-text); background: var(--sim-select); }
 /* what doesn't run is in the shade: thin lines leaning left, like drawn over it, and a light text */
 .qa-sim-blocks tr[data-off] { --sim-hatch: color-mix(in srgb, var(--sim-text) 13%, transparent); color: var(--sim-shaded); background: repeating-linear-gradient(45deg, transparent 0 4px, var(--sim-hatch) 4px 5px); }
@@ -223,20 +224,19 @@ tr:not([data-depth="0"]) > .qa-sim-block .qa-sim-number { border-left: 1px solid
 /* where runs stop, and the blocks they skip: signs under those of the title, faint on the row under the pointer until they're on */
 .qa-sim-switch, .qa-sim-sign { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 23px; padding: 0; vertical-align: top; color: var(--sim-text); background: none; border: 0; }
 .qa-sim-sign { height: 16px; }
+td .qa-sim-sign { z-index: 0; height: 23px; }
+.qa-sim-blocks tr[data-selected] .qa-sim-sign { --sign-fill: transparent; color: inherit; }
 [data-sign="stop"] { color: var(--sim-select); }
 .qa-sim-switch { opacity: 0; cursor: pointer; }
 .qa-sim-blocks tr:hover .qa-sim-switch { opacity: 0.35; }
 .qa-sim-blocks tr:is([data-block], [data-group]) .qa-sim-switch:is([aria-pressed="true"], :hover, :focus-visible) { opacity: 1; }
 .qa-sim-blocks tr[data-selected] .qa-sim-switch { color: var(--sim-select-text); }
-.qa-sim-switch:focus-visible { outline: 1px dotted currentColor; outline-offset: -1px; }
 @media (hover: none) { .qa-sim-switch { opacity: 0.35; } }
-/* sub-chains: an arrow opens and closes them, and their blocks are numbered 2.1, 2.2... The arrows have their room on all the rows */
+/* sub-chains: a click on their row opens and closes them, and their blocks are numbered 2.1, 2.2... */
 .qa-sim-blocks tr[data-group] { position: relative; cursor: pointer; }
-/* the + and - of sub-chains, one under the other at the column's end */
-.qa-sim-name:has(> svg) { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 8px; }
-.qa-sim-name > svg { flex: none; }
-.qa-sim-blocks tr[data-selected] .qa-sim-name > svg { --sign-fill: transparent; }
-.qa-sim-edited { display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: middle; background: currentColor; }
+/* what people changed has a star */
+.qa-sim-edited { display: inline-flex; margin-left: 7px; color: var(--sim-edited); }
+.qa-sim-blocks tr[data-selected] .qa-sim-edited { color: inherit; }
 .qa-sim-stream { display: inline-block; padding: 0 3px; margin-right: 3px; font: var(--sim-size)/15px var(--sim-font); color: inherit; border: 1px solid transparent; }
 .qa-sim-blocks .qa-sim-stream { position: relative; background: none; border-radius: var(--sim-round-mark); cursor: pointer; }
 /* The block selected: outputs are full, inputs framed, in the palette's color, or white on its row. "from": where its
@@ -254,26 +254,53 @@ tr:not([data-depth="0"]) > .qa-sim-block .qa-sim-number { border-left: 1px solid
 .qa-sim-section { display: flex; align-items: center; gap: 8px; padding: 10px 10px 4px; }
 .qa-sim-section::before, .qa-sim-section::after { content: ""; flex: 1; border-top: 1px solid var(--sim-shade); border-bottom: 1px solid var(--sim-light); }
 .qa-sim-param { display: grid; grid-template-columns: minmax(90px, 34%) minmax(0, 1fr) 22px; align-items: center; gap: 0 8px; min-height: 26px; padding: 1px 6px 1px 10px; }
-.qa-sim-param > label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.qa-sim-param[data-edited] > label { font-weight: 700; color: var(--sim-edited); }
+.qa-sim-param > label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.qa-sim-param > label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qa-sim-param > label > svg { flex: none; color: var(--sim-edited); }
 .qa-sim-param .error { grid-column: 2 / -1; padding-bottom: 2px; color: var(--sim-error); }
 .qa-sim-param .bp6-button { min-width: 20px; min-height: 20px; padding: 0; border-radius: var(--sim-round); }
 .qa-sim-control { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.qa-sim-control :is(input:not([type="checkbox"], [type="range"]), select) { height: 21px; min-width: 0; padding: 0 5px; font: 700 var(--sim-size) var(--sim-font); font-variant-numeric: tabular-nums; color: var(--sim-text); background-color: var(--sim-field); border: 1px solid var(--sim-edge); border-right-color: var(--sim-line); border-bottom-color: var(--sim-line); border-radius: var(--sim-round); box-shadow: inset 1px 1px var(--sim-shade); }
-.qa-sim-control :is(input, select):focus-visible { outline: 1px solid var(--sim-select); outline-offset: 0; }
+.qa-sim-control :is(input:not([type="checkbox"], [type="range"]), select) { height: 21px; min-width: 0; padding: 0 5px; font: var(--sim-size) var(--sim-font); font-variant-numeric: tabular-nums; color: var(--sim-text); background-color: var(--sim-field); border: 1px solid var(--sim-edge); border-right-color: var(--sim-line); border-bottom-color: var(--sim-line); border-radius: var(--sim-round); box-shadow: inset 1px 1px var(--sim-shade); }
+.qa-sim-control select { --arrow: var(--sim-muted); appearance: none; padding-right: 24px; background-image: linear-gradient(45deg, transparent 50%, var(--arrow) 0), linear-gradient(-45deg, transparent 50%, var(--arrow) 0); background-position: right 14px top 8px, right 10px top 8px; background-size: 4px 4px; background-repeat: no-repeat; }
 .qa-sim-control input[type="checkbox"] { width: 13px; height: 13px; margin: 0; accent-color: var(--sim-edge); }
 /* a thin groove and a flat handle, as in the old sliders */
-.qa-sim-control input[type="range"] { flex: 1; min-width: 40px; height: 20px; margin: 0; appearance: none; background: none; }
+.qa-sim-slider { position: relative; display: flex; flex: 1; min-width: 40px; }
+.qa-sim-control input[type="range"] { position: relative; flex: 1; min-width: 40px; height: 20px; margin: 0; appearance: none; background: none; }
 .qa-sim-control input[type="range"]::-webkit-slider-runnable-track { height: 2px; background: var(--sim-shade); border-bottom: 1px solid var(--sim-light); }
 .qa-sim-control input[type="range"]::-moz-range-track { height: 2px; background: var(--sim-shade); }
 .qa-sim-control input[type="range"]::-webkit-slider-thumb { appearance: none; width: 9px; height: 17px; margin-top: -8px; background: var(--sim-face); border: 1px solid var(--sim-edge); border-radius: var(--sim-round-mark); box-shadow: var(--sim-raised); }
 .qa-sim-control input[type="range"]::-moz-range-thumb { width: 7px; height: 15px; background: var(--sim-face); border: 1px solid var(--sim-edge); border-radius: var(--sim-round-mark); box-shadow: var(--sim-raised); }
+/* the handle fills with the light color while people hold it */
+.qa-sim-control input[type="range"]:is(:hover, :active, :focus-visible):not(:disabled)::-webkit-slider-thumb { background: var(--sim-tint); }
+.qa-sim-control input[type="range"]:is(:hover, :active, :focus-visible):not(:disabled)::-moz-range-thumb { background: var(--sim-tint); }
+/* a line for each value the handle can take: from the middle of the handle at one end to the other */
+.qa-sim-ticks { position: absolute; inset: 6px 4px auto; display: flex; justify-content: space-between; }
+.qa-sim-ticks > i { width: 1px; height: 8px; background: var(--sim-shade); }
 .qa-sim-control input.number { width: 70px; flex: none; }
 .qa-sim-control :is(input.text, select) { flex: 1; }
 .qa-sim-control input[aria-invalid="true"] { color: var(--sim-error); background-color: var(--sim-error-field); }
 .qa-sim-control :disabled { color: var(--sim-muted); background-color: var(--sim-face); }
-.qa-sim-matrix { display: grid; gap: 2px; flex: 1; min-width: 0; }
-.qa-sim-matrix input.number { width: 100%; }
+/* a matrix: a small spreadsheet. The cells selected fill with the light color, the one people are on stays white in them */
+.qa-sim-param:has(.qa-sim-matrix) { align-items: start; padding-top: 3px; padding-bottom: 3px; }
+.qa-sim-param:has(.qa-sim-matrix) > label { line-height: 18px; }
+.qa-sim-param[data-wide] > .qa-sim-control { grid-area: 2 / 1 / auto / -1; }
+.qa-sim-matrix { max-width: 100%; max-height: 320px; overflow: auto; background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); scrollbar-width: thin; }
+.qa-sim-matrix table { border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.qa-sim-matrix :is(th, td) { height: 20px; padding: 0; border: solid var(--sim-line); border-width: 0 1px 1px 0; }
+.qa-sim-matrix :is(th, td):last-child { border-right: 0; }
+.qa-sim-matrix tbody tr:last-child > * { border-bottom: 0; }
+.qa-sim-matrix th { min-width: 22px; font-weight: 400; color: var(--sim-muted); background: var(--sim-face); border-color: var(--sim-shade); }
+.qa-sim-matrix thead th { position: sticky; top: 0; z-index: 2; height: 17px; }
+.qa-sim-matrix tbody th { position: sticky; left: 0; z-index: 1; }
+.qa-sim-matrix th > button { display: block; width: 100%; height: 100%; min-height: 16px; padding: 0 4px; font: calc(var(--sim-size) - 1px)/16px var(--sim-font); color: inherit; background: none; border: 0; cursor: pointer; }
+.qa-sim-matrix th:is([data-on], :hover) { color: var(--sim-text); background: var(--sim-tint); }
+.qa-sim-matrix td { position: relative; min-width: 34px; text-align: right; cursor: cell; user-select: none; }
+.qa-sim-matrix td > span { display: block; padding: 0 6px; white-space: nowrap; }
+.qa-sim-matrix td[aria-selected="true"] { background: var(--sim-tint); }
+.qa-sim-matrix td[data-here] { background: var(--sim-field); }
+.qa-sim-matrix td[aria-invalid] { color: var(--sim-error); background: var(--sim-error-field); }
+.qa-sim-matrix [aria-readonly] td { color: var(--sim-muted); }
+.qa-sim .qa-sim-matrix td > input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0 5px; text-align: right; background: var(--sim-field); border: 0; border-radius: 0; box-shadow: none; }
 
 /* the images, on a white sheet. Streams are tabs: the one shown is in front */
 .qa-sim-panel:last-child .qa-sim-scroll { background: var(--sim-field); box-shadow: inset 1px 1px var(--sim-shade); }
@@ -311,9 +338,7 @@ tr:not([data-depth="0"]) > .qa-sim-block .qa-sim-number { border-left: 1px solid
 .qa-sim-choices input[type="checkbox"] { display: grid; place-items: center; flex: none; width: 16px; height: 16px; margin: 0; appearance: none; background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: 50%; cursor: pointer; }
 .qa-sim-choices input[type="checkbox"]:checked { background: var(--sim-select); border-color: var(--sim-select); }
 .qa-sim-choices input[type="checkbox"]:checked::before { content: ""; width: 8px; height: 4px; margin-top: -2px; border: solid var(--sim-select-text); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
-.qa-sim-choices input[type="checkbox"]:focus-visible { outline: 1px solid var(--sim-select); outline-offset: 1px; }
 /* a click leaves no ring, only the keyboard shows one */
-.qa-sim-choices input[type="checkbox"]:focus:not(:focus-visible) { outline: none !important; }
 .qa-sim-choices .bp6-button { font: var(--sim-size) var(--sim-font); color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); }
 .qa-sim-choices .bp6-button:disabled { opacity: 0.55; }
 /* better: the palette's color, worse: the other palette's */
@@ -398,7 +423,6 @@ html[data-sim-palette] .qa-sim .qa-sim-frames > .qa-sim-frame > h3 { position: r
 .qa-sim-frame > h3 button:disabled { opacity: 0.6; cursor: default; }
 .qa-sim .qa-sim-frame > h3 .qa-sim-page-tab { align-self: flex-end; height: 25px; padding: 0 14px; margin: 0; line-height: 23px; background: var(--sheet); border: 1px dashed var(--sim-edge); border-bottom: 1px solid var(--sheet); border-radius: var(--sim-round) var(--sim-round) 0 0; }
 .qa-sim .qa-sim-frame > h3 button[aria-pressed="true"] { height: 25px; font-weight: 700; color: var(--sim-text); background: var(--sheet); border-style: dashed; border-bottom: 1px solid var(--sheet); }
-.qa-sim-frame > h3 button:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: -4px; }
 .qa-sim-frame > h3 .qa-sim-fold { align-self: center; height: 19px; padding: 0 8px; margin: 0; color: var(--sim-text); background: var(--sim-face); border-style: solid; border-radius: var(--sim-round-mark); box-shadow: var(--sim-raised); }
 .qa-sim-folds { display: flex; gap: 3px; align-self: center; margin-left: auto; }
 .qa-sim-room { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; padding: 12px var(--around) 21px; overflow: hidden; background: var(--sheet); border: 1px dashed var(--sim-edge); border-radius: var(--sim-round-caption); }
@@ -424,7 +448,6 @@ html[data-sim-palette] .qa-sim .qa-sim-room :is(.qiv-image-note, .qiv-notes) .bp
 .qa-sim-sheet-tabs button { height: 22px; padding: 0 14px; margin-right: -1px; font: var(--sim-size)/20px var(--sim-font); color: var(--sim-muted); background: var(--sim-tab); border: 1px solid var(--sim-edge); border-radius: var(--sim-round) var(--sim-round) 0 0; cursor: pointer; }
 .qa-sim-sheet-tabs button[aria-pressed="true"] { height: 25px; font-weight: 700; color: var(--sim-text); background: var(--mat); border-bottom: 0; }
 .qa-sim-sheet-tabs button:disabled { opacity: 0.6; cursor: default; }
-.qa-sim-sheet-tabs button:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: -4px; }
 /* compared, the names have the sheets' tabs */
 .qa-sim-room:has(.qiv-names) > .qa-sim-sheet-tabs button { height: 22px; border-bottom: 1px solid var(--sim-edge); border-radius: var(--sim-round); }
 .qa-sim-room .qiv-names-together span + span > .qiv-label { margin-left: -1px; }
@@ -533,7 +556,6 @@ html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim .qiv-fields dd { border-right
 .qa-sim-docked .qiv-tool-tab:hover { color: var(--sim-text); background: var(--sim-caption-end); }
 .qa-sim-docked .qiv-tool-tab[aria-expanded="true"] { z-index: 1; height: 24px; margin-bottom: -1px; font-weight: 700; color: var(--sim-text); background: var(--sim-tint); border-bottom-color: transparent; }
 .qa-sim-docked .qiv-tool-tabs:last-child { border-bottom: 1px solid var(--sim-edge); }
-.qa-sim-docked .qiv-tool-tab:focus-visible { outline: 1px dotted var(--sim-text); outline-offset: -4px; }
 .qa-sim .qa-sim-docked .qiv-tool-group > div { padding: 3px 6px; }
 .qa-sim .qa-sim-docked .qiv-tool-groups .qiv-tool-group > div .qiv-button { min-width: 0; }
 html[data-sim-palette] .qa-sim .qa-sim-docked .qiv-sensor-tool > .qiv-button { flex-direction: row; gap: 5px; width: auto; height: 22px; margin: 0 8px 2px 0; padding: 0 8px; border-radius: var(--sim-round); }
@@ -555,7 +577,6 @@ html[data-sim-palette] .qa-sim .qa-sim-docked .qiv-sensor-tool > .qiv-button { f
 .qa-sim-folded { display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 10px; font: var(--sim-size)/18px var(--sim-font); color: var(--sim-muted); border: 1px dashed var(--sim-edge); border-radius: var(--sim-round); }
 .qa-sim .qa-sim-docked .qa-sim-sign-fold { display: grid; place-items: center; width: 21px; height: 21px; margin: 0 0 0 auto; padding: 0; color: var(--sim-text); background: none; border: 0; cursor: pointer; }
 .qa-sim-sign-fold:hover { --sign-fill: var(--sim-tint); }
-.qa-sim-sign-fold:focus-visible { outline: 1px dotted var(--sim-text); }
 .qa-sim .qa-sim-docked .qa-sim-analysis { height: 274px; }
 .qa-sim-values { flex: none; padding: 3px 6px 6px; }
 .qa-sim-values:empty { display: none; }

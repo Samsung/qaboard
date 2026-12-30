@@ -10,10 +10,12 @@ html[data-sim-palette] {
   --qa-side-0: var(--sim-select);
   --qa-text-muted: var(--sim-muted);
 }
-html[data-sim-palette] :is(:focus, :focus-visible) { outline-color: var(--sim-select) !important; }
 html[data-sim-palette] :is(.qa-comparison-header .bp6-icon:not([class*="bp6-intent-"]), .qa-sim-param .bp6-icon) { color: var(--sim-muted); }
-/* only the keyboard shows where the focus is: a click leaves no frame */
-html[data-sim-palette] :is(button, a, [role="button"]):focus:not(:focus-visible) { outline: none !important; }
+/* no frame around what has the focus: it fills with the light color. Buttons, only when people got there with the keyboard */
+html[data-sim-palette] :is(:focus, :focus-visible, .bp6-control input:focus ~ .bp6-control-indicator) { outline: none !important; }
+html[data-sim-palette] :is(button, a, [role="button"], input:not([type="range"]), textarea, select, .bp6-input, .bp6-control input):focus-visible:not(.qa-sim-name, .qa-sim-typing),
+html[data-sim-palette] .bp6-control input:focus-visible ~ .bp6-control-indicator { color: var(--sim-text) !important; background-color: var(--sim-tint) !important; }
+html[data-sim-palette] :is(.bp6-input:focus, .bp6-input-group:focus-within .bp6-input) { border-color: var(--sim-edge) !important; box-shadow: none !important; }
 /* by day, one font for all the text, stream names, commit ids and image sizes too */
 html[data-sim-palette]:not(.bp6-dark) :is(.qa-comparison-header, .qa-sim) * { font-family: var(--sim-font) !important; }
 html[data-sim-palette] body { background: var(--sim-desk); }
