@@ -581,8 +581,7 @@ html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim .qiv-fields dd { border-right
 /* a window closed to a strip: its caption, on its side */
 .qa-sim-panels > [hidden] { display: none; }
 .qa-sim-panels > .qa-sim-closed { align-self: stretch; }
-.qa-sim-close { padding: 4px 9px; }
-.qa-sim h3 > .qa-sim-close { align-self: center; margin: -2px 0; }
+.qa-sim-close { align-items: center; padding: 3px 9px; }
 .qa-sim-closed { flex-direction: row; align-items: center; gap: 8px; padding: 10px 6px; writing-mode: vertical-rl; white-space: nowrap; font: var(--sim-size)/16px var(--sim-font); color: var(--sim-text); background: var(--sim-page-input); cursor: pointer; }
 .qa-sim-closed small { overflow: hidden; text-overflow: ellipsis; font-size: var(--sim-size); color: color-mix(in srgb, var(--sim-text) 80%, transparent); }
 .qa-sim-closed > svg { flex: none; }

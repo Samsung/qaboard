@@ -1,5 +1,6 @@
 // The three windows of a simulation, side by side. Each closes to a strip at its side, and another takes its room: the
-// third doesn't move. One at least stays open. People find them as they left them (prefs).
+// third doesn't move. Without the images, the two others have half each. One at least stays
+// open. People find them as they left them (prefs).
 import { usePrefsStore } from "../stores/prefs";
 import { Arrow } from "./PixelIcons";
 
@@ -16,6 +17,8 @@ export const columns_of = closed => {
     const taker = takers[name === 'params' ? closed.params : name].find(other => !closed[other]);
     parts[taker] += widths[name][1];
   }
+  // without the images, half each
+  if (closed.images && !closed.blocks && !closed.params) parts.blocks = parts.params = 1;
   return names.map(name => closed[name] ? '30px' : `minmax(${widths[name][0]}px, ${parts[name]}fr)`).join(' ');
 };
 
@@ -34,14 +37,15 @@ export const usePanels = images_out => {
   return {
     closed,
     columns: columns_of(closed),
-    can_close: names.filter(name => !closed[name]).length > 1,
+    // (Parameters: only to a side when the window that would grow, on the other one, is open)
+    can_close: (name, to) => names.filter(other => !closed[other]).length > 1 && !(name === 'params' && closed[to === 'left' ? 'images' : 'blocks']),
     close: change,
     open: name => change(name, null),
   };
 };
 
 /** The arrow in a window's caption, to the side it closes to */
-export const CloseArrow = ({ panels, name, label, to }) => panels.can_close && <button
+export const CloseArrow = ({ panels, name, label, to }) => panels.can_close(name, to) && <button
   type="button"
   className="qa-sim-take-out qa-sim-close"
   data-panel={name}

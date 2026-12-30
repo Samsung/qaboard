@@ -280,10 +280,10 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
           <span>Bring the images back</span>
         </button> : closed.images ? <ClosedPanel panels={panels} name="images" label="Images">{block && <small>{block.name}</small>}</ClosedPanel> : <div className="qa-sim-panel">
           <h3>
-            <CloseArrow panels={panels} name="images" label="Images" to="right"/>
             Images {block && <small>{block.name}</small>}
             <span className="qa-sim-take-outs">
               <button type="button" className="qa-sim-take-out" aria-label="Open the images in their own window" title="Open the images in their own window, e.g. on another screen" onClick={openImagesWindow}><Icon icon="share" size={12}/></button>
+              <CloseArrow panels={panels} name="images" label="Images" to="right"/>
               <button type="button" className="qa-sim-take-out" aria-label="Images full screen" title="The images full screen, here" onClick={openImagesFull}><Icon icon="maximize" size={12}/></button>
             </span>
           </h3>

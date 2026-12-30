@@ -24,6 +24,7 @@ it('gives the room of a closed window to the one it goes away from, and the thir
   expect(columns_of({ params: 'left' })).toBe('minmax(368px, 1fr) 30px minmax(320px, 2.35fr)');
   expect(columns_of({ params: 'right' })).toBe('minmax(368px, 1.85fr) 30px minmax(320px, 1.5fr)');
   expect(columns_of({ blocks: 'left' })).toBe('30px minmax(280px, 0.85fr) minmax(320px, 2.5fr)');
+  expect(columns_of({ images: 'right' })).toBe('minmax(368px, 1fr) minmax(280px, 1fr) 30px');
   expect(columns_of({ blocks: 'left', params: 'right' })).toMatch(/^30px 30px minmax\(320px, 3\.35/);
 });
 
@@ -36,6 +37,15 @@ it('closes windows and opens them again, but not the last one', () => {
   expect(usePrefsStore.getState().simulationClosed).toMatchObject({ blocks: 'left', params: 'right' });
   click('Open params');
   expect(names()).toContain('Close images to the right');
+});
+
+it('closes the parameters only away from a window that is open', () => {
+  render(<Desk/>);
+  click('Close images to the right');
+  expect(names()).toEqual(['Close blocks to the left', 'Close params to the right', 'Open images']);
+  click('Open images');
+  click('Close blocks to the left');
+  expect(names()).toEqual(['Open blocks', 'Close params to the left', 'Close images to the right']);
 });
 
 it('opens the parameters when the images leave and the others are closed', () => {
