@@ -185,14 +185,13 @@ const Images = ({ project, commit, output, original, label, block, inputs, picks
 
 /**
  * The same in the simulation, where there is little room: the input is over the output and folds in its title, the tools are
- * in a column at the right, and the analysis opens under the output, in the place of the input.
+ * in a window at the right of the simulation (`tools`: its element), and the analysis opens under the output, in the place of the input.
  */
-export const PanelImages = ({ project, commit, output, original, label, block, inputs, picks, onPick, palette, controls, onControlsChange }) => {
+export const PanelImages = ({ tools, project, commit, output, original, label, block, inputs, picks, onPick, palette, controls, onControlsChange }) => {
   const card_props = useCardProps({ project, commit, output, original, label, palette, controls, onControlsChange });
   const shows_input = usePrefsStore(state => state.simulationPanelInput);
   const setShowsInput = usePrefsStore(state => state.setSimulationPanelInput);
   const [selection, setSelection] = useState('out');
-  const [tools, setTools] = useState(null);
   const [values, setValues] = useState(null);
   const [analysis, setAnalysis] = useState(null);
   const [showAnalysis, setShowAnalysis] = useState(false);
@@ -248,7 +247,6 @@ export const PanelImages = ({ project, commit, output, original, label, block, i
         </div>
         <div className="qa-sim-values" ref={setValues}/>
       </div>
-      <div className="qa-sim-tools" ref={setTools}/>
     </div>
   </OnlyTheseRuns>;
 };

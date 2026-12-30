@@ -180,6 +180,8 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
   const view = { output: shown, original: opened ? run : null, label: name, block, inputs: input_streams(shown_blocks, selected), picks,
     not_run: stopped_after ? `${opened ? name : 'The original run'} stopped after ${stopped_after}: ${block.name} didn't run.` : !block && blocks.length > 0 ? 'Select a block to see its images.' : null };
   const { image_mode, image_diff, diff } = controls;
+  // where the image selected puts its tools
+  const [tools, setTools] = useState(null);
   const images_window = useImagesWindow({
     view: { ...view, controls: { image_mode, image_diff, diff } },
     onChange: ({ pick, controls: changes }) => pick ? onPick(pick) : onControlsChange(changes),
@@ -191,7 +193,8 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
   return <>
     <PixelIcons palette={palette} look={look}/>
     {situation.blocked && <BatchesUnavailable situation={situation} project={project} style={{ marginBottom: 12 }}/>}
-    <div className="qa-sim" data-full-screen={full_screen || undefined} data-fits={!situation.blocked || undefined} inert={images_full} style={{ '--sim-above': `${header_height}px` }} data-testid="simulation">
+    <div className="qa-sim-desk" data-full-screen={full_screen || undefined} inert={images_full} style={{ '--sim-above': `${header_height}px` }} data-testid="simulation">
+    <div className="qa-sim" data-fits={!situation.blocked || undefined}>
       <div className="qa-sim-bar">
         {/* the page's header says which run it is (RunHeader.jsx), but full screen hides it */}
         <div className="qa-sim-run">
@@ -272,7 +275,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
             </span>
           </h3>
           {/* one viewer at a time: the keys are for the one people see */}
-          {images_full ? null : !view.output.is_pending && !view.not_run && has_files(view) ? <PanelImages {...view} {...{ project, commit, palette, controls, onControlsChange, onPick }}/> : <div className="qa-sim-scroll">
+          {images_full ? null : !view.output.is_pending && !view.not_run && has_files(view) ? <PanelImages {...view} {...{ tools, project, commit, palette, controls, onControlsChange, onPick }}/> : <div className="qa-sim-scroll">
             <StreamsOf {...{ view, project, commit, config, palette, controls, onControlsChange, onPick }} height={window_height - around - 40}/>
           </div>}
         </div>}
@@ -292,6 +295,14 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
         {error && blocks.length > 0 && <span style={{ color: 'var(--qa-text-danger)' }}>Could not read the parameters: {error}</span>}
         {ready && shown_metrics.choices.length > 0 && <MetricsSettings project={project} available_metrics={metrics.available_metrics} {...shown_metrics}/>}
       </div>
+    </div>
+    {/* a window of its own, as high as the simulation. Not when the images are in theirs, with their tools */}
+    {!images_window.is_open && <aside className="qa-sim qa-sim-side" aria-label="Tools of the images">
+      <div className="qa-sim-panel">
+        <h3>Tools</h3>
+        <div className="qa-sim-tools" ref={setTools}/>
+      </div>
+    </aside>}
     </div>
     {images_full && <ImagesPage {...{ project, commit, config, palette, look, onControlsChange, onPick }} view={{ ...view, controls }} testid="simulation-images-full">
       <Button size="small" variant="minimal" icon="minimize" aria-label="Back to the simulation" title="Back to the simulation (Esc)" onClick={() => showOnScreen(was_full_screen ? 'simulation' : null)}/>
