@@ -289,13 +289,14 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 .qa-sim-control :is(input.text, select) { flex: 1; }
 .qa-sim-control input[aria-invalid="true"] { color: var(--sim-error); background-color: var(--sim-error-field); }
 .qa-sim-control :disabled { color: var(--sim-muted); background-color: var(--sim-face); }
-/* a matrix: a small spreadsheet, next to its name, or under it when it doesn't fit there. Large ones scroll under their
-   titles. The cells selected fill with the light color, the one people are on stays white in them */
-.qa-sim-param:has(.qa-sim-matrix) { position: relative; display: flex; flex-wrap: wrap; align-items: start; gap: 2px 8px; padding: 3px 36px 5px 10px; }
-.qa-sim-param:has(.qa-sim-matrix) > label { flex: 0 0 max(90px, 34% + 9px); line-height: 18px; }
+/* a matrix: a small spreadsheet, always under its name. The room for the largest is centered in the panel, and all start
+   on its left edge, whatever their size: smaller ones end earlier, larger ones scroll under their titles.
+   The cells selected fill with the light color, the one people are on stays white in them */
+.qa-sim-param:has(.qa-sim-matrix) { --gutter: 30px; position: relative; display: block; padding: 3px var(--gutter) 7px; }
+.qa-sim-param:has(.qa-sim-matrix) > label { display: block; margin: 0 0 3px calc(10px - var(--gutter)); line-height: 18px; }
 .qa-sim-param:has(.qa-sim-matrix) > .bp6-button { position: absolute; top: 2px; right: 6px; }
-.qa-sim-param:has(.qa-sim-matrix) .qa-sim-control { max-width: 100%; }
-.qa-sim-param:has(.qa-sim-matrix) .qa-sim-star { align-self: flex-start; margin-top: 4px; }
+.qa-sim-param:has(.qa-sim-matrix) .qa-sim-control { position: relative; width: fit-content; max-width: 100%; }
+.qa-sim-param:has(.qa-sim-matrix) .qa-sim-star { position: absolute; top: 4px; left: calc(100% + 4px); margin: 0; }
 .qa-sim-param > label > small { margin-left: 6px; font-size: calc(var(--sim-size) - 1px); color: var(--sim-muted); }
 .qa-sim-matrix { min-width: 0; max-height: 306px; overflow: auto; background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); scrollbar-width: thin; scrollbar-color: var(--sim-shade) transparent; }
 .qa-sim-matrix table { border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }

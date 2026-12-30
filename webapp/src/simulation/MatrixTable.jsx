@@ -20,11 +20,8 @@ export const fits_table = (param, value) => {
   return rows > 0 && columns > 0 && (rows === 1 || columns <= most_columns) && rows * columns <= most_cells && Array.isArray(value)
     && rows_of(param, value).length === rows && rows_of(param, value).every(row => Array.isArray(row) && row.length === columns);
 };
-/** "17 × 17", for those too large to count at a glance */
-export const size_label = param => {
-  const [rows, columns] = size_of(param);
-  return rows * columns > 36 ? `${rows} × ${columns}` : null;
-};
+/** "17 × 17": rows × columns */
+export const size_label = param => size_of(param).join(' × ');
 const lines_of = (list, per_line) => Array.from({ length: Math.ceil(list.length / per_line) }, (_, i) => list.slice(i * per_line, (i + 1) * per_line));
 
 const usePerLine = (ref, list) => {

@@ -75,7 +75,7 @@ const ParamRow = ({ param, value, original, edited, onChange, onReset }) => {
   const source = describe_source(param);
   const title = [param.key, param.description, describe_type(param), source && `From ${source.full}`].filter(Boolean).join('\n');
   return <div className="qa-sim-param" data-edited={edited || undefined} data-param={param.key}>
-    <label htmlFor={id} title={title}>{param_label(param)}{fits_table(param, value) && size_label(param) && <small>{size_label(param)}</small>}</label>
+    <label htmlFor={id} title={title}>{param_label(param)}{fits_table(param, value) && <small>{size_label(param)}</small>}</label>
     <div className="qa-sim-control">
       <Control id={id} param={param} value={value} error={error} onChange={onChange}/>
       {/* (its room is always there: the fields don't move when people change them) */}
