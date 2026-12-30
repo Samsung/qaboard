@@ -128,10 +128,10 @@ def clean_pixels(item, key: str, where: str = '', error=CollectionError):
   # not NaN either: it's between no numbers
   if isinstance(item, bool) or not isinstance(item, (int, float)) or not 0 <= item <= MAX_COORDINATE:
     raise error(f"`{where}{key}` must be a number of the input's pixels from 0 to {MAX_COORDINATE:,}", reason='invalid_region')
-  item = round(float(item), 2)
-  if key in ('w', 'h') and not item:
+  pixels: float = round(float(item), 2)
+  if key in ('w', 'h') and not pixels:
     raise error(f"`{where}{key}` must be more than 0", reason='invalid_region')
-  return int(item) if item.is_integer() else item
+  return int(pixels) if pixels == int(pixels) else pixels
 
 
 def goes_out(region: dict, width: float, height: float) -> bool:
