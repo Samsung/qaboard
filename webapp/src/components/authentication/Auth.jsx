@@ -13,7 +13,7 @@ import {
   Tag,
 } from "@blueprintjs/core";
 import { http, errorMessage, reason_messages } from "../../api/http";
-import { userQuery, logged_out_user, setUser } from "../../api/queries";
+import { userQuery, logged_out_user, setUser, forgetProjects } from "../../api/queries";
 import { useSiteConfig } from "../../hooks/server";
 import { loginUrl } from "../../login/api";
 import { requestLogin } from "./login";
@@ -166,6 +166,7 @@ export const useSignOut = ({ onLeave } = {}) => {
     queryClient.setQueryData(userQuery.queryKey, logged_out_user);
     if (login_type === "SAML") {
       onLeave?.();
+      forgetProjects(queryClient);
       toaster.show({ message: `Goodbye, ${display_name}`, intent: Intent.WARNING, timeout: 3000 });
       window.location.href = '/api/auth/saml20/login/?slo';
       return;

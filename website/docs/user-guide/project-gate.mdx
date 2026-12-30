@@ -9,7 +9,7 @@ The **Quality** page says what a project measures, how its reference branch does
 **Admin → Quality** in the project's sidebar, or **Key metrics and limits** on its Trends page. Everyone who can see the
 project can read it; owners change it.
 
-<Shot id="project-admin/gate" />
+<Shot id="project-admin/metrics" />
 
 ## Choose the key metrics {/* #metrics */}
 The table lists the metrics of the latest results of the reference branch: which way is better, their value over the
@@ -70,6 +70,8 @@ To change them, edit *qaboard.yaml*: see [Quality gate](/docs/quality-gate#rules
 ## Add rules no commit can change {/* #project-rules */}
 A commit can loosen a rule in the same change that breaks it. **Project rules** are checked on every commit, on top
 of its own rules, and only owners change them, here.
+
+<Shot id="project-admin/gate" />
 
 1. Click **Add a rule**, under the rules or in the row of a metric.
 2. Type the **metric**'s name, as your runs return it, e.g. `latency_p99`. Separate several with commas, or use a pattern: the

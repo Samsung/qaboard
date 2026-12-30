@@ -21,7 +21,9 @@ rich is imported only to print tables: `qa` starts faster without it.
 """
 import os
 import sys
-from typing import Any, IO, NoReturn
+from collections import UserDict
+from importlib import import_module
+from typing import Any, IO, NamedTuple, NoReturn
 from collections.abc import Iterable, Sequence
 
 import click
@@ -304,11 +306,55 @@ class SectionedCommand(click.Command):
         formatter.write_dl(others)
 
 
+class _LazyCommand(NamedTuple):
+  """A command in a module that isn't imported yet: `target` is ".module:attribute", `help` the first sentence of its help."""
+  name: str
+  target: str
+  help: str
+  hidden: bool
+
+  def load(self) -> click.Command:
+    module, _, attribute = self.target.partition(':')
+    return getattr(import_module(module, __package__), attribute)
+
+
+class _Commands(UserDict):
+  """A group's commands by name: reading one imports it, listing their names doesn't"""
+  def __getitem__(self, key: str) -> click.Command:
+    command = self.data[key]
+    if isinstance(command, _LazyCommand):
+      command = self.data[key] = command.load()
+    return command
+
+
 class Group(click.Group):
   """
   A click.Group whose usage errors, and those of its commands, are shown in our style. `qa` uses it: subcommands and
   subgroups' errors reach it, raised while parsing (make_context) or while running (invoke).
+  Commands added with `add_lazy_command` are imported when they're used, not when they're listed (--help, completion).
   """
+  def __init__(self, *args, **kwargs):
+    super().__init__(*args, **kwargs)
+    self.commands = self._commands = _Commands(self.commands)
+
+  def add_lazy_command(self, name: str, target: str, help: str, hidden: bool = False) -> None:
+    self._commands[name] = _LazyCommand(name, target, help, hidden)
+
+  def _listed(self) -> click.Group:
+    """This group, with stand-ins for the commands that aren't imported"""
+    return click.Group(self.name, commands={
+      name: click.Command(name, help=c.help, hidden=c.hidden) if isinstance(c, _LazyCommand) else c for name, c in self._commands.data.items()
+    })
+
+  def format_commands(self, ctx, formatter):
+    self._listed().format_commands(ctx, formatter)
+
+  def shell_complete(self, ctx, incomplete):
+    from click.shell_completion import CompletionItem
+    commands = [CompletionItem(name, help=command.get_short_help_str()) for name, command in sorted(self._listed().commands.items())
+                if name.startswith(incomplete) and not command.hidden]
+    return commands + click.Command.shell_complete(self, ctx, incomplete)
+
   def make_context(self, *args, **kwargs):
     try:
       return super().make_context(*args, **kwargs)

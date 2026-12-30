@@ -4,7 +4,7 @@
 //
 // Query keys start with the resource, then the project, so that we can invalidate e.g. all the
 // commit lists of a project with queryClient.invalidateQueries({ queryKey: ['commits', project] })
-import { queryOptions, infiniteQueryOptions, replaceEqualDeep } from "@tanstack/react-query";
+import { queryOptions, infiniteQueryOptions, hashKey, replaceEqualDeep } from "@tanstack/react-query";
 import { is_running } from "../runs/runStatus";
 
 import { http, errorMessage, errorReason, errorStatus } from "./http";
@@ -155,6 +155,10 @@ export const projectsQuery = queryOptions({
   staleTime: 60 * 1000,
 });
 
+// Lists of commits and what they wait for stay in memory as long as people may come back to them in a tab: they show at
+// once, and refresh in the background. queryClient.js keeps the latest between visits.
+export const revisit_gc_time = 24 * 3600 * 1000;
+
 /** @param {Text} project */
 export const projectQuery = project => queryOptions({
   queryKey: ['project', project],
@@ -163,6 +167,7 @@ export const projectQuery = project => queryOptions({
   queryFn: async ({ signal }) => normalize_project({ id: /** @type {string} */ (project), data: (await http.get('/api/v1/project', { params: { project }, signal, background: true })).data }),
   enabled: !!project,
   staleTime: 60 * 1000,
+  gcTime: revisit_gc_time,
 });
 
 // The buckets a project's inputs are in, that QA-Board reads (Admin → Storage, for "Inputs"): their URLs. Older servers: none
@@ -246,7 +251,7 @@ export const commitsQuery = ({ project, branch, committer, from, to, metrics, ..
   placeholderData: (previous, previous_query) => previous_query?.queryKey[1] === project ? previous : undefined,
   staleTime: 30 * 1000,
   // with all their outputs, lists can take tens of MB
-  gcTime: extra_params.with_outputs ? 60 * 1000 : undefined,
+  gcTime: extra_params.with_outputs ? 60 * 1000 : revisit_gc_time,
 });
 
 
@@ -278,7 +283,28 @@ export const commitsPagesQuery = ({ project, branch, committer, from, to, metric
   // like commitsQuery: the previous list until the new one is there, unless the project changed
   placeholderData: (previous, previous_query) => previous_query?.queryKey[1] === project ? previous : undefined,
   staleTime: 30 * 1000,
+  // a search has a list for each text people paused on
+  gcTime: q ? 5 * 60 * 1000 : revisit_gc_time,
 });
+
+// By default lists are about the last days: each day they are another query, and people who come back in the morning only
+// have yesterday's. It shows until today's is there. Not other ranges of dates, that people picked.
+/** @type {(from?: string, to?: string) => number} */
+const nb_days = (from, to) => Math.round((Date.parse(to ?? '') - Date.parse(from ?? '')) / (24 * 3600 * 1000));
+/** @type {(queryKey: QueryKey) => string} */
+const without_dates = ([kind, project, filters]) => hashKey([kind, project, { .../** @type {CommitsFilters} */ (filters), from: undefined, to: undefined }]);
+/** @type {(client: QueryClient, queryKey: QueryKey) => any} */
+export const list_of_another_day = (client, queryKey) => {
+  const { from, to } = /** @type {CommitsFilters} */ (queryKey[2]);
+  const same_list = without_dates(queryKey);
+  return client.getQueryCache()
+    .findAll({ queryKey: queryKey.slice(0, 2), predicate: query => query.state.data !== undefined })
+    .filter(query => {
+      const other = /** @type {CommitsFilters | undefined} */ (query.queryKey[2]);
+      return nb_days(other?.from, other?.to) === nb_days(from, to) && without_dates(query.queryKey) === same_list;
+    })
+    .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)[0]?.state.data;
+};
 
 // How many commits the lists would show: {all, mine, without_ci}. `mine` is null for anonymous users, `user`'s with `user`.
 /** @param {CommitsFilters & { user?: string }} filters */
@@ -292,6 +318,7 @@ export const commitCountsQuery = ({ project, branch, committer, from, to, user }
   enabled: !!project,
   placeholderData: (previous, previous_query) => previous_query?.queryKey[1] === project ? previous : undefined,
   staleTime: 30 * 1000,
+  gcTime: revisit_gc_time,
 });
 
 // While runs wait or run, we refresh what shows them every `interval`. Runs can wait for hours (busy queues, stuck
@@ -332,6 +359,7 @@ export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, vie
   getNextPageParam: (last_page, pages, last_offset) => last_page.has_more ? last_offset + last_page.batches.length : undefined,
   placeholderData: (previous, previous_query) => previous_query?.queryKey[1] === (project ?? null) ? previous : undefined,
   staleTime: 15 * 1000,
+  gcTime: revisit_gc_time,
   refetchInterval: query => (query.state.data?.pages?.length ?? 0) === 1 && /** @type {NonNullable<typeof query.state.data>} */ (query.state.data).pages[0].batches.some(is_pending) ? pendingRefetchInterval(query) : false,
 });
 
@@ -374,12 +402,13 @@ export const commitProjectsQuery = commit_id => queryOptions({
 });
 
 // Whether people ran something in a project, deleted batches included: at most one batch, any will do. It chooses what
-// lists show first, so they wait for it. Once true it stays true: queryClient.js keeps it for the next visits.
+// lists show first, so they wait for it: queryClient.js keeps it for the next visits.
 /** @param {{ project: Text } & Pick<Whose, "scope" | "origin" | "viewer">} filters */
 export const anyBatchQuery = ({ project, scope, origin, viewer }) => batchesPagesQuery({ project, scope, origin, viewer, page_size: 1, with_deleted: true });
+/** @type {(query: { queryKey: readonly any[] }) => boolean} */
+export const is_any_batch = ({ queryKey: [resource, , filters] }) => resource === 'batches' && filters?.page_size === 1 && !!filters.with_deleted;
 /** @type {(query: { queryKey: readonly any[], state: { data?: any } }) => boolean} */
-export const found_batch = ({ queryKey: [resource, , filters], state }) =>
-  resource === 'batches' && filters?.page_size === 1 && !!filters.with_deleted && state.data?.pages?.[0]?.batches.length > 0;
+export const found_batch = query => is_any_batch(query) && query.state.data?.pages?.[0]?.batches.length > 0;
 
 // Lists of commits, whether they are paginated or not. Other queries share their key, like the counts: no commits.
 /** @type {(data: any) => ListedCommit[]} */
@@ -499,11 +528,19 @@ export const findCachedCommit = (queryClient, project, id) => {
   return undefined;
 };
 
+// Projects and their lists are kept for a day in memory, and between visits (queryClient.js): the next person who uses
+// this browser may not have access to them. Those on the page (not 'inactive') are asked again instead: see setUser.
+/** @type {(queryClient: QueryClient, filters?: { type?: 'inactive' }) => void} */
+export const forgetProjects = (queryClient, filters = {}) => queryClient.removeQueries({
+  ...filters, predicate: ({ queryKey: [resource] }) => ['project', 'commits', 'batches'].includes(/** @type {string} */ (resource)),
+});
+
 // Who users are changes what they can see: we refetch everything, the site's configuration too (signed out, the
 // server leaves out how it's set up: path mappings, git hosts... and the featured projects depend on who asks)
 /** @type {(queryClient: QueryClient, user: User) => Promise<void>} */
 export const setUser = (queryClient, user) => {
   queryClient.setQueryData(userQuery.queryKey, user);
+  forgetProjects(queryClient, { type: 'inactive' });
   return queryClient.invalidateQueries({ predicate: query => query.queryKey[0] !== 'me' });
 };
 

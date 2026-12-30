@@ -18,9 +18,6 @@ What each section means: [README.md](README.md).
 ### Pages and viewers
 - **Images of runs stored on their side** (EXIF orientation) can miss tiles or be mirrored: Cantaloupe 5.0.8 doesn't apply 2, 4, 5 and 7, ignores PNGs', and
   answers 400 for some tiles of 6 and 8. Inputs don't use tiles then (`thumbnails.is_upright`): do the same for outputs. [S, behaviour]
-- **Trends squeezes the plots of the commit under the chart** (`src/commitLists/CommitsEvolution.jsx`): with one test shown, its card is
-  as wide as the page, but its plots and their legend get about 100 px. Seen in the demo's `history/find-regression` clip: retake it
-  with the fix. [S, behaviour]
 - **Crops open the whole input** (`src/inputs/CollectionPage.jsx`): a collection member about a region opens the input in the viewer without outlining the region; show it there as a read-only region. [S, behaviour]
 - **The home of a project that doesn't exist, or that people can't see, stays blank** (`/dev/nope`): its requests answer 403, and nothing says so.
   Its other pages do ("You don't have access to dev/nope", `NoProjectAccess`): `src/runs/ProjectHome.jsx` should too. Seen in the three browsers. [S, behaviour]

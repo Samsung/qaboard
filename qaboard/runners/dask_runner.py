@@ -120,7 +120,6 @@ import json
 import math
 import shlex
 import shutil
-import asyncio
 import getpass
 import time
 import signal
@@ -1023,6 +1022,7 @@ def submit_jobqueue_driver(options: DaskOptions, cluster_type: str, script: str,
     ui.echo(job.job_script(), dim=True)
   try:
     with job.job_file() as script_path:
+      import asyncio # slow to import, and all batches import this module
       out = asyncio.run(job._submit_job(script_path))
   except RuntimeError as e: # dask-jobqueue's error has the command, its exit code and output
     raise Exception(f"Failed to submit the dask driver job with `{job.submit_command}`.\n{e}") from e

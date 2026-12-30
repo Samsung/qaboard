@@ -19,7 +19,6 @@ from functools import cached_property
 from dataclasses import dataclass, field, fields
 from typing import Any
 
-import yaml
 import click
 
 from .utils import merge
@@ -28,6 +27,7 @@ from .git import git_head, git_remotes, git_show, _Repo, _Commit
 from .conventions import slugify, get_commit_dirs, location_from_spec, batches_files, sends_files, namespace_for
 from .iterators import flatten
 from .site_config import site_config, site_qaboard_config, without_locations_from
+from .yaml_files import safe_load
 
 logger = logging.getLogger(__name__)
 
@@ -214,7 +214,7 @@ def find_configs(path : Path) -> list[tuple[dict, Path]]:
           if not qatools_config_path.exists():
             continue
         with qatools_config_path.open('r', encoding='utf-8') as f:
-            qatools_config = yaml.load(f, Loader=yaml.SafeLoader)
+            qatools_config = safe_load(f)
             if not qatools_config: # support empty files that just mark subprojects
               qatools_config = {}
             configsxpaths.append((qatools_config, qatools_config_path))
@@ -239,7 +239,7 @@ def unloadable_config(configsxpaths: list[tuple[dict, Path]]) -> str | None:
         return f"{path} includes a missing file: {qatools_config['include']}"
       try:
         with include.open() as f:
-          included = yaml.load(f, Loader=yaml.SafeLoader)
+          included = safe_load(f)
       except Exception as e:
         return f"Can't read {include}, included by {path}: {e}"
       if not isinstance(included, dict) or not isinstance(included.get('project') or {}, dict):
@@ -342,7 +342,7 @@ def _read_config(p: Project, lenient: bool) -> None:
       # paths will be relative to the root qaboard.yaml
       c_include_path = root_qatools / c["include"]
       with c_include_path.open(encoding='utf-8') as f:
-        c_include = yaml.load(f, Loader=yaml.SafeLoader)
+        c_include = safe_load(f)
       c = merge(c_include, c)
     config = merge(c, config)
   if lenient:
@@ -789,7 +789,7 @@ def _read_metrics(p: Project) -> None:
     else:
       with metrics_file_path.open(encoding="utf-8", errors="surrogateescape") as f:
         try:
-          p._metrics = yaml.load(f, Loader=yaml.SafeLoader)
+          p._metrics = safe_load(f)
         except Exception as e:
           from .ui import yaml_problem
           p.config_errors.append((f"Can't parse the metrics file {metrics_file}: {yaml_problem(e)}", f"Fix the YAML syntax in {metrics_file_path}."))
