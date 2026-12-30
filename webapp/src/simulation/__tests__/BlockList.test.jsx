@@ -64,3 +64,12 @@ it('puts the + and - of sub-chains with the signs, and a star on what changed', 
   expect(signs).toEqual([false, true, false, false, false]);
   expect(screen.getByRole('img', { name: 'Changed' }).closest('tr')).toHaveAttribute('data-block', 'color');
 });
+
+it('keeps the columns as wide when a sub-chain closes', () => {
+  show();
+  const widths = () => document.querySelector('.qa-sim-widths').textContent;
+  const open = widths();
+  expect(open).toContain('denoise');
+  fireEvent.click(button('FE'));
+  expect(widths()).toBe(open);
+});

@@ -165,7 +165,7 @@ html.bp6-dark[data-sim-palette] .qa-sim-pair::before { background: var(--sim-tin
 @media (prefers-reduced-motion: reduce) { .qa-sim-pair::before { transition: none; } }
 
 .qa-sim[data-full-screen] { border-radius: 0; }
-.qa-sim-panels { display: grid; grid-template-columns: minmax(350px, 1.15fr) minmax(280px, 1fr) minmax(340px, 1.5fr); grid-template-rows: minmax(0, 1fr); gap: 3px; flex: 1; min-height: 300px; }
+.qa-sim-panels { display: grid; grid-template-columns: minmax(368px, 1.15fr) minmax(280px, 1fr) minmax(340px, 1.5fr); grid-template-rows: minmax(0, 1fr); gap: 3px; flex: 1; min-height: 300px; }
 .qa-sim-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--sim-shade); border-radius: var(--sim-round-window); }
 .qa-sim-panel > h3 { display: flex; align-items: baseline; gap: 8px; padding: 3px 8px; font: var(--sim-size)/16px var(--sim-font); }
 .qa-sim-panel > h3 small { font-size: var(--sim-size); color: color-mix(in srgb, var(--sim-text) 80%, transparent); }
@@ -175,7 +175,7 @@ html.bp6-dark[data-sim-palette] .qa-sim-pair::before { background: var(--sim-tin
 .qa-sim-panel > .qa-sim-list { overflow: hidden; }
 /* the blocks' window ends at the last one, and scrolls when they don't fit */
 .qa-sim-panel:first-child { align-self: start; max-height: 100%; }
-.qa-sim-list { position: relative; display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
+.qa-sim-list { container-type: inline-size; position: relative; display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
 .qa-sim-list .qa-sim-scroll { scrollbar-width: none; scroll-padding-top: 26px; }
 /* its scrollbar (ListScroll.jsx), under the titles */
 .qa-sim-lane { position: absolute; right: 0; bottom: 0; z-index: 2; width: 23px; padding: 5px 0 9px; background: var(--sim-field); border-left: 1px solid var(--sim-line); }
@@ -241,6 +241,11 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 @media (hover: none) { .qa-sim-switch { opacity: 0.35; } }
 /* sub-chains: a click on their row opens and closes them, and their blocks are numbered 2.1, 2.2... */
 .qa-sim-blocks tr[data-group] { position: relative; cursor: pointer; }
+/* (a row of no height that gives the columns their widths, and to the last one the room of the scrollbar, that comes and
+   goes. Not in a narrow panel: there the list is already as wide as its names) */
+.qa-sim-blocks .qa-sim-widths td { height: 0; padding-block: 0; border-block: 0; line-height: 0; visibility: hidden; }
+.qa-sim-widths td > div { height: 0; overflow: hidden; }
+@container (min-width: 400px) { .qa-sim-blocks .qa-sim-widths td:last-child { padding-right: 28px; } }
 /* what people changed has a star: in the list, one under the other at the column's end */
 .qa-sim-star { flex: none; display: flex; width: 11px; color: var(--sim-edited); }
 .qa-sim-star > span { display: flex; }
@@ -561,7 +566,7 @@ html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim .qiv-fields dd { border-right
 .qa-sim-take-out { display: flex; align-self: center; margin: -2px 0 -2px auto; padding: 3px 6px; color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); cursor: pointer; }
 .qa-sim-take-out:hover { background: var(--sim-caption-end); }
 .qa-sim-take-out:active { box-shadow: var(--sim-sunken); }
-.qa-sim-panels[data-images-out] { grid-template-columns: minmax(350px, 1.15fr) minmax(280px, 1fr) 30px; }
+.qa-sim-panels[data-images-out] { grid-template-columns: minmax(368px, 1.15fr) minmax(280px, 1fr) 30px; }
 .qa-sim-images-out { flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; padding: 10px 6px; writing-mode: vertical-rl; font: var(--sim-size)/16px var(--sim-font); color: var(--sim-text); background: var(--sim-face); cursor: pointer; }
 .qa-sim-images-out:hover { background: var(--sim-caption-end); }
 
