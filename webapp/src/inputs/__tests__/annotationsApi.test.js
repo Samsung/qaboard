@@ -220,6 +220,11 @@ describe('helpers', () => {
     expect(on_preview.problem).toMatch(/size isn't known/);
     // a preview shaped otherwise (a rotated photo whose preview isn't): nothing placed on it
     expect(annotation_frame({ known: { width: 3000, height: 4000 }, shown: { width: 1024, height: 768 }, preview: true }).size).toBe(null);
+    // an image server's rendering of a raw: scaled when it's smaller, nothing placed on it when it's turned or cropped
+    expect(annotation_frame({ known, shown: { width: 2000, height: 1500 }, preview: false, rendered: true })).toEqual({ size: known, problem: null });
+    const turned = annotation_frame({ known, shown: { width: 3000, height: 4000 }, preview: false, rendered: true });
+    expect(turned.size).toBe(null);
+    expect(turned.problem).toMatch(/shows 3000×4000.*input \(4000×3000\)/);
     expect(same_aspect({ width: 1024, height: 683 }, { width: 6000, height: 4000 })).toBe(true);
     expect(same_aspect({ width: 683, height: 1024 }, { width: 6000, height: 4000 })).toBe(false);
   });

@@ -3,7 +3,7 @@
  * (pictures.js, InputPicture.jsx), and what's loaded ahead (preload.js).
  * Run with: cd webapp && npm test -- inputPicture
  */
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import { default_site_config } from '../../api/queries';
@@ -64,14 +64,39 @@ describe('what shows an input', () => {
     expect(urls(undefined)).toHaveLength(2);
     expect(pictures(big, { path: 'a.raw' })).toMatchObject([{ preview: true }]);
   });
+
+  test("formats the site has an image server for: that one, whatever the file's size, before anything else (bug: raws opened as a 1024 px JPEG)", () => {
+    const image_servers = { default: '/iiif/2/', 'raw, .HEX,png': 'https://iip.example.com/?IIIF=/' };
+    const of = (path, data) => input_pictures({ project: 'p', input: input(1, { path }), data, image_servers });
+    const raw = { size: 100, file_url: '/s/data/a%20b/1.RAW' };
+    expect(of('a b/1.RAW', raw)).toMatchObject([
+      { preview: false, rendered: true, image: { iiif: 'https://iip.example.com/?IIIF=/data%2Fa%20b%2F1.RAW', href: raw.file_url } },
+      { preview: true },
+    ]);
+    // nothing for the viewer to fall back on by itself: it would show another image without saying so
+    expect(of('a b/1.RAW', raw)[0].image.url).toBeUndefined();
+    expect(of('1.hex', { file_url: '/s/data/1.hex' })[0].rendered).toBe(true);
+    // browsers decode it too: the file itself comes next, not another image server
+    expect(of('1.png', big).map(({ image, preview, rendered }) => [!!image.iiif, preview, !!rendered])).toEqual([[true, false, true], [false, false, false], [false, false, false], [false, true, false]]);
+    // others: as without it. In a bucket of inputs, image servers don't read them
+    expect(of('1.dng', { file_url: '/s/data/1.dng' })).toMatchObject([{ preview: true }]);
+    expect(of('1.raw', { ...raw, storage: 'bucket' })).toMatchObject([{ preview: true }]);
+    expect(of('1.raw', undefined)).toMatchObject([{ preview: true }]);
+  });
+
+  test('TIFFs: the image server, when the server says it shows them right', () => {
+    const tiff = { size: 1000, file_url: '/s/data/1.tiff', tiles: true };
+    expect(pictures(tiff, { path: '1.tiff' })).toMatchObject([{ preview: false, rendered: true, image: { iiif: '/iiif/2/data%2F1.tiff' } }, { preview: true }]);
+    expect(pictures({ ...tiff, tiles: undefined }, { path: '1.tiff' })).toMatchObject([{ preview: true }]);
+  });
 });
 
 describe('the viewer', () => {
   test('the thumbnail from the start, then the tiles, in the same viewer; the next source when one fails', async () => {
     let answer;
     answers['/api/v1/inputs/1'] = new Promise(resolve => { answer = resolve; });
-    const onPreview = vi.fn();
-    renderWithProviders(<InputPicture project="p" input={input(1)} onPreview={onPreview}/>);
+    const onPicture = vi.fn();
+    renderWithProviders(<InputPicture project="p" input={input(1)} onPicture={onPicture}/>);
     await screen.findByTestId('viewer');
     const placeholder = { url: thumbnail(1), larger: thumbnail(1, '&size=1024'), width: 6000, height: 4000 };
     expect(last().image).toEqual({ loading: true, label: '1.png', placeholder });
@@ -84,11 +109,11 @@ describe('the viewer', () => {
     expect(asked).toEqual([]);
     act(() => last().onImageError({ message: 'refused' }));
     expect(last().image).toMatchObject({ url: '/api/v1/inputs/1/file?project=p' });
-    expect(onPreview).toHaveBeenCalledTimes(1);
-    expect(onPreview).toHaveBeenLastCalledWith(false);
+    expect(onPicture).toHaveBeenCalledTimes(1);
+    expect(onPicture).toHaveBeenLastCalledWith({ preview: false, rendered: false });
     act(() => last().onImageError({ message: 'not found' }));
     // annotations aren't in the preview's pixels
-    expect(onPreview).toHaveBeenLastCalledWith(true);
+    expect(onPicture).toHaveBeenLastCalledWith({ preview: true, rendered: false });
     await waitFor(() => expect(last().image.url).toBe(thumbnail(1, '&size=1024')));
     expect(asked).toEqual([{ url: thumbnail(1, '&size=1024'), crossOrigin: 'anonymous' }]);
   });
@@ -96,6 +121,72 @@ describe('the viewer', () => {
   test("the server doesn't say where the file is: the API's", async () => {
     renderWithProviders(<InputPicture project="p" input={input(2)}/>);
     await waitFor(() => expect(shown.mock.lastCall?.[0].image.url).toBe('/api/v1/inputs/2/file?project=p'));
+  });
+});
+
+describe("a raw the site's image server reads", () => {
+  const raw = (id = 3) => input(id, { path: `night/${id}.raw`, name: `${id}.raw` });
+  beforeEach(() => { answers['/api/v1/config'] = { image_servers: { default: '/iiif/2/', raw: '/iiif/raw/' } }; });
+
+  test('its thumbnail only until the image comes, never as the image', async () => {
+    let answer;
+    answers['/api/v1/inputs/3'] = new Promise(resolve => { answer = resolve; });
+    const onPicture = vi.fn();
+    renderWithProviders(<InputPicture project="p" input={raw()} onPicture={onPicture}/>);
+    await waitFor(() => expect(shown.mock.lastCall?.[0].image).toMatchObject({ loading: true, placeholder: { url: thumbnail(3) } }));
+    expect(last().notice).toBeUndefined();
+    answer({ size: 100, file_url: '/s/data/night/3.raw' });
+    await waitFor(() => expect(last().image.iiif).toBe('/iiif/raw/data%2Fnight%2F3.raw'));
+    expect(last().notice).toBeUndefined();
+    expect(onPicture).toHaveBeenLastCalledWith({ preview: false, rendered: true });
+  });
+
+  test('when the image server fails, the preview says so', async () => {
+    answers['/api/v1/inputs/3'] = { size: 100, file_url: '/s/data/night/3.raw' };
+    const onPicture = vi.fn();
+    renderWithProviders(<InputPicture project="p" input={raw()} onPicture={onPicture}/>);
+    await waitFor(() => expect(shown.mock.lastCall?.[0].image.iiif).toBeTruthy());
+    act(() => last().onImageError({ message: 'The image server answered 502' }));
+    await waitFor(() => expect(last().image.url).toBe(thumbnail(3, '&size=1024')));
+    expect(onPicture).toHaveBeenLastCalledWith({ preview: true, rendered: false });
+    render(last().notice);
+    expect(screen.getByText('preview: the image server failed')).toBeInTheDocument();
+    expect(screen.getByTitle(/The image server answered 502/)).toBeInTheDocument();
+  });
+
+  const folder = (extra = [], data = {}) => ({
+    file_url: '/s/data/seq', is_folder: true, folder: { kind: 'sequence', count: 3, cover: '2.raw', frames: ['1.raw', '2.raw', '3.raw'] },
+    files: ['1.raw', '2.raw', '3.raw', ...extra].map(name => ({ name, url: `/s/data/seq/${name}` })), ...data,
+  });
+  const open = async data => {
+    answers['/api/v1/inputs/4'] = data;
+    renderWithProviders(<InputPicture project="p" input={input(4, { path: 'seq', name: 'seq' })}/>);
+    await waitFor(() => expect(shown.mock.lastCall?.[0].image.iiif).toBeTruthy());
+  };
+
+  test('a folder of them: every frame, from the image server', async () => {
+    await open(folder(['1.png', '2.png', '3.png']));
+    expect(last().image.iiif).toBe('/iiif/raw/data%2Fseq%2F2.raw');
+    // the raws, not the PNGs next to them
+    expect(screen.getByText('2 / 3')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Next frame' }));
+    expect(last().image.iiif).toBe('/iiif/raw/data%2Fseq%2F3.raw');
+    // one it doesn't show: the viewer says why, the others stay
+    expect(last().onImageError).toBeUndefined();
+  });
+
+  test('a folder of them, without the image server: the frames the server made', async () => {
+    await open(folder());
+    act(() => last().onImageError({ message: 'The image server answered 502' }));
+    await waitFor(() => expect(last().image.url).toBe(`${thumbnail(4, '&size=1024')}&frame=1`));
+    render(last().notice);
+    expect(screen.getByText('preview: the image server failed')).toBeInTheDocument();
+  });
+
+  test('a folder of TIFFs, when the server says the image server shows them right', async () => {
+    const files = ['1.tif', '2.tif'];
+    await open(folder([], { tiles: true, files: files.map(name => ({ name, url: `/s/data/seq/${name}` })), folder: { kind: 'sequence', count: 2, cover: '1.tif', frames: files } }));
+    expect(last().image.iiif).toBe('/iiif/2/data%2Fseq%2F1.tif');
   });
 });
 

@@ -288,8 +288,11 @@ under **Layers**, read-only. Click one to open it there.
 <details>
 <summary>Raw images: which pixels are the numbers in?</summary>
 
-Always the input's own, at any size it's shown (rotated by its EXIF orientation). Browsers can't open raw sensor files, so you draw on a
-preview, and QA-Board converts. The panel says so: *In the input's pixels, 4000×3000: shown on its 1024×768 preview, scaled*.
+Always the input's own, at any size it's shown (rotated by its EXIF orientation). Raw sensor files open at their full size when your site has an
+image server for them, else you draw on a [preview](/docs/user-guide/inputs-and-collections#full-size). QA-Board converts when what you see is smaller, and the panel says so:
+*In the input's pixels, 4000×3000: shown on its 1024×768 preview, scaled*.
+
+If the image server crops or turns the image, the panel says that its shape isn't the input's: you can't draw on it, as regions would be in the wrong place.
 
 If the panel says that the input's size isn't known, you can't draw on it: ask your administrators, whose
 [thumbnail decoder](/docs/backend-admin/thumbnails#thumbnail-decoder) must give the size.

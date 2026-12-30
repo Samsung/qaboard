@@ -3,13 +3,14 @@ import { file_url } from "../../utils/paths";
 // Get the right IIIF endpoint for a file based on its extension.
 // imageServers is a mapping like { "default": "/iiif/2/", "raw,hex,dng": "/iiif/cde/" }
 export const getIiifEndpoint = (filePath, imageServers) => {
-  if (!imageServers || !filePath) return defaultIiifEndpoint(imageServers);
-  const ext = filePath.split('.').pop().toLowerCase();
-  for (const [extensions, endpoint] of Object.entries(imageServers)) {
-    if (extensions === 'default') continue;
-    if (extensions.split(',').includes(ext)) return endpoint;
-  }
-  return defaultIiifEndpoint(imageServers);
+  return ownIiifEndpoint(filePath, imageServers) ?? defaultIiifEndpoint(imageServers);
+}
+// The image server the site chose for the file's format, undefined when it's the default one's
+export const ownIiifEndpoint = (filePath, imageServers) => {
+  const ext = filePath?.split('.').pop().toLowerCase();
+  // extensions as the backend reads them (qaboard/images.py clean_extension): "raw, .HEX"
+  return Object.entries(imageServers ?? {}).find(([extensions]) => extensions !== 'default'
+    && extensions.split(',').some(extension => extension.trim().replace(/^\.+/, '').toLowerCase() === ext))?.[1];
 }
 const defaultIiifEndpoint = imageServers => imageServers?.default || '/iiif/2/';
 

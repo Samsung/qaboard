@@ -32,20 +32,25 @@ import {
 // The frame annotations are drawn and edited in: the input's own pixels, as shown (EXIF applied).
 // - `known`: the input's size the server recorded (it decoded it, or read its header), else null
 // - `shown`: the size of the image the viewer shows, `preview`: whether it's the server's preview (1024 px at most)
-//   rather than the file itself (null: not known yet)
+//   rather than the file itself (null: not known yet), `rendered`: whether an image server made it from a format only it
+//   reads, like a raw. It may be smaller, e.g. a pixel per color filter pattern, turned or cropped
 // {size, problem}: `size` the input's ({width, height}), null when unknown: then nothing is drawn or moved, and
 // `problem` says why. The preview's pixels are never taken for the input's: that saved rectangles in the wrong frame.
-export const annotation_frame = ({ known, shown, preview }) => {
+export const annotation_frame = ({ known, shown, preview, rendered = false }) => {
   if (known) {
     if (preview && shown && !same_aspect(shown, known))
       return { size: null, problem: `The preview (${shown.width}×${shown.height}) isn't shaped like the input (${known.width}×${known.height}): regions can't be placed on it.` };
+    if (rendered && shown && !same_aspect(shown, known))
+      return { size: null, problem: `The image server shows ${shown.width}×${shown.height}, which isn't shaped like the input (${known.width}×${known.height}): regions can't be placed on it.` };
     return { size: known, problem: null };
   }
-  // the file itself: its size is the input's
+  // the file itself, or all we know of it: its size is the input's
   if (preview === false && shown) return { size: shown, problem: null };
   if (preview) return { size: null, problem: "The input's size isn't known yet (the server records it when it decodes the file): annotations can't be drawn on its preview." };
   return { size: null, problem: null };
 };
+
+const unknown_picture = { preview: null, rendered: false };
 
 // What QA-Board's groups are called in the preferences that remember which groups users see (shared with run viewers)
 export const QABOARD_SOURCE = 'qaboard';
@@ -89,9 +94,9 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   const [hovered_id, setHovered] = useState(null);
   // {id}: shown large, or played from its start. A new object each time
   const [focus, setFocus] = useState(null);
-  // the image the viewer shows: its size, and whether it's the server's preview (InputPicture says it)
+  // the image the viewer shows: its size, and whether it's the server's preview or an image server's (InputPicture says it)
   const [image_size, setImageSize] = useState(null);
-  const [preview, setPreview] = useState(null);
+  const [{ preview, rendered }, setPicture] = useState(unknown_picture);
   // of a sound or a video, once its viewer knows it: { duration, snap(time), frameAt(time) }
   const [playing, setPlaying] = useState(null);
   // a start was marked, and waits for its end: Esc is for it
@@ -109,7 +114,7 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     setLabeling(null);
     setHovered(null);
     setImageSize(null);
-    setPreview(null);
+    setPicture(unknown_picture);
     setPlaying(null);
     setMarking(false);
   }
@@ -166,7 +171,7 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   const known = store.image_size ?? input_size(input);
   // the frame of the annotations: the input's pixels, or null when they're unknown (on a preview)
   // sounds have no frame; a video's is the one it plays in, which the viewer knows
-  const frame = annotation_frame({ known, shown: image_size, preview: media === 'image' ? preview : null });
+  const frame = annotation_frame({ known, shown: image_size, preview: media === 'image' ? preview : null, rendered: media === 'image' && rendered });
   const can_write = !!draw_group || can_create_groups;
   // (not before we know what's there: the regions copied would be there twice)
   const can_draw = !!input && can_write && !store.isPending && (media !== 'image' || !!frame.size);
@@ -176,9 +181,9 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
   const setColorBy = usePrefsStore(state => state.setAnnotationColorBy);
   const label_color = label => label ? LABEL_COLORS[label_keys.keys.indexOf(label)] ?? labelColor(label) : null;
   // The server learns the size of a file browsers can't decode (a raw, a TIFF) when it makes the preview: often after
-  // it said it doesn't know it, as both are asked for together. Asked again once the preview shows.
+  // it said it doesn't know it, as both are asked for together. Asked again once the image shows.
   const { refetch, isPending } = store;
-  const learns_size = !!input && media === 'image' && preview === true && !!image_size && !isPending && !known && can_write;
+  const learns_size = !!input && media === 'image' && (preview === true || rendered) && !!image_size && !isPending && !known && can_write;
   const preview_url = learns_size ? thumbnail_url(project, input, 1024) : null;
   useEffect(() => {
     if (!preview_url) return undefined;
@@ -571,7 +576,8 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     frame: frame.size,
     frame_problem: frame.problem,
     preview,
-    setPreview,
+    rendered,
+    setPicture,
     unplaced: store.annotations.filter(a => !placeable(a)).length,
     dialog,
     setDialog,

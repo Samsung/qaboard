@@ -961,10 +961,11 @@ const DrawTools = ({ editor }) => {
 
 // Which pixels the annotations are in: the input's, whatever the image shown (the server's preview of a raw is smaller)
 const FrameNote = ({ editor }) => {
-  const { frame, image_size, preview, unplaced } = editor;
+  const { frame, image_size, preview, rendered, unplaced } = editor;
+  const scaled = image_size && frame && image_size.width !== frame.width;
   if (editor.media !== 'image' || (!frame && !unplaced)) return null;
   return <p className="qa-muted" style={{ margin: 0, fontSize: 12 }} data-testid="annotations-frame">
-    {frame && <>In the input's pixels, {frame.width}×{frame.height}{preview && image_size ? `: shown on its ${image_size.width}×${image_size.height} preview, scaled` : ''}.</>}
+    {frame && <>In the input's pixels, {frame.width}×{frame.height}{preview && image_size ? `: shown on its ${image_size.width}×${image_size.height} preview, scaled` : rendered && scaled ? `: the image server shows ${image_size.width}×${image_size.height}, scaled` : ''}.</>}
     {unplaced > 0 && <> {unplaced === 1 ? 'One annotation isn’t' : `${unplaced} annotations aren’t`} drawn: the input's size isn't known.</>}
   </p>;
 };

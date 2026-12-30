@@ -162,7 +162,7 @@ Inputs open in the viewer of their kind:
 
 | Input | Its tile | Full screen |
 |---|---|---|
-| An image | Its thumbnail; raw formats need your site's [image reader](/docs/backend-admin/thumbnails) | The [image viewer](/docs/user-guide/image-viewer): zoom, pixel values, histograms |
+| An image | Its thumbnail; raw formats need your site's [image reader](/docs/backend-admin/thumbnails) | The [image viewer](/docs/user-guide/image-viewer): zoom, pixel values, histograms. [At its full size](#full-size) |
 | A folder (`use_parent_folder`): a sequence, several cameras, a slice of a test set | [What's in it](#folders), and how many | Its files, one at a time: a slider goes through the frames, buttons switch between cameras |
 | Audio: `.wav`, `.flac`, `.mp3`... | **Audio** | The [audio viewer](/docs/user-guide/other-viewers#audio): waveform and spectrogram, to play |
 | Video: `.mp4`, `.mov`, `.webm`... | Its first frame | The browser's player |
@@ -171,6 +171,14 @@ Inputs open in the viewer of their kind:
 Inputs the server doesn't read, like those in your repository, show the preview their runs sent: images, and the first
 image of folders. Their other files can't open here: open them from a run's files, or keep them on a storage the
 server reads.
+
+### The image itself, or a smaller copy? {/* #full-size */}
+You see the image itself, at its full size, when your browser or an image server reads its format. Raw formats use the image server your
+administrators [chose for them](/docs/viewers#images), like in runs' outputs, and TIFFs use QA-Board's. Folders too.
+
+Otherwise you see a JPEG of at most 1024 pixels, and a **preview** tag says so:
+- **preview**: no image server reads this format. This includes TIFFs of floats or 32-bit integers, or rotated by their EXIF orientation.
+- **preview: the image server failed**: point at the tag for the reason, and tell your administrators.
 
 ### Folders of images {/* #folders */}
 A folder's tile has a stacked edge, and says what's in it: **240 frames**, **4 cameras**, **24 images**. QA-Board tells from the
