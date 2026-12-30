@@ -202,6 +202,8 @@ the same: see [How runs are matched](/docs/user-guide/comparing-results#how-runs
 **Was it flaky?** **attempt 2** means that the run was done again, e.g. after a machine failed. Hover the tag to see how the earlier
 attempts ended and what they measured: it's orange when one failed.
 
+<Shot id="commit/attempt-tag" />
+
 **How did this input do over time?** Hover the run's name and click **Trends**. The name also gives its batch, its input's path and
 its metadata, to copy.
 
@@ -221,8 +223,8 @@ choose in the View options' **Display** section.
 
 ### Pipelines {/* #pipelines */}
 Some runs are **pipelines**: they run batches and scripts one after the other, for instance images, then a
-calibration, then an evaluation and a report. Their name ends with *(pipeline)*, and they come first, before the
-other runs, however the runs are sorted.
+calibration, then an evaluation and a report. Their name ends with *(pipeline)*. They have their own
+metrics, which say [in which section](#order) they are, and they come first in it. Without sections, they're before the other runs.
 
 A pipeline's card shows its **steps** in order. Each step has its status, how long it took and, for a batch, its
 number of runs, how many failed and how many were reused from an earlier time. While the pipeline runs, the card
@@ -232,7 +234,7 @@ made from all the runs.
 
 <Shot
   id="commit/pipeline"
-  caption="The calibration pipeline comes before the evaluation runs it started. Its four steps succeeded; its metrics and its noise profile come from its report, over all the runs."
+  caption="A calibration pipeline: its four steps succeeded. Its metrics and its noise profile are its own, made from all its runs."
 />
 
 When a step failed, it has a red border: its details say how the command ended, with a button to the pipeline's

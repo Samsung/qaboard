@@ -137,7 +137,6 @@ export const compare_values = (a, b) => typeof a === 'number' && typeof b === 'n
 
 // The ids, sorted. Runs without a value come last, whatever the order, e.g. runs without a reference run when sorting
 // by a change. ref_outputs: the reference's runs, to sort by a change. spread: see sort_value.
-// Pipelines come first, always: they started the other runs, and their results are about all of them.
 // available_metrics: the metrics' definitions, for the default order.
 /**
  * @type {(ids: string[], outputs: Record<string, ComparedRun>, sort_by: string, sort_order: number | string | undefined,
@@ -147,9 +146,7 @@ export const sorted_ids = (ids, outputs, sort_by, sort_order, ref_outputs, sprea
   const order = effective_sort_order(sort_by, sort_order, available_metrics);
   const values = new Map(ids.map(id => [id, sort_value(outputs[id], id, sort_by, ref_outputs, spread, available_metrics)]));
   const names = new Map(ids.map(id => [id, runName(outputs[id])]));
-  const pipelines = new Set(ids.filter(id => is_pipeline(outputs[id])));
   return [...ids].sort((ka, kb) => {
-    if (pipelines.has(ka) !== pipelines.has(kb)) return pipelines.has(ka) ? -1 : 1;
     const a = values.get(ka);
     const b = values.get(kb);
     if (missing(a) !== missing(b)) return missing(a) ? 1 : -1;
@@ -158,6 +155,11 @@ export const sorted_ids = (ids, outputs, sort_by, sort_order, ref_outputs, sprea
     return collator.compare(/** @type {string} */ (names.get(ka)), /** @type {string} */ (names.get(kb))) || compare_values(Number(ka), Number(kb));
   });
 };
+
+// Pipelines first, else in the same order: they started the other runs, and their results are about all of them. In each
+// section, not before all sections: they have metrics of their own, and what they say may need a look less than other runs.
+/** @type {(ids: string[], outputs: Record<string, Run>) => string[]} */
+export const pipelines_first = (ids, outputs) => [...ids.filter(id => is_pipeline(outputs[id])), ...ids.filter(id => !is_pipeline(outputs[id]))];
 
 // The ids, those that need a look first. `attention`: Map(id => attention_of). Ties: in the order of `ids`, which
 // callers sort first by what they'd show without a reference (the default metric, the batch, the name).
