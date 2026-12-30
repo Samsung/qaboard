@@ -247,6 +247,8 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 @media (hover: none) { .qa-sim-switch { opacity: 0.35; } }
 /* sub-chains: a click on their row opens and closes them, and their blocks are numbered 2.1, 2.2... */
 .qa-sim-blocks tr[data-group] { position: relative; cursor: pointer; }
+/* (their row is in the light color, open or closed: where each starts) */
+.qa-sim-blocks tr[data-group]:not([data-selected]) { background-color: var(--sim-page-input); }
 /* (a row of no height that gives the columns their widths, and to the last one the room of the scrollbar, that comes and
    goes. Not in a narrow panel: there the list is already as wide as its names) */
 .qa-sim-blocks .qa-sim-widths td { height: 0; padding-block: 0; border-block: 0; line-height: 0; visibility: hidden; }
