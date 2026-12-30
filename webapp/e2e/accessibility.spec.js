@@ -126,7 +126,7 @@ const pages = [
   { name: 'commit page', path: `/${project}/commit/new?reference=ref`, ready: page => page.getByText('Release 1.0').first() },
   // the runs' cards, with their metrics' tags
   { name: 'commit page, visualizations', path: `/${project}/commit/new?reference=ref&selected_views=output-list`, ready: page => page.getByText('images/A.png').first() },
-  { name: 'annotations', path: `/${project}/annotations`, header: page => page.getByRole('region', { name: 'Your sets' }), open: page => page.getByRole('button', { name: 'labels/road-users' }).click(), ready: page => page.getByRole('link', { name: /^car/ }) },
+  { name: 'annotations', path: `/${project}/annotations`, header: page => page.getByRole('region', { name: 'Your sets' }), open: page => page.getByRole('button', { name: 'labels/road-users', exact: true }).click(), ready: page => page.getByRole('link', { name: /^car/ }) },
   // tabs whose panel we render. Here next to pickers, which can't be in the tab list (a rule left open elsewhere: an
   // empty list in the header's pickers)
   { name: 'trends', rules: ['aria-required-children'], path: `/${project}/trends`, ready: page => page.getByRole('tabpanel', { name: 'Metrics table' }).getByRole('table').first() },

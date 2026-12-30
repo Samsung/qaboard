@@ -1,8 +1,10 @@
 .scroll {
   overflow-x: auto;
 }
+/* on phones, it scrolls: names would be a letter per line */
 .table {
   width: 100%;
+  min-width: 760px;
 }
 .table td {
   vertical-align: baseline;

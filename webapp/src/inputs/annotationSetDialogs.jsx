@@ -94,7 +94,7 @@ const run_copies = 'Runs and collections that used its regions keep their copy.'
 export const SharingMenu = ({ group, project, dark, text, onShare, onSettings }) => {
   const owner = group.project ?? project;
   const choice = (title, text, chosen, fields, props) => <MenuItem
-    text={text} icon={chosen ? 'tick' : 'blank'} aria-label={`${title}: ${text}`} aria-current={chosen || undefined}
+    multiline text={text} icon={chosen ? 'tick' : 'blank'} aria-label={`${title}: ${text}`} aria-current={chosen || undefined}
     onClick={() => !chosen && onShare(group, fields)} {...props}
   />;
   return <PopoverNext placement="bottom-start" popoverClassName={dark ? Classes.DARK : undefined} content={<Menu aria-label={`Who sees and edits ${group.name}`} style={{ maxWidth: 320 }}>
@@ -156,6 +156,7 @@ export const GroupDialog = ({ project, group_info, group = null, dark, onCreated
   const [error, setError] = useState(null);
   // the set that has the name, when users can draw into it, or bring it back
   const [taken, setTaken] = useState(null);
+  const name_input = useRef(null);
   const narrows = editing && is_narrower(kind, group);
   const { data: with_annotators } = useQuery({ ...annotationGroupQuery(group?.id, project), enabled: narrows });
   const full_name = normalize_group_name(name);
@@ -185,6 +186,8 @@ export const GroupDialog = ({ project, group_info, group = null, dark, onCreated
       onClose();
     } catch (err) {
       setError(errorMessage(err));
+      // Save was disabled meanwhile, and lost the focus: Esc wouldn't close the dialog
+      name_input.current?.focus();
       const has_it = err?.response?.status === 409 ? from_set(err.response.data?.set) : null;
       if (!editing && (has_it?.archived ? has_it.can_share : !!onUse && has_it?.can_edit)) setTaken(has_it);
     } finally {
@@ -214,6 +217,7 @@ export const GroupDialog = ({ project, group_info, group = null, dark, onCreated
         >
           <InputGroup
             id={`${id}-name`}
+            inputRef={name_input}
             className={Classes.MONOSPACE_TEXT}
             value={name}
             onChange={event => { setName(event.target.value); setError(null); setTaken(null); }}

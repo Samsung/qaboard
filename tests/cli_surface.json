@@ -338,6 +338,98 @@
         "hidden": false,
         "params": {}
       },
+      "annotations": {
+        "commands": {
+          "import": {
+            "context_settings": {},
+            "hidden": false,
+            "params": {
+              "file": {
+                "choices": null,
+                "count": false,
+                "envvar": null,
+                "hidden": false,
+                "is_flag": false,
+                "kind": "argument",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "file"
+                ],
+                "required": true,
+                "secondary_opts": []
+              },
+              "images": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_ANNOTATIONS_IMPORT_IMAGES",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--images"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "kind": {
+                "choices": [
+                  "everyone",
+                  "project",
+                  "personal"
+                ],
+                "count": false,
+                "envvar": "QA_ANNOTATIONS_IMPORT_KIND",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--kind"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "project": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_ANNOTATIONS_IMPORT_PROJECT",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--project"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "set_name": {
+                "choices": null,
+                "count": false,
+                "envvar": null,
+                "hidden": false,
+                "is_flag": false,
+                "kind": "argument",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "set_name"
+                ],
+                "required": true,
+                "secondary_opts": []
+              }
+            }
+          }
+        },
+        "context_settings": {},
+        "hidden": false,
+        "params": {}
+      },
       "api": {
         "context_settings": {},
         "hidden": false,

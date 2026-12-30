@@ -126,6 +126,8 @@ test("a name that a set they don't see has: another one is asked for", async () 
   fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
   expect(await within(dialog).findByText(error)).toBeInTheDocument();
   expect(sent(calls, 'PATCH')[0].body).toEqual({ name: 'labels/secret', project: 'p' });
+  // where they type another, and Esc closes the dialog
+  expect(within(dialog).getByRole('textbox', { name: /^Name/ })).toHaveFocus();
 });
 
 test('without any set: how to draw some, or to import labels', async () => {

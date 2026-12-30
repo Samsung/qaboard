@@ -74,7 +74,7 @@ Built in December 2026: `qaboard/run_annotations.py`.
   about a region, only those that overlap it. `annotations_used` has a `version`, of what the digest reads.
 - **`sets` is required**: everyone sees new sets by default, so with "all of them" a note that someone leaves on an image would change results.
 - **Two annotations at the same place are two runs**: `input_region` has the annotation's id too, with `one_run_per: annotation`.
-- **Personal sets count only when they're named**, and no shared set has that name: with `noise/*`, the same batch would give other results to each person who starts it. The server chooses
+- **Personal sets count only when they're named**: with `noise/*`, the same batch would give other results to each person who starts it. The server chooses
   (`personal_sets: named`), as it knows all the sets.
 - **`qa batch` asks once and gives each run its own** (`qa --annotations`: JSON, or a file when it's long, or compressed when the runner shares no folder), rather than each run asking: all
   runs of a batch use the same.
@@ -114,7 +114,7 @@ can be smaller too: it's converted the same way, and refused when it isn't shape
 - **The server refuses** a box (or a crop's region) sent with another size than the one it recorded
   (`image_size_mismatch`), and gives one sent without a size the input's. A moved box is checked the same way.
 
-## Data model (migrations a6c8e0f2b4d6, b8d0f2a4c6e8, d2f4b6c8e0a3, e4a6c8d0f2b5)
+## Data model (migrations a6c8e0f2b4d6, b8d0f2a4c6e8, d2f4b6c8e0a3, e4a6c8d0f2b5, f6b8d0e2a4c7)
 ```
 annotation_sets
   id serial, public_id varchar(32) unique
@@ -127,7 +127,8 @@ annotation_sets
   color         str null        its boxes', when they don't have their own: "#e5484d" or a CSS name; null: automatic
   created_by    int FK users.id ON DELETE SET NULL, created_at, updated_at
   archived_at   timestamp null  hidden from lists and pickers; its annotations stay readable
-  unique (name) among everyone's, (project_id, name) among the projects', (created_by, project_id, name) among personal ones
+  scope         str             whose names it's unique among: '' for the server's, 'ns/<namespace>' where inputs aren't shared by all
+  unique (scope, name)
 
 annotations
   id bigserial, public_id varchar(32) unique
@@ -143,6 +144,7 @@ annotations
   created_by, created_at, updated_by, updated_at
   deleted_at    timestamp null  deleted: hidden, kept with its history
   version       int             +1 per change
+  external_id   str null        imported: what the file calls it, unique in the set for the input. imported_version: the version the import left (below)
   index (input_id) WHERE deleted_at IS NULL, (set_id, input_id), (output_id) WHERE NOT NULL
 
 annotation_changes              the history: one row per change, never updated, no public id (never in a route)
@@ -166,7 +168,10 @@ Annotations are shared like the inputs they're about. No new role. The rules are
 - **Change the set** (rename, describe, color, archive it, say who sees it and who edits its boxes): its creator, and server admins:
   letting others correct boxes isn't letting them archive the set for everybody. Only its creator makes it personal. Restricting a set doesn't
   change runs and collections that used its boxes: they have their copy. The web app says it, and who else annotated in it, before.
-- **Names** are unique among the sets the same people see. A taken one answers 409 with the set that has it.
+- **Names** are unique on the server (among the sets of a namespace, with `inputs.shared_by: namespace`), whoever sees the set, archived or not. They were unique among the sets the
+  same people see, so a project and everyone could each have a `labels/cars`: a batch file that names it was then about one or two sets depending on who reads it, and widening a set could fail on
+  a name its creator couldn't see. Now changing who sees a set never fails. The price: names are first come, first served, and someone learns that a set they don't see exists when they try
+  its name. A taken one answers 409, with the set that has it when the caller sees it, else only that it's taken: not whose nor where.
 - Names of sets, their projects and authors aren't hidden from who can open the input (`docs/todo/inputs.md`).
 - Every request takes `project`, the project looked from (default: the one the set is restricted to; required for the
   others): a set of a parent project is written from a subproject without reading the parent. Projects the caller can't read answer like missing sets.
@@ -178,8 +183,8 @@ Ids are integer or public ids.
 
 | Method | Path | What |
 |---|---|---|
-| GET | `/annotation-sets?project=&archived=0` | `{sets: [Set], can_create, own_set_name}`: one's own, the project's, and everyone's that have annotations on its inputs, not all the server's. No counts: counting every annotation of every set per list was a scan |
-| POST | `/annotation-sets` `{project, name, description?, kind?, others_can_edit?}` | 201 `Set`, 409 with the `set` that has the name |
+| GET | `/annotation-sets?project=&archived=0` | `{sets: [Set], can_create, own_set_name}`: one's own, the project's, and everyone's that have annotations on its inputs, not all the server's. Counts (`count`, `inputs`, `elsewhere`, `changed_at`) only with `counts=1`, for the page of the sets: it's a scan of their annotations |
+| POST | `/annotation-sets` `{project, name, description?, kind?, others_can_edit?}` | 201 `Set`, 409 with the `set` that has the name, if one sees it |
 | GET | `/annotation-sets/<id>?project=` | the set, with `annotators: [{user, count}]` |
 | PATCH | `/annotation-sets/<id>` `{name?, description?, kind?, others_can_edit?, archived?, project?}` | `kind: project` restricts it to `project` |
 | GET | `/annotation-sets/<id>/labels?q=&project=` | `{labels: [{label, count}]}` |
@@ -187,6 +192,7 @@ Ids are integer or public ids.
 | GET | `/inputs/<id>/annotations?project=&sets=` | `{annotations, sets (those with annotations, and their count, on this input), image_width, image_height}` |
 | POST | `/annotations/find` `{project, sets?, labels?, inputs?, after?, limit?}` | `{annotations, sets, inputs, missing, next}`: those of many inputs, by page. Reads only |
 | POST | `/inputs/<id>/annotations` `{set?, region, labels?, description?, color?, attributes?, method?, project?}` | 201 `Annotation` |
+| POST | `/annotations/import` `{project, set, inputs: [{input, annotations}], method?, and a new set's kind, color...}` | `{set, created, added, updated, deleted, unchanged, kept, refused}`: see Imports |
 | PATCH | `/annotations/<id>` `{version, region?, labels?, description?, color?, attributes?, project?}` | what isn't sent stays as it was. 409 `stale_version` with the current `annotation` |
 | DELETE | `/annotations/<id>?version=&project=` | soft delete; `POST /annotations/<id>/restore` undoes it |
 | GET | `/annotations/<id>/history?project=` | `{changes: [{version, action, changed_by, changed_at, before, after}]}` |
@@ -204,6 +210,19 @@ Facets: the annotations' facets (`annotation_sets`, `labels`) are counted apart 
 and cached by the annotations' generation (`annotations_changed`, one for the server: sets are seen from every project): a box drawn recounts
 them when a project's page is opened next (55 ms for 30,000 inputs and 5,000 annotations), not the metadata facets. The metadata facets' cache key and version name the sets only when an annotations filter is
 active (the sets seen are per user).
+
+## Imports
+Labels made elsewhere follow their file: `qaboard.annotations.save()`, `from_coco()` and `qa annotations import` (`qaboard/annotations.py`), on `POST /annotations/import`
+(`plan_import` in `backend/inputs/annotation_imports.py` decides, without a database).
+- **By input, whole**: each input comes with all its annotations. Those imported before and not there anymore are deleted, an empty list deletes them all; inputs that aren't sent aren't touched, so
+  a dataset goes in parts.
+- **What people did wins.** Each imported annotation remembers the version the import left (`imported_version`). When its version is another one, someone changed or deleted it: it's left alone and
+  counted in `kept`. If they put back what the file says, it follows the file again. What people drew has no `external_id`: never touched.
+- **`external_id`** is the source's id. Without one, it's made of what the annotation says, so importing twice changes nothing, and one that moves is another one. A column rather than a key in
+  `attributes`, that people can write: the unique index is what makes two imports at once safe, with a lock on the set.
+- **Annotations that aren't valid are refused one by one**, the others are saved: one box out of its image shouldn't block 20,000.
+- 10,000 annotations and 5,000 inputs per request: `save()` cuts what it's given. One audit event per request, not per annotation: each has its history.
+- **By the set's name**, made if there's none: a script needs no first step. Only who can edit the set imports into it.
 
 ## Crops in collections
 - A member is `(input, region)`; `region` null is the whole input. The same input with two regions is two members;
@@ -291,6 +310,8 @@ run, and which show, is `webapp/src/viewers/images/runLayers.js`:
 - Later, masks and other types: a region has a `type`, one place reads them (`drawn_region` in `regionProviders.js`), one draws them (`RegionOutlines`).
 
 ## Web app
+- **The page of the sets** (`/<project>/annotations`, `AnnotationSetsPage.jsx`): one's own, then the others'. Who sees and edits a set changes in the list, and waits for the server's answer. The dialogs are the
+  panel's (`annotationSetDialogs.jsx`).
 - **Inputs viewer, Annotations panel**: sets (QA-Board's, then external sources' groups), toggles (theirs first, then
   the others', with who made them), "Draw into" with who sees and edits the set, "New set…", Draw (`R`: a drag draws wherever it starts), Add region, the selected box's rectangle, labels, description, color, history, delete with Undo, a copy of a
   box they can't edit into their set. The

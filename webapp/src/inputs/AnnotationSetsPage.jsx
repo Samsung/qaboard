@@ -103,7 +103,7 @@ const Row = ({ project, group, onShare, onEdit, onArchive }) => {
   const details_id = `qa-set-${group.id}`;
   return <>
     <tr className={group.archived ? styles.archived : undefined}>
-      <td>
+      <td aria-label={group.name}>
         <div className={styles.name}>
           <span className={styles.swatch} style={{ background: set_color(group) }}/>
           <span style={{ minWidth: 0 }}>
