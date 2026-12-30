@@ -85,7 +85,7 @@ const Details = ({ project, group }) => {
         : labels.length === 0 ? <p className={Classes.TEXT_MUTED}>None of its regions has a label.</p>
         : <ul className={styles.labels} aria-label={`Labels of ${group.name}`}>
             {labels.map(({ label, count }) => <li key={label}><Link to={inputs_path(project, { annotation_set: set, label })} title={`Inputs with a region labeled ${label}`}>
-              <Tag minimal interactive round>{label} <span className={Classes.TEXT_MUTED}>{count.toLocaleString('en')}</span></Tag>
+              <Tag minimal interactive round><strong>{label}</strong> {count.toLocaleString('en')}</Tag>
             </Link></li>)}
           </ul>}
     </div>
@@ -144,7 +144,7 @@ const Sets = ({ title, groups, ...props }) => groups.length > 0 && <section aria
   <h2>{title} <span className={Classes.TEXT_MUTED}>{groups.length}</span></h2>
   <div className={styles.scroll}>
     <HTMLTable compact className={styles.table}>
-      <thead><tr><th>Set</th><th>Annotations</th><th>Who sees and edits it</th><th>Last change</th><th aria-label="Actions"/></tr></thead>
+      <thead><tr><th>Set</th><th>Annotations</th><th>Who sees and edits it</th><th>Last change</th><th><span className={styles.hidden}>Actions</span></th></tr></thead>
       <tbody>{groups.map(group => <Row key={group.id} group={group} {...props}/>)}</tbody>
     </HTMLTable>
   </div>
