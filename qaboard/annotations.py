@@ -7,13 +7,13 @@ Annotations from Python: the regions people marked on inputs, in sets (docs/desi
     qaboard.collections.create("street/missed-cars", missed)
 
     for item in qaboard.annotations.find("dana/missed"):
-      item.absolute_path, item.region["annotation"]["labels"], [item.region[key] for key in "xywh"]
+      item.absolute_path, item.annotation["labels"], [item.region[key] for key in "xywh"]
       # a region of a sound or a video is some time of it: item.region["start"], item.region["end"], in seconds
 
     # the ground truth of some images, from several sets
     truth = qaboard.annotations.find(["labels/*", "dana/missed"], inputs=["/mnt/data/street/0001.png", "/mnt/data/street/0002.png"])
 
-Only reads. To write them: the HTTP API, `/inputs/<id>/facts`.
+Only reads. To write them: the HTTP API, `/inputs/<id>/annotations`.
 """
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Union
@@ -24,7 +24,7 @@ from .run_annotations import asking
 if TYPE_CHECKING:
   from .inputs import InputLike
 
-# annotations per page, and inputs per request: at most 5,000 of each (backend/inputs/facts.py MAX_FACTS_FOUND, MAX_INPUTS_ASKED)
+# annotations per page, and inputs per request: at most 5,000 of each (backend/inputs/annotations.py MAX_ANNOTATIONS_FOUND, MAX_INPUTS_ASKED)
 PAGE = 5000
 CHUNK = 5000
 
@@ -37,7 +37,7 @@ def find(sets: Names = None, *, labels: Names = None, inputs: "Optional[Iterable
   """
   The regions people marked on the project's inputs: items like those of collections, by input, each with its `region`:
   {type: 'bbox', x, y, w, h} in the input's pixels, or {type: 'interval', start, end} in seconds of a sound or a video (with x, y, w, h
-  when it's also a box in the picture), and `annotation`: {labels, description, color, set, version}.
+  when it's also a box in the picture), and its `annotation`: {id, set, labels, description, color, attributes, version, region}, like context.annotations in run().
   - `sets`: a set's name, a pattern like "noise/*", or a list of them. By default every set that you see from the project, but the archived.
   - `labels`: only the regions that have this label, or one of these.
   - `inputs`: only those of these files: paths, absolute or in `database`, (database, path) pairs, or items of qaboard.inputs.find()
@@ -64,8 +64,8 @@ def find(sets: Names = None, *, labels: Names = None, inputs: "Optional[Iterable
   seen: Set[Any] = set()
   for start in range(0, len(files), CHUNK):
     for item in _pages({**query, "inputs": files[start:start + CHUNK]}, project, server, token):
-      if item.region and item.region['fact'] not in seen:
-        seen.add(item.region['fact'])
+      if item.annotation and item.annotation['id'] not in seen:
+        seen.add(item.annotation['id'])
         yield item
 
 
@@ -110,31 +110,31 @@ def _pages(query: Dict[str, Any], project: str, server: Optional[str], token: Op
       if page.get('missing'):
         raise CollectionNotFound(f"No set of annotations {' nor '.join(repr(name) for name in page['missing'])} on the inputs of {project}.", ref=page['missing'][0], project=project, status=404)
     else:
-      page, asked_server = _call(f"read the annotations of {project}", 'facts/find', method='POST', json=body, project=project, server=server, token=token)
+      page, asked_server = _call(f"read the annotations of {project}", 'annotations/find', method='POST', json=body, project=project, server=server, token=token)
       if page.get('missing'):
         raise _no_such_set(page['missing'], project, asked_server, token)
       server = asked_server
     sets = {s['id']: s for s in page.get('sets') or []}
     inputs = {i['id']: i for i in page.get('inputs') or []}
-    for fact in page.get('facts') or []:
-      if fact.get('region'):
-        yield _region(fact, sets[fact['set_id']], inputs[fact['input_id']])
+    for annotation in page.get('annotations') or []:
+      if annotation.get('region'):
+        yield _item(annotation, sets[annotation['set_id']], inputs[annotation['input_id']])
     after = page.get('next')
     if after is None:
       return
 
 
-def _region(fact: Dict[str, Any], fact_set: Dict[str, Any], of: Dict[str, Any]) -> CollectionInput:
-  value = fact.get('value') or {}
-  color = value.get('color') or fact_set.get('color')
-  # as collections keep it with a region (said_of_box in backend/inputs/facts.py)
-  annotation = {"set": fact_set['name'], "labels": [text for text in (fact.get('key'), *(value.get('labels') or [])) if text],
-                **({"description": value['description']} if value.get('description') else {}), **({"color": color} if color else {}), "version": fact.get('version')}
-  return _input_from({**of, "region": {**fact['region'], "fact": fact.get('public_id') or fact['id'], "annotation": annotation}})
+def _item(annotation: Dict[str, Any], annotation_set: Dict[str, Any], of: Dict[str, Any]) -> CollectionInput:
+  color = annotation.get('color') or annotation_set.get('color')
+  # as collections keep it with a region (said_of_box in backend/inputs/annotations.py)
+  said = {"id": annotation.get('public_id') or annotation['id'], "set": annotation_set['name'], "labels": list(annotation.get('labels') or []),
+          **({"description": annotation['description']} if annotation.get('description') else {}), **({"color": color} if color else {}),
+          **({"attributes": annotation['attributes']} if annotation.get('attributes') else {}), "version": annotation.get('version')}
+  return _input_from({**of, "region": {**annotation['region'], "annotation": said}})
 
 
 def _no_such_set(missing: List[str], project: str, server: str, token: Optional[str]) -> CollectionNotFound:
-  answer, _ = _call(f"list the sets of annotations of {project}", 'fact-sets', params={"project": project}, project=project, server=server, token=token)
+  answer, _ = _call(f"list the sets of annotations of {project}", 'annotation-sets', params={"project": project}, project=project, server=server, token=token)
   known = ', '.join(sorted({s['name'] for s in answer.get('sets') or []})[:20])
   return CollectionNotFound(f"No set of annotations {' nor '.join(repr(name) for name in missing)} on the inputs of {project}. {f'There are: {known}.' if known else 'There are none.'}",
                             ref=missing[0], project=project, status=404)

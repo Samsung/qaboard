@@ -51,7 +51,7 @@ FOREIGN_KEYS = {
   'test_input_id': 'test_inputs', 'input_id': 'test_inputs', 'input_ids': 'test_inputs',
   'milestone_id': 'milestones',
   'collection_id': 'collections',
-  'fact_set_id': 'fact_sets', 'fact_id': 'facts', 'set_id': 'fact_sets',
+  'annotation_set_id': 'annotation_sets', 'annotation_id': 'annotations', 'set_id': 'annotation_sets',
   'user_id': 'users', 'user_ids': 'users', 'owner_id': 'users', 'actor_user_id': 'users', 'updated_by_id': 'users',
   'created_by_id': 'users', 'decided_by_id': 'users', 'requested_by_id': 'users', 'granted_by_id': 'users',
   'group_id': 'groups', 'group_ids': 'groups',

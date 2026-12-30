@@ -38,7 +38,7 @@ class FakeServer:
   def __init__(self, inputs=INPUTS):
     self.inputs = list(inputs)
     self.collections = {}
-    self.sets, self.facts = [], []
+    self.sets, self.annotations = [], []
     self.requests = []
     self.stale = False
     # a server from before only/exclude: it ignores them
@@ -55,10 +55,10 @@ class FakeServer:
     params = dict(params or {})
     self.requests.append({"method": method, "url": url, "params": params, "json": json, "headers": dict(headers or {})})
     path = url.split('/api/v1/')[1]
-    if (method, path) == ('GET', 'fact-sets'):
+    if (method, path) == ('GET', 'annotation-sets'):
       return response(200, {"sets": [s for s in self.sets if not s['archived'] or params.get('archived')]})
-    if (method, path) == ('POST', 'facts/find'):
-      return self.find_facts(**json)
+    if (method, path) == ('POST', 'annotations/find'):
+      return self.find_annotations(**json)
     if (method, path) == ('GET', 'inputs'):
       offset, limit = int(params.get('offset', 0)), int(params['limit'])
       # like the server (backend/inputs/collections.py match_sql, checked against `match` on PostgreSQL)
@@ -98,18 +98,18 @@ class FakeServer:
         for id, region in ((m['input'], {"region": m['region']}) if isinstance(m, dict) else (m, {}) for m in self.collections[name][number - 1])]})
     return response(404, {"error": "not found"})
 
-  def find_facts(self, project, sets=None, labels=None, inputs=None, after=None, limit=5000):
-    """Like the server (backend/api/input_facts.py find_facts), but for archived sets, that only answer to their exact name"""
+  def find_annotations(self, project, sets=None, labels=None, inputs=None, after=None, limit=5000):
+    """Like the server (backend/api/input_annotations.py find_annotations), but for archived sets, that only answer to their exact name"""
     current = [s for s in self.sets if not s['archived']]
     chosen = {s['id']: s for s in current if sets is None or any(fnmatch(s['name'], name) for name in sets)}
     path_of = {i['id']: f"{i['database']}/{i['path']}" for i in self.inputs}
     asked = None if inputs is None else {f"{i['database']}/{i['path']}".replace('//', '/') for i in inputs}
-    found = sorted((f for f in self.facts if f['set_id'] in chosen and (asked is None or path_of[f['input_id']] in asked)
-                    and (labels is None or {f['key'], *((f['value'] or {}).get('labels') or [])} & set(labels))), key=lambda f: (path_of[f['input_id']], f['id']))
+    found = sorted((f for f in self.annotations if f['set_id'] in chosen and (asked is None or path_of[f['input_id']] in asked)
+                    and (labels is None or set(f['labels']) & set(labels))), key=lambda f: (path_of[f['input_id']], f['id']))
     start = 0 if after is None else [f['public_id'] for f in found].index(after) + 1
     page = found[start:start + limit]
     return response(200, {
-      "facts": page, "sets": [s for s in chosen.values() if s['id'] in {f['set_id'] for f in page}],
+      "annotations": page, "sets": [s for s in chosen.values() if s['id'] in {f['set_id'] for f in page}],
       "inputs": [{**{k: i[k] for k in ('id', 'database', 'path')}, "metadata": i['data'].get('metadata')} for i in self.inputs if i['id'] in {f['input_id'] for f in page}],
       "missing": [name for name in sets or [] if not any(fnmatch(s['name'], name) for s in current)],
       "next": page[-1]['public_id'] if len(found) > start + limit else None,
@@ -232,13 +232,14 @@ class TestCollections(DataTestCase):
   def test_crops_saved_again_keep_their_region(self):
     """Bug: collection.save([*collection, ...]) sent only the inputs' ids, and their crops became whole inputs"""
     from qaboard.input_collections import create, get
-    region = {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4, "fact": "abcdefghijklmnop", "annotation": {"labels": ["sky"], "version": 2}}
+    region = {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4, "annotation": {"id": "abcdefghijklmnop", "labels": ["sky"], "version": 2}}
     other = {"type": "bbox", "x": 5, "y": 5, "w": 5, "h": 5}
     self.server.collections['crops'] = [[{"input": 2, "region": region}, {"input": 2, "region": other}, 3]]
     collection = get('crops', project=PROJECT)
     second = collection.save([*collection, 4], notes="One more")
     self.assertEqual(self.server.collections['crops'][1], [{"input": 2, "region": region}, {"input": 2, "region": other}, 3, 4])
-    self.assertEqual([(i.id, i.region) for i in second], [(2, region), (2, other), (3, None), (4, None)])
+    self.assertEqual([(i.id, i.region, (i.annotation or {}).get('labels')) for i in second],
+                     [(2, {k: v for k, v in region.items() if k != 'annotation'}, ['sky']), (2, other, None), (3, None, None), (4, None, None)])
     # in another collection too, and as mappings
     create('sky', [collection.inputs[0], {"id": 2, "region": other}], project=PROJECT)
     self.assertEqual(self.server.collections['sky'], [[{"input": 2, "region": region}, {"input": 2, "region": other}]])
@@ -263,45 +264,48 @@ class TestCollections(DataTestCase):
 class TestAnnotations(DataTestCase):
   def setUp(self):
     super().setUp()
-    fact = lambda id, input_id, key, value=None, set_id=1: {"id": id, "public_id": f"fact{id}", "input_id": input_id, "set_id": set_id, "key": key, "value": value,
+    annotation = lambda id, input_id, labels, set_id=1, **said: {"id": id, "public_id": f"annotation{id}", "input_id": input_id, "set_id": set_id, "labels": labels, **said,
                                                                  "region": {"type": "bbox", "x": id, "y": 0, "w": 5, "h": 5}, "version": 1}
     self.server.sets = [{"id": 1, "public_id": "missed", "name": "dana/missed", "color": "red", "archived": False}, {"id": 2, "public_id": "old", "name": "dana/missed", "archived": True},
                         {"id": 3, "public_id": "truth", "name": "dana/truth", "archived": False}]
-    self.server.facts = [fact(1, 2, "car", {"labels": ["dark"], "description": "In the shadow", "color": "#fff"}), fact(2, 2, "person"), fact(3, 3, ""), fact(4, 3, "car", set_id=3),
-                         fact(5, 1, "car", set_id=2)]
+    self.server.annotations = [annotation(1, 2, ["car", "dark"], description="In the shadow", color="#fff", attributes={"score": 0.5}), annotation(2, 2, ["person"]), annotation(3, 3, []), annotation(4, 3, ["car"], set_id=3),
+                         annotation(5, 1, ["car"], set_id=2)]
 
   def test_the_regions_of_a_set(self):
     import qaboard
     with mock.patch('qaboard.annotations.PAGE', 1):
       found = list(qaboard.annotations.find("dana/missed", project=PROJECT))
-    self.assertEqual([(i.id, i.path, i.region['x'], i.region['fact']) for i in found], [(2, 'night/b.raw', 1, 'fact1'), (2, 'night/b.raw', 2, 'fact2'), (3, 'night/c.raw', 3, 'fact3')])
-    self.assertEqual([i.region['annotation'] for i in found], [
-      {"set": "dana/missed", "labels": ["car", "dark"], "description": "In the shadow", "color": "#fff", "version": 1},
-      {"set": "dana/missed", "labels": ["person"], "color": "red", "version": 1}, {"set": "dana/missed", "labels": [], "color": "red", "version": 1}])
+    self.assertEqual([(i.id, i.path, i.region['x'], i.annotation['id']) for i in found], [(2, 'night/b.raw', 1, 'annotation1'), (2, 'night/b.raw', 2, 'annotation2'), (3, 'night/c.raw', 3, 'annotation3')])
+    self.assertEqual([{k: v for k, v in i.annotation.items() if k != 'region'} for i in found], [
+      {"id": "annotation1", "set": "dana/missed", "labels": ["car", "dark"], "description": "In the shadow", "color": "#fff", "attributes": {"score": 0.5}, "version": 1},
+      {"id": "annotation2", "set": "dana/missed", "labels": ["person"], "color": "red", "version": 1}, {"id": "annotation3", "set": "dana/missed", "labels": [], "color": "red", "version": 1}])
+    # where it is, in both
+    self.assertEqual(found[0].annotation['region'], found[0].region)
+    self.assertNotIn('annotation', found[0].region)
     self.assertEqual(found[0].metadata['iso'], 800)
 
   def test_saved_as_a_collection(self):
     import qaboard
     qaboard.collections.create("missed/dark", qaboard.annotations.find("dana/missed", labels="dark", project=PROJECT), project=PROJECT)
     member, = self.server.collections["missed/dark"][0]
-    self.assertEqual((member['input'], member['region']['fact']), (2, 'fact1'))
+    self.assertEqual((member['input'], member['region']['annotation']['id']), (2, 'annotation1'))
 
   def test_several_sets_labels_and_files(self):
     import qaboard
-    found = lambda *args, **kwargs: [i.region['fact'] for i in qaboard.annotations.find(*args, project=PROJECT, **kwargs)]
+    found = lambda *args, **kwargs: [i.annotation['id'] for i in qaboard.annotations.find(*args, project=PROJECT, **kwargs)]
     # every set, but the archived
-    self.assertEqual(found(), ['fact1', 'fact2', 'fact3', 'fact4'])
-    self.assertEqual([r['url'].split('/api/v1/')[1] for r in self.server.requests], ['facts/find'])
-    self.assertEqual(found("dana/*", labels="car"), ['fact1', 'fact4'])
-    self.assertEqual(found(["dana/truth", "dana/missed"], labels=["person", "car"]), ['fact1', 'fact2', 'fact4'])
+    self.assertEqual(found(), ['annotation1', 'annotation2', 'annotation3', 'annotation4'])
+    self.assertEqual([r['url'].split('/api/v1/')[1] for r in self.server.requests], ['annotations/find'])
+    self.assertEqual(found("dana/*", labels="car"), ['annotation1', 'annotation4'])
+    self.assertEqual(found(["dana/truth", "dana/missed"], labels=["person", "car"]), ['annotation1', 'annotation2', 'annotation4'])
     # files: items, pairs, paths, in several requests
     item = next(iter(qaboard.inputs.find(project=PROJECT, search="b.raw", folder="b.raw")))
     c = f"{INPUTS[2]['database']}/{INPUTS[2]['path']}"
     self.server.requests.clear()
     with mock.patch('qaboard.annotations.CHUNK', 1):
-      self.assertEqual(found(inputs=[item, c, (INPUTS[2]['database'], INPUTS[2]['path'])]), ['fact1', 'fact2', 'fact3', 'fact4'])
+      self.assertEqual(found(inputs=[item, c, (INPUTS[2]['database'], INPUTS[2]['path'])]), ['annotation1', 'annotation2', 'annotation3', 'annotation4'])
     self.assertEqual(len(self.server.requests), 3)
-    self.assertEqual(found(inputs=[INPUTS[2]['path']], database=INPUTS[2]['database'], labels="car"), ['fact4'])
+    self.assertEqual(found(inputs=[INPUTS[2]['path']], database=INPUTS[2]['database'], labels="car"), ['annotation4'])
     self.server.requests.clear()
     self.assertEqual((found(inputs=[]), self.server.requests), ([], []))
 

@@ -98,7 +98,7 @@ BATCH_TOKEN_ENDPOINTS = {
   'jenkins_build_trigger', 'jenkins_build',
   'usage_events', 'revoke_token', 'logout',
   # it changes nothing: qaboard.annotations.find(), a POST because the list of inputs can be long
-  'find_facts',
+  'find_annotations',
 }
 # ... and what they read: what `qa` and the SDK read from a batch's runs, in the token's project (and its
 # sub-projects: a monorepo's batch runs theirs). Not their user's own data (tokens, sessions, apps...), nor the
@@ -116,7 +116,7 @@ BATCH_TOKEN_READS = {
   # qaboard.inputs(), input collections
   'list_inputs', 'get_input', 'list_collections', 'read_collection', 'collection_inputs', 'resolve_collection',
   # the annotations of these inputs, that runs compare their results with
-  'list_fact_sets', 'input_facts',
+  'list_annotation_sets', 'input_annotations',
   # inputs in the buckets the project connected for them: what is there, and URLs to download a run's input (qaboard/bucket_inputs.py)
   'list_input_buckets', 'list_input_bucket_files', 'sign_input_bucket_files',
   # qa doctor

@@ -408,8 +408,8 @@ class TestRegions(ActiveRunTestCase):
 import json, qaboard
 from qaboard.input_collections import CollectionInput
 annotation = {'set': 'alice/missed', 'labels': ['car'], 'version': 2}
-item = lambda x, **region: CollectionInput(id=1, database='/data', path='street/a.jpg', region={'x': x, 'y': 2, 'w': 30, 'h': 40, 'image_width': 100, 'image_height': 90, **region})
-for i in (item(0, fact='abcdefghijklmnop', annotation=annotation), item(50), CollectionInput(id=1, database='/data', path='street/a.jpg')):
+item = lambda x, said=None: CollectionInput(id=1, database='/data', path='street/a.jpg', region={'x': x, 'y': 2, 'w': 30, 'h': 40, 'image_width': 100, 'image_height': 90}, annotation=said)
+for i in (item(0, annotation), item(50), CollectionInput(id=1, database='/data', path='street/a.jpg')):
   with qaboard.start_run(i, experiment='missed', capture_output=False) as run:
     run.log_metrics({'recall': 1})
   print(json.dumps([str(run.output_dir), run.region, dict(run.params), dict(run.run.extra_parameters)]))
@@ -445,8 +445,8 @@ print(json.dumps(str(run.output_dir)))
     code = """
 import json, qaboard
 from qaboard.input_collections import CollectionInput
-annotation = {'set': 'alice/horns', 'labels': ['horn'], 'version': 2}
-item = CollectionInput(id=1, database='/data', path='street/a.wav', region={'type': 'interval', 'start': 12.4, 'end': 15.0, 'fact': 'abcdefghijklmnop', 'annotation': annotation})
+annotation = {'id': 'abcdefghijklmnop', 'set': 'alice/horns', 'labels': ['horn'], 'version': 2}
+item = CollectionInput(id=1, database='/data', path='street/a.wav', region={'type': 'interval', 'start': 12.4, 'end': 15.0}, annotation=annotation)
 for i, region in ((item, None), ('street/a.wav', {'start': 12.4, 'end': 15}), ('street/a.wav', {'start': 12.4, 'end': 15, 'x': 1, 'y': 2, 'w': 30, 'h': 40})):
   with qaboard.start_run(i, database='/data', region=region, experiment='horns', capture_output=False) as run: pass
   print(json.dumps([str(run.output_dir), run.region, dict(run.params)]))

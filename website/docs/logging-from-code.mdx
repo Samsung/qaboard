@@ -435,7 +435,7 @@ run.finish()          # or run.fail("the loss diverged")
 | Argument | Default | What it does |
 |---|---|---|
 | `input` | The script's name | What the run works on: a path relative to the inputs' database, any name, or an item of a [collection](/docs/data-lifecycle#run). |
-| `region` | The item's | The [region](/docs/user-guide/annotations#crops) of the input it's about, `{"x", "y", "w", "h"}` in its pixels: another region is another run. `run.region` has it. |
+| `region` | The item's | The [region](/docs/user-guide/annotations#crops) of the input it's about, `{"x", "y", "w", "h"}` in its pixels: another region is another run. `run.region` has it, and `run.annotation` its labels when the item has some. |
 | `configs` | `[]` | The configurations: names and mappings. |
 | `metadata` | | What [describes the input](#metadata), to group runs: a mapping. It doesn't identify the run. |
 | `experiment` | `"default"` | What the run belongs to, e.g. `"backbone/lr-sweep"`: slashes make levels of the [Runs page](/docs/user-guide/runs). Outside the CI, runs go to your own batch of that name. `batch=` is the same argument. |

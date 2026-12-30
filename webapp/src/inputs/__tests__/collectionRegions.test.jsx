@@ -21,10 +21,10 @@ import InputsPage from '../InputsPage';
 // the image viewer needs a canvas, that jsdom doesn't have: inputPicture.test.jsx checks what it's given
 vi.mock('../InputImage', () => ({ default: () => null }));
 
-const region = (x, label, fact) => ({ type: 'bbox', x, y: 0, w: 10, h: 10, image_width: 100, image_height: 100, ...(fact ? { fact } : {}), annotation: { labels: [label], version: 1 } });
+const region = (x, label, annotation) => ({ type: 'bbox', x, y: 0, w: 10, h: 10, image_width: 100, image_height: 100, annotation: { ...(annotation ? { id: annotation } : {}), labels: [label], version: 1 } });
 const street = { id: 1, public_id: null, database: '/data', path: 'street.png', name: 'street.png', full_path: '/data/street.png', runs: 1 };
-const crop = (x, label, fact) => ({ ...street, region: region(x, label, fact) });
-const member = (x, fact) => ({ input: 1, region: { ...region(x, 'car', fact) } });
+const crop = (x, label, annotation) => ({ ...street, region: region(x, label, annotation) });
+const member = (x, annotation) => ({ input: 1, region: { ...region(x, 'car', annotation) } });
 
 describe('words and plans', () => {
   test('regions are called regions, and of how many images', () => {
@@ -44,11 +44,11 @@ describe('words and plans', () => {
     expect([region_name(time), region_name({ ...time, annotation: { labels: ['horn'] } }), region_name(box)]).toEqual(['0:12.4–0:15', 'horn', '3×4']);
     // ticked in the Annotations panel
     const annotation = { id: 3, public_id: 'aaa', ...time, x: null, y: null, w: null, h: null, image_width: null, image_height: null, labels: ['horn'] };
-    expect(crop_member(street, annotation)).toEqual({ member: { input: 1, region: { ...time, fact: 'aaa' } }, input: { ...street, region: { ...time, fact: 'aaa' }, member_key: '1@12.4-15s' } });
+    expect(crop_member(street, annotation)).toEqual({ member: { input: 1, region: { ...time, annotation: { id: 'aaa' } } }, input: { ...street, region: { ...time, annotation: { id: 'aaa' } }, member_key: '1@12.4-15s' } });
     // a box needs the size it's in
     expect(crop_member(street, { ...annotation, ...box })).toBe(null);
-    expect(crop_member(street, { ...annotation, ...box }, { width: 64, height: 48 }).member.region).toEqual({ ...time, ...box, image_width: 64, image_height: 48, fact: 'aaa' });
-    expect(crop_member(street, { ...annotation, type: 'bbox', ...box }, { width: 64, height: 48 }).member.region).toEqual({ ...box, image_width: 64, image_height: 48, fact: 'aaa' });
+    expect(crop_member(street, { ...annotation, ...box }, { width: 64, height: 48 }).member.region).toEqual({ ...time, ...box, image_width: 64, image_height: 48, annotation: { id: 'aaa' } });
+    expect(crop_member(street, { ...annotation, type: 'bbox', ...box }, { width: 64, height: 48 }).member.region).toEqual({ ...box, image_width: 64, image_height: 48, annotation: { id: 'aaa' } });
   });
 
   test("adding: a region already there in an older state is replaced, not added next to it", () => {
@@ -118,7 +118,7 @@ afterEach(() => {
 
 describe("a collection's page", () => {
   test("a region's tile doesn't count the annotations of the whole input", async () => {
-    stub({ 'GET /api/v1/collections/7/inputs': { inputs: [{ ...members[0], facts: 5 }, { ...street, id: 9, path: 'whole.png', name: 'whole.png', facts: 5 }], total: 2 } });
+    stub({ 'GET /api/v1/collections/7/inputs': { inputs: [{ ...members[0], annotations: 5 }, { ...street, id: 9, path: 'whole.png', name: 'whole.png', annotations: 5 }], total: 2 } });
     render(<CollectionPage/>);
     const count = '5 annotations in the sets shown';
     expect(within(await screen.findByRole('gridcell', { name: /whole\.png/ })).getByTitle(count)).toBeInTheDocument();
@@ -203,7 +203,7 @@ describe("a collection's page", () => {
 test('Add to collection: a region moved since replaces the older one (bug: the collection had both)', async () => {
   const calls = stub();
   const onClose = vi.fn();
-  const ids = [{ input: 1, region: { ...region(4, 'car', 'aaa'), annotation: undefined } }, { input: 1, region: region(60, 'car', 'ddd') }];
+  const ids = [{ input: 1, region: { ...region(4), annotation: { id: 'aaa' } } }, { input: 1, region: region(60, 'car', 'ddd') }];
   render(<AddToCollectionDialog project="p" ids={ids} inputs={[]} isOpen onClose={onClose} initial={7}/>);
   expect(await screen.findByText(/it is in it as it was before its annotation changed/)).toHaveTextContent('1 will be added, 1 replaced: it is in it');
   fireEvent.click(screen.getByRole('button', { name: 'Save version 3' }));
@@ -215,8 +215,8 @@ test('Add to collection: a region moved since replaces the older one (bug: the c
 });
 
 describe('from the Inputs page, filtered by a set or a label', () => {
-  const found = [2, 3].map(id => ({ ...street, id, path: `${id}.png`, name: `${id}.png`, facts: 2 }));
-  const regions = [[2, 0], [2, 20], [3, 0], [9, 0]].map(([input, x]) => ({ input, region: { type: 'bbox', x, y: 0, w: 10, h: 10, fact: `f${input}-${x}` } }));
+  const found = [2, 3].map(id => ({ ...street, id, path: `${id}.png`, name: `${id}.png`, annotations: 2 }));
+  const regions = [[2, 0], [2, 20], [3, 0], [9, 0]].map(([input, x]) => ({ input, region: { type: 'bbox', x, y: 0, w: 10, h: 10, annotation: { id: `f${input}-${x}` } } }));
   const page = url => {
     const calls = [];
     vi.stubGlobal('fetch', vi.fn(async (address, init = {}) => {
@@ -225,7 +225,7 @@ describe('from the Inputs page, filtered by a set or a label', () => {
       calls.push({ method: init.method ?? 'GET', url: address, body });
       const json = (data, status = 200) => new Response(JSON.stringify(data), { status });
       if (pathname === '/api/v1/inputs' && searchParams.get('fields') === 'regions') return json({ regions, too_many: false, max: 50000 });
-      if (pathname === '/api/v1/inputs') return json({ inputs: found, total: 2, databases: [], folders: [], fact_sets: [{ id: 3, name: 'truth/objects', count: 2 }], labels: [{ label: 'car', count: 2 }] });
+      if (pathname === '/api/v1/inputs') return json({ inputs: found, total: 2, databases: [], folders: [], annotation_sets: [{ id: 3, name: 'truth/objects', count: 2 }], labels: [{ label: 'car', count: 2 }] });
       if (pathname === '/api/v1/collections' && body) return json({ ...collection, name: body.name }, 201);
       if (pathname === '/api/v1/collections') return json({ collections: [], can_create: true, can_share: true });
       return json({});
@@ -244,12 +244,12 @@ describe('from the Inputs page, filtered by a set or a label', () => {
   const created = calls => calls.find(c => c.method === 'POST' && c.url === '/api/v1/collections')?.body;
 
   test('asks: their regions, or the images, whole (bug: it saved the images without a word)', async () => {
-    const calls = page('/p/inputs?label=car&fact_set=3');
+    const calls = page('/p/inputs?label=car&annotation_set=3');
     const dialog = await save();
     // of the inputs selected only
     const of_regions = await within(dialog).findByRole('radio', { name: 'Their 3 regions labeled car in truth/objects: a run each, about the region' });
     expect(of_regions).toBeChecked();
-    expect(calls.find(c => c.url.includes('fields=regions')).url).toMatch(/fact_set=3&label=car/);
+    expect(calls.find(c => c.url.includes('fields=regions')).url).toMatch(/annotation_set=3&label=car/);
     expect(within(dialog).getByRole('textbox', { name: /Notes/ }).value).toMatch(/^3 regions of 2 inputs, labeled car in truth\/objects\. From Inputs: /);
     // the other choice, and its notes
     fireEvent.click(within(dialog).getByRole('radio', { name: 'The 2 inputs, whole' }));
@@ -269,7 +269,7 @@ describe('from the Inputs page, filtered by a set or a label', () => {
   });
 
   test('no question without these filters', async () => {
-    const calls = page('/p/inputs?has_facts=1');
+    const calls = page('/p/inputs?has_annotations=1');
     expect(within(await save()).queryByRole('radio', { name: /regions/ })).toBeNull();
     expect(calls.some(c => c.url.includes('fields=regions'))).toBe(false);
   });

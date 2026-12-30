@@ -133,7 +133,7 @@
     "value": ["bbox", "interval"],
     "where": [
       "qaboard/matching.py: REGION_TYPES, is_region",
-      "backend/backend/inputs/facts.py: REGION_KEYS",
+      "backend/backend/inputs/annotations.py: REGION_KEYS",
       "backend/backend/inputs/collections.py: REGION_KEYS",
       "backend/backend/openapi.yaml: BoxRegion, IntervalRegion",
       "webapp/src/utils/runArea.js: REGION_TYPES, is_region"

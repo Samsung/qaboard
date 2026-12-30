@@ -1105,8 +1105,8 @@ export type Input = {
    */
   image_width?: number | null;
   image_height?: number | null;
-  /** On the Inputs page and collections' pages: how many facts (boxes) it has in the sets shown. */
-  facts?: number;
+  /** On the Inputs page and collections' pages: how many annotations (boxes) it has in the sets shown. */
+  annotations?: number;
   /** In a collection's inputs: the region of the input the member is about (a crop), absent for a whole input. */
   region?: Region;
 };
@@ -1115,23 +1115,24 @@ export type Input = {
  * Who sees the set: `everyone` who can open the input, from any project; `project`, only from its project and those
  * under it; `personal`, only its creator. (`base`: sets the project's runs write, later.)
  */
-export type FactSetKind = "everyone" | "project" | "personal" | "base";
+export type AnnotationSetKind = "everyone" | "project" | "personal" | "base";
 
 /**
- * A set of facts about inputs. Shared like the inputs: seen from every project, by who can open the input, unless
- * it's restricted to a project or personal. Its creator edits it, and says whether everyone who sees it does.
+ * A set of annotations of inputs. Shared like the inputs: seen from every project, by who can open the input,
+ * unless it's restricted to a project or personal. Its creator edits it, and says whether everyone who sees it
+ * does.
  */
-export type FactSet = {
+export type AnnotationSet = {
   id?: number;
   /** What links and clients use to name it. Endpoints take either. */
   public_id?: string | null;
   /** The project it's restricted to: seen from it and its subprojects. Null: seen from every project. */
   project?: string | null;
   name?: string;
-  kind?: FactSetKind;
+  kind?: AnnotationSetKind;
   /** False: personal. */
   shared?: boolean;
-  /** Everyone who sees it edits its facts, not only who created it. */
+  /** Everyone who sees it edits its annotations, not only who created it. */
   others_can_edit?: boolean;
   /** You created it. */
   mine?: boolean;
@@ -1144,24 +1145,24 @@ export type FactSet = {
   updated_at?: string;
   archived?: boolean;
   archived_at?: string | null;
-  /** You add, change and delete its facts. */
+  /** You add, change and delete its annotations. */
   can_edit?: boolean;
   /**
-   * You rename, describe, color and archive it, say who sees it and who edits its facts: you created it, or you're
-   * a server admin.
+   * You rename, describe, color and archive it, say who sees it and who edits its annotations: you created it, or
+   * you're a server admin.
    */
   can_share?: boolean;
   /** It's restricted to an ancestor of the project you look from. */
   inherited?: boolean;
-  /** Its facts on the input, with an input's facts only (lists of sets don't count them). */
+  /** Its annotations on the input, with an input's annotations only (lists of sets don't count them). */
   count?: number;
 };
 
 /**
- * Something said about an input, in a set: for now a `region`, with labels, a description and a color. With
- * `api.hide_integer_ids`, the `*_id` fields are the public ids, like the sets' and inputs' `id`.
+ * Something said about an input, in a set: for now a `region`, with labels, a description, a color and attributes.
+ * With `api.hide_integer_ids`, the `*_id` fields are the public ids, like the sets' and inputs' `id`.
  */
-export type Fact = {
+export type Annotation = {
   id?: number;
   public_id?: string | null;
   /** Its set's id. */
@@ -1174,9 +1175,11 @@ export type Fact = {
    * Null for the whole input; else a box, in the input's pixels, with the input's size when it was drawn, or some
    * time of a sound or a video.
    */
-  region?: null | FactRegion;
-  key?: FactKey;
-  value?: FactValue;
+  region?: null | AnnotationRegion;
+  labels?: AnnotationLabels;
+  description?: AnnotationDescription;
+  color?: AnnotationColor;
+  attributes?: AnnotationAttributes;
   /** `manual`, `script`, `import` or `model:<name>`. */
   method?: string;
   /** The run that made it. */
@@ -1196,7 +1199,7 @@ export type Fact = {
  * What part of the input: a box, or some time of a sound or a video. Skip those whose `type` you don't know: others
  * may come.
  */
-export type FactRegion = BoxRegion | IntervalRegion;
+export type AnnotationRegion = BoxRegion | IntervalRegion;
 
 /**
  * A box in the input's pixels, as the image or the video is shown (EXIF orientation, or rotation, applied), kept to
@@ -1235,10 +1238,11 @@ export type IntervalRegion = {
 
 /**
  * An annotation a run used, as the run got it (as it was when the collection the run comes from was saved, when
- * it's from one): it may have been moved or relabeled since. Its current state: `GET /inputs/{input_id}/facts`.
+ * it's from one): it may have been moved or relabeled since. Its current state: `GET
+ * /inputs/{input_id}/annotations`.
  */
 export type RunAnnotation = {
-  /** The fact's public id. */
+  /** The annotation's public id. */
   id: string | number;
   /** The name of its set, e.g. `review/flare`. Absent when the collection didn't keep it. */
   set?: string;
@@ -1250,13 +1254,21 @@ export type RunAnnotation = {
   description?: string;
   /** Its color, else its set's, if either had one. */
   color?: string;
-  /** The fact's version. */
+  /** What a tool or a script said besides. When it's long, only its `digest`: the run got it all. */
+  attributes?: Record<string, any>;
+  /** The annotation's version. */
   version?: number;
-  region?: FactRegion;
+  region?: AnnotationRegion;
 };
 
-/** A box's main label (`flare`); `""` for a box without labels. */
-export type FactKey = string;
+/**
+ * Its labels, the main one first: `[car, occluded]`. Trimmed, without duplicates. Empty for a region without
+ * labels.
+ */
+export type AnnotationLabels = Array<string>;
+
+/** Why it's there and what to look at, with line breaks. Viewers show it when people point at the region. */
+export type AnnotationDescription = string;
 
 /**
  * `#e5484d`, `#e54`, or the name of a color in CSS. Null: a box's set's color, or an automatic one for a set, the
@@ -1265,28 +1277,18 @@ export type FactKey = string;
 export type AnnotationColor = string | null;
 
 /**
- * A box's other labels, its description, color and attributes; null without any. Labels are trimmed, without
- * duplicates (50 at most, the key included).
+ * What a tool or a script says besides, e.g. `{occluded: true, score: 0.9}`: any JSON, 10,000 characters at most.
+ * The web app keeps them.
  */
-export type FactValue = {
-  labels?: Array<string>;
-  /** Why the box is there and what to look at, with line breaks. Viewers show it when people point at the box. */
-  description?: string;
-  color?: AnnotationColor;
-  /**
-   * What a tool or a script says besides, e.g. `{occluded: true, score: 0.9}`: any JSON, 10,000 characters at most.
-   * The web app keeps them.
-   */
-  attributes?: Record<string, any>;
-} | null;
+export type AnnotationAttributes = Record<string, any> | null;
 
-export type FactChange = {
-  /** The fact's version after the change. */
+export type AnnotationChange = {
+  /** The annotation's version after the change. */
   version?: number;
   action?: "create" | "update" | "delete" | "restore";
   changed_by?: UserRef;
   changed_at?: string;
-  /** `region, key, value, method` before (null for create). */
+  /** `region, labels, description, color, attributes, method` before (null for create). */
   before?: Record<string, any> | null;
   /** The same, after. */
   after?: Record<string, any>;
@@ -1297,28 +1299,27 @@ export type FactChange = {
  * server knows the input's size, a box of another size is refused (`image_size_mismatch`), one without a size gets
  * the input's.
  */
-export type Region = FactRegion & ({
+export type Region = AnnotationRegion & ({
   /**
-   * The annotation it came from (integer or public id; stored as its public id): one you see from the project, on
-   * this input.
-   */
-  fact?: number | string;
-  /**
-   * Answers only, with `fact`: the annotation as it was when this version of the collection was saved. What clients
-   * send is ignored. Absent from members saved before QA-Board kept it.
+   * The annotation it came from, as it was when this version of the collection was saved. Send its `id` only: the
+   * server adds the rest.
    */
   annotation?: {
+    /** Its integer or public id (stored as its public id): one you see from the project, on this input. */
+    id: number | string;
     /** Its labels, the main one first. */
     labels?: Array<string>;
     /** Its description, if it had one. */
     description?: string;
     /** Its color, else its set's, if either had one. */
     color?: string;
+    /** What a tool or a script said besides, if anything. */
+    attributes?: Record<string, any>;
     /** The name of its set. */
     set?: string;
     /** The set's project, if it has one. */
     project?: string;
-    /** The version of the annotation (`Fact.version`). */
+    /** The version of the annotation (`Annotation.version`). */
     version?: number;
   };
 });

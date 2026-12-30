@@ -245,7 +245,7 @@ export const SaveCollectionDialog = ({ project, ids: given_ids, inputs: given_in
 export const addInputs = async ({ actions, project, collection, ids, notes }) => {
   const attempt = async base_version => {
     const members = await fetchMemberIds(collection.id, base_version, { project });
-    const changed = ids.some(id => id?.region?.fact) ? (await http.get(`/api/v1/collections/${ref(collection)}/changed-regions`, { params: { version: base_version, project } })).data : null;
+    const changed = ids.some(id => id?.region?.annotation?.id) ? (await http.get(`/api/v1/collections/${ref(collection)}/changed-regions`, { params: { version: base_version, project } })).data : null;
     const plan = plan_adding(members, ids, changed);
     const inputs = next_members(members, { added: plan.added });
     if (plan.added.length === 0 && plan.replaces.length === 0) {
@@ -299,7 +299,7 @@ export const AddToCollectionDialog = ({ project, ids: given_ids, inputs: given_i
     staleTime: 60 * 1000,
   });
   // the regions that changed since they were saved: when regions are added
-  const with_regions = ids.some(member => member?.region?.fact);
+  const with_regions = ids.some(member => member?.region?.annotation?.id);
   const changed = useQuery({ ...changedRegionsQuery(picked?.id, picked?.latest_version, project), enabled: !!picked && with_regions });
   const checking = members.isPending || (with_regions && changed.isPending);
   const plan = members.data && !checking ? plan_adding(members.data, ids, changed.data) : null;

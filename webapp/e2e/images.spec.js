@@ -61,7 +61,7 @@ const rawValue = (image, x, y) => {
 const RAW_SENSOR = { cfa: { pattern: 'GBRG', block: 1 }, bit_depth: 10, white_level: 1023, black_level: 64, fields: { pattern: 'GBRG', imageType: 'UI10', pedestal: 64 } };
 
 // metadata: of the runs' inputs, or run => its own. slow: ms before some paths are answered, by the end of the path
-const setup = async (page, { metadata = {}, manifests, qatools_config = default_config, runs, differences = {}, diff_delay = 0, eight_bit = false, raw = false, signed_in = true, annotations = null, facts = {}, media = null, slow = {} } = {}) => {
+const setup = async (page, { metadata = {}, manifests, qatools_config = default_config, runs, differences = {}, diff_delay = 0, eight_bit = false, raw = false, signed_in = true, annotations = null, own_annotations = {}, media = null, slow = {} } = {}) => {
   const api = {
     '/api/v1/config': annotations ? { annotation_sources: [{ id: 'iqe', label: 'IQE', group_noun: 'workspace' }] } : {},
     ...(annotations ? { '/api/v1/output/image/annotations/iqe': annotations } : {}),
@@ -72,12 +72,12 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
     '/api/v1/commit/new': commit('new', 1, 'New', metadata, qatools_config, runs),
     '/api/v1/commit/ref': commit('ref', 2, 'Reference', metadata, qatools_config, runs),
     // QA-Board's annotations, by input
-    '/api/v1/inputs/annotated': { inputs: Object.keys(facts) },
-    ...Object.fromEntries(Object.entries(facts).map(([input, answer]) => [`/api/v1/inputs/${input}/facts`, answer])),
+    '/api/v1/inputs/annotated': { inputs: Object.keys(own_annotations) },
+    ...Object.fromEntries(Object.entries(own_annotations).map(([input, answer]) => [`/api/v1/inputs/${input}/annotations`, answer])),
   };
   const pixel_requests = [];
   const diff_requests = [];
-  const fact_requests = [];
+  const annotation_requests = [];
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
   const wait = async ({ pathname }) => {
     const slow_path = Object.keys(slow).find(end => pathname.endsWith(end));
@@ -128,7 +128,7 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
     // like a server that doesn't analyze images: the viewer reads their pixels
     if (url.pathname === '/api/v1/output/image/analysis' || url.pathname === '/api/v1/output/image/highlight')
       return route.fulfill({ status: 404, json: { error: 'Not Found' } });
-    if (url.pathname.endsWith('/facts')) fact_requests.push(url.pathname.split('/')[4]);
+    if (url.pathname.endsWith('/annotations')) annotation_requests.push(url.pathname.split('/')[4]);
     const key = Object.keys(api).sort((a, b) => b.length - a.length).find(k => url.pathname.startsWith(k));
     return route.fulfill({ json: key ? api[key] : {} });
   });
@@ -153,7 +153,7 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
     return route.fulfill({ body: tile(request.join('/'), image), contentType: 'image/png' });
   });
   await page.goto(`/${project}/commit/new?reference=ref&selected_views=output-list`);
-  return { pixel_requests, diff_requests, fact_requests };
+  return { pixel_requests, diff_requests, annotation_requests };
 };
 
 // Another page of the app, without reloading it
@@ -764,15 +764,15 @@ test("another app's annotations: a layer per workspace, remembered", async ({ pa
 
 // The sets of annotations on the inputs of runs A and B; C has none
 const set = (id, name, fields) => ({ id, public_id: `set${name.replace(/[^a-z]/g, '')}`.padEnd(16, 'x').slice(0, 16), name, kind: 'everyone', shared: true, mine: false, color: null, color_index: id, created_by: { id: 2, user_name: 'bob', full_name: 'Bob B' }, ...fields });
-const fact = (id, set_id, x, key, value = null) => ({ id, public_id: `fact${id}`.padEnd(16, 'x'), set_id, region: { type: 'bbox', x, y: 60, w: 60, h: 60, image_width: 512, image_height: 384 }, key, value, version: 1 });
+const annotation = (id, set_id, x, label, description = '') => ({ id, public_id: `annotation${id}`.padEnd(16, 'x'), set_id, region: { type: 'bbox', x, y: 60, w: 60, h: 60, image_width: 512, image_height: 384 }, labels: [label], description, version: 1 });
 const FLAT = set(1, 'noise/flat'), TEXTURE = set(2, 'noise/texture'), TRUTH = set(3, 'truth/objects', { color: '#ff0000' });
-const FACTS = {
-  inputaxxxxxxxxxx: { sets: [FLAT, TRUTH], facts: [fact(1, 1, 20, 'sky', { description: 'Any grain is noise' }), fact(2, 3, 120, 'car')] },
-  inputbxxxxxxxxxx: { sets: [FLAT, TEXTURE], facts: [fact(3, 1, 20, 'wall'), fact(4, 2, 200, 'bark')] },
+const OWN_ANNOTATIONS = {
+  inputaxxxxxxxxxx: { sets: [FLAT, TRUTH], annotations: [annotation(1, 1, 20, 'sky', { description: 'Any grain is noise' }), annotation(2, 3, 120, 'car')] },
+  inputbxxxxxxxxxx: { sets: [FLAT, TEXTURE], annotations: [annotation(3, 1, 20, 'wall'), annotation(4, 2, 200, 'bark')] },
 };
 
 test('layers: turned on in one run, a set shows on all of them, and stays', async ({ page }) => {
-  const { fact_requests } = await setup(page, { runs: ['A', 'B', 'C'], facts: FACTS });
+  const { annotation_requests } = await setup(page, { runs: ['A', 'B', 'C'], own_annotations: OWN_ANNOTATIONS });
   const card = id => page.locator(`.output-card[data-output-id="${id}"]`);
   const outlines = id => card(id).locator('.qiv-pane').first().locator('.qiv-outline-line');
   const menu_of = async id => {
@@ -791,7 +791,7 @@ test('layers: turned on in one run, a set shows on all of them, and stays', asyn
   // a run whose input has none of it: listed with 0, and the server isn't asked
   await card(102).scrollIntoViewIfNeeded();
   await expect((await menu_of(102)).getByRole('checkbox', { name: 'noise/flat 0' })).toBeChecked();
-  expect([...new Set(fact_requests)].sort()).toEqual(['inputaxxxxxxxxxx', 'inputbxxxxxxxxxx']);
+  expect([...new Set(annotation_requests)].sort()).toEqual(['inputaxxxxxxxxxx', 'inputbxxxxxxxxxx']);
   await page.keyboard.press('Escape');
 
   // the whole namespace: the sets of the other runs too
@@ -1239,7 +1239,7 @@ test('shows one image when the reference is the same file', async ({ page }) => 
 
 test("a run's menu stays inside the window and scrolls, its submenus out of it", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 420 });
-  await setup(page, { runs: ['A', 'B'], facts: FACTS });
+  await setup(page, { runs: ['A', 'B'], own_annotations: OWN_ANNOTATIONS });
   const inside = async locator => {
     const box = await locator.boundingBox();
     expect(box.y).toBeGreaterThanOrEqual(0);

@@ -86,18 +86,16 @@ def clean_text(value, max_length: int, name: str) -> str:
 # A member of a version: an input's integer id, and the region of it the member is about (a crop), or None
 Member = Tuple[int, Optional[dict]]
 
-# A region's keys: `type` (`bbox` or `interval`, like facts': facts.REGION_TYPES), x, y, w, h in the input's pixels (as shown: EXIF orientation applied), the input's size they're in,
-# an interval's start and end in seconds (its box is optional), and the box it came from (`fact`: a fact's id, sent as an integer or public id, stored as its public id once the API
-# checked that the user sees it: api/collections.py check_regions).
-# `annotation` ({labels, description, color, set, project, version}): the box as it was when the member was saved. Only the server writes it, versions
-# are frozen: clients that send members back send it too, it's ignored
+# A region's keys: `type` (`bbox` or `interval`, like annotations': annotations.REGION_TYPES), x, y, w, h in the input's pixels (as shown: EXIF orientation applied), the input's size they're in,
+# an interval's start and end in seconds (its box is optional), and `annotation`, the box it came from: {id, labels, description, color, attributes, set, project, version},
+# as it was when the member was saved. Clients send its `id` (integer or public). The server writes the rest once it checked that the user sees it
+# (api/collections.py check_regions). Versions are frozen: clients that send members back send it all, only its id is read
 REGION_COORDINATES = ('x', 'y', 'w', 'h')
 REGION_TIMES = ('start', 'end')
 REGION_KEYS = {
-  'bbox': ('type', *REGION_COORDINATES, 'image_width', 'image_height', 'fact'),
-  'interval': ('type', *REGION_TIMES, *REGION_COORDINATES, 'image_width', 'image_height', 'fact'),
+  'bbox': ('type', *REGION_COORDINATES, 'image_width', 'image_height', 'annotation'),
+  'interval': ('type', *REGION_TIMES, *REGION_COORDINATES, 'image_width', 'image_height', 'annotation'),
 }
-SAVED_WITH_REGION = 'annotation'
 MAX_COORDINATE = 1_000_000
 
 
@@ -142,7 +140,7 @@ def goes_out(region: dict, width: float, height: float) -> bool:
 def clean_region(value, where: str = 'region') -> Optional[dict]:
   """
   A member's region: {x, y, w, h} (w, h > 0) and optionally image_width, image_height (both: x + w and
-  y + h within them), or an interval's {start, end}, whose box is optional; and fact (an id: the box it came from).
+  y + h within them), or an interval's {start, end}, whose box is optional; and annotation ({id}: the box it came from).
   None for none. Raises CollectionError.
   """
   from ..public_ids import parse_ref
@@ -150,12 +148,12 @@ def clean_region(value, where: str = 'region') -> Optional[dict]:
     return None
   if not isinstance(value, dict):
     raise CollectionError(f"`{where}` must be {{x, y, w, h}} in the input's pixels, or an interval's {{type, start, end}} in seconds", reason='invalid_region')
-  from .facts import REGION_TYPES
+  from .annotations import REGION_TYPES
   kind = value.get('type') or 'bbox'
   if kind not in REGION_TYPES:
     raise CollectionError(f"`{where}.type` is one of: {', '.join(REGION_TYPES)}", reason='unknown_region_type')
   keys = REGION_KEYS[kind]
-  unknown = [str(k) for k in value if k not in keys and not (k == SAVED_WITH_REGION and isinstance(value[k], dict))]
+  unknown = [str(k) for k in value if k not in keys]
   if unknown:
     raise CollectionError(f"`{where}` has unknown keys: {', '.join(unknown[:5])}. A region of type {kind} has {', '.join(keys)}", reason='invalid_region')
   region: dict = {'type': kind}
@@ -181,12 +179,18 @@ def clean_region(value, where: str = 'region') -> Optional[dict]:
     raise CollectionError(f"`{where}`: send both image_width and image_height, or neither", reason='invalid_region')
   if 'image_width' in region and goes_out(region, region['image_width'], region['image_height']):
     raise CollectionError(f"`{where}` goes out of the image ({region['image_width']}x{region['image_height']})", reason='invalid_region')
-  if value.get('fact') is not None:
-    parsed = parse_ref(value['fact']) if not isinstance(value['fact'], bool) else None
+  if value.get('annotation') is not None:
+    ref = value['annotation'].get('id') if isinstance(value['annotation'], dict) else None
+    parsed = parse_ref(ref) if ref is not None and not isinstance(ref, bool) else None
     if parsed is None:
-      raise CollectionError(f"`{where}.fact` must be an id", reason='invalid_region')
-    region['fact'] = parsed[1]
+      raise CollectionError(f"`{where}.annotation` must be {{id}}, an annotation's", reason='invalid_region')
+    region['annotation'] = {'id': parsed[1]}
   return region
+
+
+def annotation_id(region: Optional[dict]):
+  """The id of the annotation a region came from, None when it came from none"""
+  return ((region or {}).get('annotation') or {}).get('id')
 
 
 def region_key(region: Optional[dict]) -> Optional[tuple]:

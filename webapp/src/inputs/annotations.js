@@ -1,12 +1,11 @@
 // Annotations of inputs: regions (a box on an image, a time in a sound, both in a video), with labels, a description and a color, in sets
-// named like paths ("review/flare"), with their history. On the server they are facts about inputs in sets (docs/rfcs/input-facts.md): a region is a fact whose
-// `region` is the box or the interval, whose `key` is its main label and whose `value` holds its other labels, a description and a color. The API is
-// backend/backend/api/input_facts.py, documented in backend/backend/openapi.yaml.
+// named like paths ("review/flare"), with their history (docs/rfcs/input-annotations.md). The API is backend/backend/api/input_annotations.py,
+// documented in backend/backend/openapi.yaml.
 //
-// In the web app, an annotation is the region as the viewers and the panel use it: {id, group, input, x, y, w, h,
-// image_width, image_height, start, end (seconds), labels, description, color, ...}, null for what it doesn't have (docs/design/annotations-editor.md); the conversion is here (from_fact, fact_changes). Sets are "groups"
+// In the web app, an annotation has its region's fields next to its own, as the viewers and the panel use them: {id, group, input, x, y, w, h,
+// image_width, image_height, start, end (seconds), labels, description, color, ...}, null for what it doesn't have (docs/design/annotations-editor.md); the conversion is here (from_annotation, annotation_changes). Sets are "groups"
 // in the code, like the groups of regions of the image viewer's providers, and "sets" in what users read.
-// Edits send the version they saw: 409 `stale_version` answers the current fact (`fact`).
+// Edits send the version they saw: 409 `stale_version` answers the current annotation (`annotation`).
 import { queryOptions } from "@tanstack/react-query";
 
 import { http } from "../api/http";
@@ -15,14 +14,11 @@ import { box_text, interval_words } from "../utils/runArea";
 import { max_name_length } from "./api";
 
 
-// -- Facts and annotations
-
-// A box's labels: its key (the main one), then its value's
-const labels_of_fact = fact => [fact?.key, ...(Array.isArray(fact?.value?.labels) ? fact.value.labels : [])].filter(Boolean);
+// -- The server's annotations and the app's
 
 // Regions are typed: this app draws those, and skips the types it doesn't know (a newer server's)
 const REGION_TYPES = ['bbox', 'interval'];
-export const is_region = fact => !!fact?.region && REGION_TYPES.includes(fact.region.type ?? 'bbox');
+export const is_region = annotation => !!annotation?.region && REGION_TYPES.includes(annotation.region.type ?? 'bbox');
 
 // What an annotation has: a time, a box in the picture, or both
 export const has_time = a => Number.isFinite(a?.start) && Number.isFinite(a?.end);
@@ -30,50 +26,43 @@ export const has_box = a => [a?.x, a?.y, a?.w, a?.h].every(Number.isFinite);
 const BOX = ['x', 'y', 'w', 'h'], TIME = ['start', 'end'];
 export const REGION_FIELDS = [...BOX, ...TIME];
 
-// The server's fact => the app's annotation. Its set and input are named by `set_id` and `input_id` (with their public
+// The server's annotation => the app's annotation. Its set and input are named by `set_id` and `input_id` (with their public
 // ids next to them; servers that hide integer ids send the public ones there, as the sets' `id`).
-export const from_fact = fact => {
-  if (!fact || typeof fact !== 'object') return fact;
-  const region = fact.region ?? {};
+export const from_annotation = annotation => {
+  if (!annotation || typeof annotation !== 'object') return annotation;
+  const region = annotation.region ?? {};
   return {
-    ...fact,
-    group: fact.set_id ?? fact.group,
-    input: fact.input_id ?? fact.input,
+    ...annotation,
+    group: annotation.set_id ?? annotation.group,
+    input: annotation.input_id ?? annotation.input,
     x: region.x ?? null, y: region.y ?? null, w: region.w ?? null, h: region.h ?? null,
     start: region.start ?? null, end: region.end ?? null,
     image_width: region.image_width ?? null, image_height: region.image_height ?? null,
-    labels: labels_of_fact(fact),
-    description: typeof fact.value?.description === 'string' ? fact.value.description : '',
+    labels: annotation.labels ?? [],
+    description: annotation.description ?? '',
     // null: its set's
-    color: is_color(fact.value?.color) ? fact.value.color : null,
+    color: is_color(annotation.color) ? annotation.color : null,
   };
 };
-// kept for the tests and callers that read annotations from older answers
-export const normalize_annotation = from_fact;
 
 // A set as the app uses it: `personal` while it isn't shared
 export const from_set = set => set && typeof set === 'object' ? { ...set, personal: set.shared === false } : set;
 
-// An annotation's labels and note => the fact's key and value: the first label is the key ('' without labels)
-// `attributes`: what tools and scripts said about it, that the app doesn't edit: kept
-export const key_value = ({ labels = [], description = '', color, attributes } = {}) => {
-  const [key = '', ...rest] = clean_labels(labels);
-  const text = String(description ?? '').trim();
-  const value = { ...(rest.length ? { labels: rest } : {}), ...(text ? { description: text } : {}), ...(color ? { color } : {}), ...(attributes ? { attributes } : {}) };
-  return { key, value: Object.keys(value).length ? value : null };
-};
-
-// What PATCH /facts/<id> takes for changes of {x, y, w, h, start, end, labels, description, color}. `base`: the annotation they apply to, for the
-// labels, description and color sent together (the server keeps what isn't sent of key and value, but value is one object)
-export const fact_changes = (changes, base = {}) => {
-  const body = {};
+// What PATCH /annotations/<id> takes for changes of {x, y, w, h, start, end, labels, description, color}: only those, it keeps the rest
+export const annotation_changes = changes => {
+  const body = said_fields(changes);
   const region = Object.fromEntries(REGION_FIELDS.filter(k => k in changes).map(k => [k, changes[k]]));
-  if (Object.keys(region).length) body.region = region;
-  if (['labels', 'description', 'color'].some(key => key in changes)) {
-    Object.assign(body, key_value({ labels: changes.labels ?? base.labels ?? [], description: changes.description ?? base.description ?? '', color: 'color' in changes ? changes.color : base.color, attributes: base.value?.attributes }));
-  }
-  return body;
+  return Object.keys(region).length ? { region, ...body } : body;
 };
+// {labels, description, color, attributes}, those in `fields`, as the server has them
+export const said_fields = fields => ({
+  ...('labels' in fields ? { labels: clean_labels(fields.labels ?? []) } : {}),
+  ...('description' in fields ? { description: String(fields.description ?? '').trim() } : {}),
+  // null: its set's
+  ...('color' in fields ? { color: fields.color || null } : {}),
+  // what tools and scripts said about it: the app shows it, and copies it
+  ...(fields.attributes ? { attributes: fields.attributes } : {}),
+});
 
 
 // -- Queries
@@ -81,9 +70,9 @@ export const fact_changes = (changes, base = {}) => {
 // {groups: [Set], can_create, own_set_name}: the user's sets, those restricted to the project (or a parent), and the ones
 // everyone sees that have annotations on the project's inputs. `own_set_name`: where the first box goes (own_group)
 export const annotationGroupsQuery = (project, { archived = false } = {}) => queryOptions({
-  queryKey: ['fact-sets', project, { archived: !!archived }],
+  queryKey: ['annotation-sets', project, { archived: !!archived }],
   queryFn: async ({ signal }) => {
-    const data = (await http.get('/api/v1/fact-sets', { params: { project, archived: archived ? 1 : 0 }, signal })).data;
+    const data = (await http.get('/api/v1/annotation-sets', { params: { project, archived: archived ? 1 : 0 }, signal })).data;
     return { ...data, groups: (data?.sets ?? []).map(from_set) };
   },
   enabled: !!project,
@@ -92,8 +81,8 @@ export const annotationGroupsQuery = (project, { archived = false } = {}) => que
 
 // A set, with `annotators`: [{user, count}], who annotated in it, the most first
 export const annotationGroupQuery = (id, project) => queryOptions({
-  queryKey: ['fact-sets', 'one', id, project ?? null],
-  queryFn: async ({ signal }) => from_set((await http.get(`/api/v1/fact-sets/${id}`, { params: { project }, signal })).data),
+  queryKey: ['annotation-sets', 'one', id, project ?? null],
+  queryFn: async ({ signal }) => from_set((await http.get(`/api/v1/annotation-sets/${id}`, { params: { project }, signal })).data),
   enabled: is_saved_id(id),
 });
 
@@ -111,7 +100,7 @@ export const annotatedInputsQuery = project => queryOptions({
 
 // {annotations: [Annotation], groups: [Set], image_width, image_height}: an input's regions, in the sets seen from the
 // project, the sets that have some, and the input's size when the server knows it (boxes are in its pixels)
-export const inputAnnotationsKey = (input_id, project) => ['input-facts', String(input_id), project ?? null];
+export const inputAnnotationsKey = (input_id, project) => ['input-annotations', String(input_id), project ?? null];
 // When the server's answer about an input was asked, to compare with when we learnt that it saved something (pendingAnnotations.js):
 // a count, as clocks can go back. Not in the answer: the same one again must be the same object
 let asks = 0;
@@ -119,10 +108,10 @@ export const asked_now = () => ++asks;
 const asked = new Map();
 export const answer_asked = (input_id, project) => asked.get(inputAnnotationsKey(input_id, project).join('/')) ?? 0;
 export const fetchInputAnnotations = async (input_id, project, signal) => {
-  const data = (await http.get(`/api/v1/inputs/${input_id}/facts`, { params: { project }, signal })).data;
+  const data = (await http.get(`/api/v1/inputs/${input_id}/annotations`, { params: { project }, signal })).data;
   return {
-    // regions only: facts about the whole input (later) aren't drawn
-    annotations: (data?.facts ?? []).filter(is_region).map(from_fact), groups: (data?.sets ?? []).map(from_set),
+    // regions only: annotations about the whole input (later) aren't drawn
+    annotations: (data?.annotations ?? []).filter(is_region).map(from_annotation), groups: (data?.sets ?? []).map(from_set),
     image_width: data?.image_width ?? null, image_height: data?.image_height ?? null,
   };
 };
@@ -143,9 +132,9 @@ export const inputAnnotationsQuery = (input_id, project) => queryOptions({
 // `version`: the annotation's, so that the history follows its changes. `project`: where it's seen from (every request
 // says it: a set of a parent project is written from a subproject, without reading the parent)
 export const annotationHistoryQuery = (id, version, project) => queryOptions({
-  queryKey: ['fact-history', id, version ?? null, project ?? null],
-  queryFn: async ({ signal }) => ((await http.get(`/api/v1/facts/${id}/history`, { params: { project: project || undefined }, signal })).data?.changes ?? [])
-    .map(change => ({ ...change, before: change.before ? from_fact(change.before) : null, after: change.after ? from_fact(change.after) : change.after })),
+  queryKey: ['annotation-history', id, version ?? null, project ?? null],
+  queryFn: async ({ signal }) => ((await http.get(`/api/v1/annotations/${id}/history`, { params: { project: project || undefined }, signal })).data?.changes ?? [])
+    .map(change => ({ ...change, before: change.before ? from_annotation(change.before) : null, after: change.after ? from_annotation(change.after) : change.after })),
   // not for annotations being created
   enabled: is_saved_id(id),
   staleTime: 30 * 1000,
@@ -153,8 +142,8 @@ export const annotationHistoryQuery = (id, version, project) => queryOptions({
 
 // [{label, count}]: the labels of a set, for the autocomplete
 export const groupLabelsQuery = (group_id, q = '', project) => queryOptions({
-  queryKey: ['fact-labels', group_id, q.trim(), project ?? null],
-  queryFn: async ({ signal }) => (await http.get(`/api/v1/fact-sets/${group_id}/labels`, { params: { q: q.trim() || undefined, project: project || undefined }, signal })).data?.labels ?? [],
+  queryKey: ['annotation-labels', group_id, q.trim(), project ?? null],
+  queryFn: async ({ signal }) => (await http.get(`/api/v1/annotation-sets/${group_id}/labels`, { params: { q: q.trim() || undefined, project: project || undefined }, signal })).data?.labels ?? [],
   // not the set that the first region makes (OWN_GROUP)
   enabled: is_saved_id(group_id),
   staleTime: 60 * 1000,
@@ -168,37 +157,37 @@ const region_of = ({ x, y, w, h, start, end, image_width, image_height }) => ({
   ...(has_box({ x, y, w, h }) ? { x, y, w, h, ...(image_width && image_height ? { image_width, image_height } : {}) } : {}),
 });
 export const createAnnotation = async (input_id, { group, labels, description, color, attributes, method = 'manual', ...region }, project) =>
-  from_fact((await http.post(`/api/v1/inputs/${input_id}/facts`, {
+  from_annotation((await http.post(`/api/v1/inputs/${input_id}/annotations`, {
     // without a set, the server makes the user's own
     set: group === OWN_GROUP ? undefined : group,
     region: region_of(region),
-    ...key_value({ labels, description, color, attributes }),
+    ...said_fields({ labels, description, color, attributes }),
     method,
     project: project || undefined,
   })).data);
-// changes: some of {x, y, w, h, start, end, labels, description, color}; `base`: the annotation they apply to (fact_changes)
-export const updateAnnotation = async (id, version, changes, project, base) =>
-  from_fact((await http.patch(`/api/v1/facts/${id}`, { ...fact_changes(changes, base), version, project: project || undefined })).data);
+// changes: some of {x, y, w, h, start, end, labels, description, color}
+export const updateAnnotation = async (id, version, changes, project) =>
+  from_annotation((await http.patch(`/api/v1/annotations/${id}`, { ...annotation_changes(changes), version, project: project || undefined })).data);
 // in the query string: proxies may drop the body of DELETEs
 export const deleteAnnotation = async (id, version, project) =>
-  from_fact((await http.delete(`/api/v1/facts/${id}`, { params: { version, project: project || undefined } })).data);
+  from_annotation((await http.delete(`/api/v1/annotations/${id}`, { params: { version, project: project || undefined } })).data);
 export const restoreAnnotation = async (id, project) =>
-  from_fact((await http.post(`/api/v1/facts/${id}/restore`, { project: project || undefined })).data);
+  from_annotation((await http.post(`/api/v1/annotations/${id}/restore`, { project: project || undefined })).data);
 // kind: who sees it (SEEN_BY). others_can_edit: everyone who sees it edits its annotations. The set itself stays its creator's
-export const createAnnotationGroup = async ({ project, name, description, color, kind, others_can_edit }) => from_set((await http.post('/api/v1/fact-sets', {
+export const createAnnotationGroup = async ({ project, name, description, color, kind, others_can_edit }) => from_set((await http.post('/api/v1/annotation-sets', {
   project, name: normalize_group_name(name), description: description || undefined, color: color || undefined, kind, others_can_edit,
 })).data);
 // fields: some of {name, description, kind, others_can_edit, archived}
-export const updateAnnotationGroup = async (id, fields, project) => from_set((await http.patch(`/api/v1/fact-sets/${id}`, { ...fields, project: project || undefined })).data);
+export const updateAnnotationGroup = async (id, fields, project) => from_set((await http.patch(`/api/v1/annotation-sets/${id}`, { ...fields, project: project || undefined })).data);
 
-// 409 stale_version: someone changed the box meanwhile. The server answers the current one (`fact`):
+// 409 stale_version: someone changed the box meanwhile. The server answers the current one (`annotation`):
 // null when it didn't (we reload the input's boxes), undefined when it's another error
 export const stale_annotation = error => {
   if (error?.response?.status !== 409) return undefined;
   const data = error.response.data ?? {};
   if (data.reason && data.reason !== 'stale_version') return undefined;
-  const current = data.fact ?? data.current ?? null;
-  return current ? from_fact(current) : null;
+  const current = data.annotation ?? data.current ?? null;
+  return current ? from_annotation(current) : null;
 };
 
 
@@ -364,11 +353,11 @@ export const copy_fields = (annotation, from_group, group) => ({
   group: group.id, method: 'manual', x: annotation.x, y: annotation.y, w: annotation.w, h: annotation.h, start: annotation.start, end: annotation.end,
   image_width: annotation.image_width, image_height: annotation.image_height,
   labels: annotation.labels, description: annotation.description, color: annotation.color,
-  attributes: { ...annotation.value?.attributes, copied_from: { id: annotation.public_id ?? annotation.id, ...(from_group ? { set: from_group.name } : {}), ...(person(annotation.created_by) ? { by: person(annotation.created_by) } : {}) } },
+  attributes: { ...annotation.attributes, copied_from: { id: annotation.public_id ?? annotation.id, ...(from_group ? { set: from_group.name } : {}), ...(person(annotation.created_by) ? { by: person(annotation.created_by) } : {}) } },
 });
 // "Copied from truth/objects, by Dana Levi", else how it was made
 export const made_words = annotation => {
-  const from = annotation?.value?.attributes?.copied_from;
+  const from = annotation?.attributes?.copied_from;
   if (!from || typeof from !== 'object') return method_label(annotation?.method);
   return ['Copied', typeof from.set === 'string' && ` from ${from.set}`, typeof from.by === 'string' && `, by ${from.by}`].filter(Boolean).join('');
 };

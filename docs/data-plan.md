@@ -134,9 +134,10 @@ different readers.
   can write, or tags living in the project that added them with other projects' views including it. The first is
   simpler to explain and risks a mess of spellings; the second keeps ownership and needs views to be configured.
   Start with the first only if someone will curate the vocabulary.
-- **Metadata and annotations are one store.** A metadata key is an annotation of the whole input; a box is an
-  annotation with a region. One table of facts `(set, input, region?, key/label, value, author, time)`, one filter
-  engine, one permission model. Today's `data.metadata` becomes base plus each project's default set.
+- **Metadata and annotations are two stores** (decided in December 2026; this plan first had one). Metadata is a property
+  of the input; annotations are what people and tools say on top of it, with labels, a region and an author
+  (`docs/design/annotations.md`). The sets and views of this section are about metadata. If they are built, today's
+  `data.metadata` becomes base plus each project's default set.
 
 ### Challenges we know about
 1. **Splitting today's metadata**: which existing keys are base and which are a project's? Runs' `metadata()`

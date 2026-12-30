@@ -13,7 +13,7 @@ import { createStore } from "zustand";
 
 import { keep_trying } from "./keepTrying";
 import {
-  annotationGroupsQuery, answer_asked, asked_now, createAnnotation, deleteAnnotation, fetchInputAnnotations, from_fact, inputAnnotationsKey, inputAnnotationsQuery,
+  annotationGroupsQuery, answer_asked, asked_now, createAnnotation, deleteAnnotation, fetchInputAnnotations, from_annotation, inputAnnotationsKey, inputAnnotationsQuery,
   own_group, OWN_GROUP, REGION_FIELDS, restoreAnnotation, stale_annotation, temporary_id, updateAnnotation,
 } from "./annotations";
 
@@ -212,7 +212,7 @@ const make_pending = (queryClient, project) => {
       if (real === null) return null;
       const base = latest(input_id, real) ?? find(input_id, real);
       try {
-        const saved = await send(() => updateAnnotation(real, base?.version, changes, project, base)).catch(error => {
+        const saved = await send(() => updateAnnotation(real, base?.version, changes, project)).catch(error => {
           // it's what we wanted already: our own change, whose answer got lost
           const current = stale_annotation(error);
           if (current && Object.keys(changes).every(key => same(current[key], changes[key]))) return current;
@@ -304,5 +304,5 @@ const make_pending = (queryClient, project) => {
 const already = reason => error => {
   const data = error?.response?.data;
   if (data?.reason !== reason) throw error;
-  return data.fact ? from_fact(data.fact) : null;
+  return data.annotation ? from_annotation(data.annotation) : null;
 };

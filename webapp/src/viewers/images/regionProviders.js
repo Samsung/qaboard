@@ -125,7 +125,7 @@ const autoRegions = (diff_type, label, description) => ({
   },
 });
 
-// QA-Board's own annotations of the run's input (docs/rfcs/input-facts.md): the sets seen from the project, read-only
+// QA-Board's own annotations of the run's input (docs/rfcs/input-annotations.md): the sets seen from the project, read-only
 // here (they're drawn and edited in the Inputs viewer: each region links there). On the run's input and its outputs:
 // they're in the input's pixels, scaled to the images shown. Runs say their input's public id (`test_input_public_id`).
 // Only asked for when the input has some that the user sees (`annotated_inputs` in the context, QaboardImageViewer.jsx: their
@@ -151,10 +151,10 @@ const qaboard_annotations = {
   find: async ({ output_new, project }, { signal }) => {
     const input_id = output_new.test_input_public_id;
     try {
-      const { data } = await http.get(`/api/v1/inputs/${input_id}/facts`, { params: { project: project ?? undefined }, signal });
+      const { data } = await http.get(`/api/v1/inputs/${input_id}/annotations`, { params: { project: project ?? undefined }, signal });
       return qaboardAnnotationsToRegions(data, { project, input: { public_id: input_id, database: output_new.test_input_database, path: output_new.test_input_path } });
     } catch (error) {
-      // a server without facts, or the input isn't seen from this project: none
+      // a server without annotations, or the input isn't seen from this project: none
       if (error?.response?.status === 404) return { groups: [], regions: [] };
       throw error;
     }
@@ -168,7 +168,7 @@ const said_of = said => ({
 });
 
 // What the viewer draws of an annotation's region, by its type: boxes. null for some time of a sound or a video (their viewers show them), for a type
-// this version doesn't know, and for facts about the whole input
+// this version doesn't know, and for annotations about the whole input
 const drawn_region = region => {
   switch (region?.type ?? 'bbox') {
     case 'bbox': return is_box(region) ? { x: region.x, y: region.y, w: region.w, h: region.h } : null;
@@ -176,13 +176,13 @@ const drawn_region = region => {
   }
 };
 
-// {facts, sets} (GET /inputs/<id>/facts) as {groups, regions}: the sets with boxes on the input, each region linking to the input in the
+// {annotations, sets} (GET /inputs/<id>/annotations) as {groups, regions}: the sets with boxes on the input, each region linking to the input in the
 // Inputs page. Which show: runLayers.js.
 // Boxes are in the input's pixels: their own size, else the input's (`image_width`, `image_height` of the answer).
-// Without either they aren't drawn: the image shown may be any size. A box's labels: its key, then its value's.
-export const qaboardAnnotationsToRegions = ({ facts = [], sets = [], image_width, image_height } = {}, { project, input } = {}) => {
-  const boxes = facts.filter(f => drawn_region(f?.region))
-    .map(f => ({ ...f, ...f.region, group: f.set_id, labels: [f.key, ...(f.value?.labels ?? [])].filter(Boolean) }))
+// Without either they aren't drawn: the image shown may be any size.
+export const qaboardAnnotationsToRegions = ({ annotations = [], sets = [], image_width, image_height } = {}, { project, input } = {}) => {
+  const boxes = annotations.filter(f => drawn_region(f?.region))
+    .map(f => ({ ...f, ...f.region, group: f.set_id, labels: f.labels ?? [] }))
     .filter(a => (a.image_width && a.image_height) || (image_width && image_height));
   const counts = {};
   for (const a of boxes) counts[a.group] = (counts[a.group] ?? 0) + 1;
@@ -201,7 +201,7 @@ export const qaboardAnnotationsToRegions = ({ facts = [], sets = [], image_width
       imageHeight: a.image_height ?? image_height,
       label: a.labels.join(', ') || by_id[a.group].name,
       labels: a.labels,
-      ...said_of(a.value),
+      ...said_of(a),
       href,
       hrefLabel: href ? 'Edit in Inputs' : undefined,
     })),

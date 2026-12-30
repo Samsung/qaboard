@@ -22,15 +22,15 @@ BOX = {'type': 'bbox', 'x': 1, 'y': 2, 'w': 30, 'h': 40}
 SETS = {1: {'id': 1, 'name': 'labels/cars', 'kind': 'project'}, 2: {'id': 2, 'name': 'mine', 'kind': 'personal'}}
 
 
-def fact(id, path, database, label='car', set_id=1, version=1, **region):
-  return {'id': id, 'public_id': f'{id:016d}', 'set_id': set_id, 'input_id': path, 'key': label, 'value': None, 'version': version,
+def annotation(id, path, database, label='car', set_id=1, version=1, **region):
+  return {'id': id, 'public_id': f'{id:016d}', 'set_id': set_id, 'input_id': path, 'labels': [label], 'description': '', 'color': None, 'attributes': None, 'version': version,
           'region': {**BOX, 'image_width': 100, 'image_height': 90, **region}, 'database': database}
 
 
 class Annotations:
-  """Answers POST /facts/find"""
-  def __init__(self, *facts):
-    self.facts, self.asked = list(facts), []
+  """Answers POST /annotations/find"""
+  def __init__(self, *annotations):
+    self.annotations, self.asked = list(annotations), []
 
   def __call__(self, body):
     self.asked.append(body)
@@ -38,9 +38,9 @@ class Annotations:
     # like the server: a file is the same however its path is split
     whole = lambda i: os.path.normpath(os.path.join(i['database'], i['path']))
     files = {whole(i) for i in body['inputs']}
-    found = [f for f in self.facts if (not body.get('sets') or SETS[f['set_id']]['name'] in body['sets']) and (not body.get('labels') or f['key'] in body['labels'])
+    found = [f for f in self.annotations if (not body.get('sets') or SETS[f['set_id']]['name'] in body['sets']) and (not body.get('labels') or set(f['labels']) & set(body['labels']))
              and whole({'database': f['database'], 'path': f['input_id']}) in files]
-    return {'facts': found, 'sets': list(SETS.values()), 'next': None, 'missing': [n for n in body.get('sets') or [] if n not in names],
+    return {'annotations': found, 'sets': list(SETS.values()), 'next': None, 'missing': [n for n in body.get('sets') or [] if n not in names],
             'inputs': [{'id': f['input_id'], 'database': f['database'], 'path': f['input_id']} for f in found]}
 
 
@@ -55,10 +55,10 @@ class TestBatches(unittest.TestCase):
     self.config = {'project': {'name': 'group/repo', 'entrypoint': str(self.database / 'main.py')}}
     parts = self.database.parts
     self.server = Annotations(
-      fact(1, 'a.png', str(self.database)), fact(2, 'a.png', str(self.database), label='van', x=50),
+      annotation(1, 'a.png', str(self.database)), annotation(2, 'a.png', str(self.database), label='van', x=50),
       # the same file, as a run of an absolute path named it
-      fact(3, '/'.join([*parts[1:], 'b.png']), '/'),
-      fact(4, 'a.png', str(self.database), set_id=2, x=9))
+      annotation(3, '/'.join([*parts[1:], 'b.png']), '/'),
+      annotation(4, 'a.png', str(self.database), set_id=2, x=9))
 
   def runs(self, definition, **config):
     file = self.database / 'batches.yaml'
@@ -98,7 +98,7 @@ class TestBatches(unittest.TestCase):
     self.assertEqual((runs[0].params, runs[0].configs, runs[0].annotation['region']['x']), ({}, [], 1))
 
   def test_two_annotations_at_the_same_place(self):
-    self.server.facts = [fact(1, 'a.png', str(self.database)), fact(2, 'a.png', str(self.database), label='van')]
+    self.server.annotations = [annotation(1, 'a.png', str(self.database)), annotation(2, 'a.png', str(self.database), label='van')]
     runs = self.given({'inputs': ['a.png'], 'annotations': {'sets': 'labels/cars'}, 'one_run_per': 'annotation'})
     self.assertEqual([r.annotation['labels'] for r in runs], [['car'], ['van']])
     self.assertNotEqual(runs[0].extra_parameters, runs[1].extra_parameters)
@@ -108,7 +108,7 @@ class TestBatches(unittest.TestCase):
 
   def test_personal_sets_only_by_their_name(self):
     self.given({'inputs': ['a.png'], 'annotations': {'sets': ['labels/cars', 'mine']}})
-    # the server chooses, as it knows all the sets (choose_sets in backend/inputs/facts.py)
+    # the server chooses, as it knows all the sets (choose_sets in backend/inputs/annotations.py)
     self.assertEqual((self.server.asked[0]['personal_sets'], self.server.asked[0]['sets']), ('named', ['labels/cars', 'mine']))
 
   def test_matrix_and_configurations(self):
@@ -151,7 +151,7 @@ class TestBatches(unittest.TestCase):
     """The annotations of now, but for the one the run is about: its region is the run's"""
     context = self.given({'inputs': ['a.png'], 'annotations': {'sets': 'labels/cars', 'labels': 'car'}, 'one_run_per': 'annotation'})[0]
     said = told(context.annotation, context.annotations)
-    self.server.facts[0] = fact(1, 'a.png', str(self.database), x=2, version=2)
+    self.server.annotations[0] = annotation(1, 'a.png', str(self.database), x=2, version=2)
     spec = {'input_path': 'a.png', 'database': str(self.database), 'extra_parameters': context.extra_parameters, 'annotations': said['annotations']}
     with asking_annotations_with(self.server):
       redone, plain = of_redone(iter_runs([spec, {'input_path': 'b.png', 'database': str(self.database)}], 'default', 'linux', {'type': 'local'}), self.config)
@@ -199,6 +199,9 @@ class TestRuns(unittest.TestCase):
     self.assertTrue(same(self.annotation('b'), self.annotation(version=4, color='#ff0000', set='labels/vehicles', description='seen')))
     self.assertFalse(same(self.annotation()))
     self.assertFalse(same(self.annotation(labels=['van']), self.annotation('b')))
+    # what scoring code may read
+    self.assertFalse(same(self.annotation(attributes={'occluded': True}), self.annotation('b')))
+    self.assertTrue(same(self.annotation(attributes={}), self.annotation('b')))
     self.assertFalse(same())
     # what the digest reads changed
     self.assertFalse(same_as(before, {'data': {'annotations_used': {**known['data']['annotations_used'], 'version': 0}}}))
@@ -216,6 +219,13 @@ class TestRuns(unittest.TestCase):
     self.assertEqual([a['id'] for a in told(about, [other, about])['annotations']], ['b', 'a'])
     many = told(None, [self.annotation(str(i)) for i in range(150)])
     self.assertEqual((len(many['annotations']), many['annotations_used']['count']), (100, 150))
+    # long attributes: their digest, that says whether they changed
+    long, longer = self.annotation(attributes={'mask': 'x' * 5000}), self.annotation(attributes={'mask': 'y' * 5000})
+    kept, changed = told(None, [long]), told(None, [longer])
+    self.assertEqual(list(kept['annotations'][0]['attributes']), ['digest'])
+    self.assertEqual(told(None, [self.annotation(attributes={'score': 0.5})])['annotations'][0]['attributes'], {'score': 0.5})
+    self.assertEqual(annotations_change({'data': changed}, {'data': kept}), {'added': 0, 'removed': 0, 'changed': 1})
+    self.assertEqual(long['attributes'], {'mask': 'x' * 5000})
     # none on this input isn't the same as none asked
     self.assertEqual(told(None, [])['annotations_used']['count'], 0)
     self.assertEqual({k: v for k, v in self.context([other]).obj.items() if k.startswith('annotation')}, told(None, [other]))
@@ -261,7 +271,7 @@ each: {inputs: [a.txt, b.txt], annotations: {sets: labels/cars}, one_run_per: an
 ''')
     for name in 'ab':
       (self.project / f'{name}.txt').write_text(name)
-    annotations = self.annotations = Annotations(*(fact(i, 'a.txt', '.', x=i) for i in range(1, 4)))
+    annotations = self.annotations = Annotations(*(annotation(i, 'a.txt', '.', x=i) for i in range(1, 4)))
     class Handler(BaseHTTPRequestHandler):
       def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
@@ -293,14 +303,14 @@ each: {inputs: [a.txt, b.txt], annotations: {sets: labels/cars}, one_run_per: an
     self.qa('batch', 'all')
     self.assertEqual(self.results(), [('a.txt', 3, -1, 3), ('b.txt', 0, -1, 0)])
     # someone removes one: only its input runs again, in the same folder
-    del self.annotations.facts[0]
+    del self.annotations.annotations[0]
     said = self.qa('batch', '--action-on-existing', 'skip', 'all')
     self.assertIn('--input a.txt', said)
     self.assertNotIn('--input b.txt', said)
     self.assertEqual(self.results(), [('a.txt', 2, -1, 2), ('b.txt', 0, -1, 0)])
     self.assertNotIn('--input', self.qa('batch', '--action-on-existing', 'skip', 'all'))
     # a score computed again, against the annotations of now
-    del self.annotations.facts[0]
+    del self.annotations.annotations[0]
     self.qa('batch', '--action-on-existing', 'postprocess', 'all')
     self.assertEqual([(n, count) for _, n, _, count in self.results()], [(1, 1), (0, 0)])
 
@@ -320,7 +330,7 @@ each: {inputs: [a.txt, b.txt], annotations: {sets: labels/cars}, one_run_per: an
     self.assertIn('is for `qa run`', self.fails('--annotations', '[]', 'batch', 'all'))
 
   def test_a_long_list(self):
-    self.annotations.facts = [fact(i, 'a.txt', '.', x=i) for i in range(500)]
+    self.annotations.annotations = [annotation(i, 'a.txt', '.', x=i) for i in range(500)]
     said = self.qa('batch', 'all')
     self.assertRegex(said, r'--annotations \S+/annotations/[0-9a-f]{16}\.json')
     self.assertEqual(self.results()[0], ('a.txt', 500, -1, 500))

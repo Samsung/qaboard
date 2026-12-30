@@ -61,10 +61,10 @@ tags:
     description: The inputs runs used, their thumbnails and files.
   - name: Collections
     description: Named, versioned lists of inputs, for batches (`collections:` in batch files).
-  - name: Facts
+  - name: Annotations
     description: >-
-      Facts about inputs, in sets (`review/flare`, personal until shared): for now boxes drawn on inputs, with labels
-      and a note, and the history of their changes. The web app calls them annotations.
+      Annotations of inputs, in sets (`review/flare`): regions, boxes or some time, with labels,
+      a description, a color and attributes, and the history of their changes. Everyone who can open the input sees them, unless their set is restricted.
   - name: Exports
     description: >-
       Runs' files gathered and named to compare them side by side, as the commit page's **Export** does: downloaded as
@@ -2009,10 +2009,10 @@ paths:
         - {name: facets, in: query, description: "`1`: count `total`, `databases`, `folders` and `metadata`. Default: on the first page only. `folders`: `total`, `root`, `location`, `here` and `folders` only (`databases` and `metadata` are null): cheaper, for a tree that asks for the folders of each folder it opens. `metadata`: all but `folders` and `here`. With `folders` or `metadata`, `inputs` is empty: the counts only. Counting reads every matching input (its metadata is the slowest): clients that show the inputs first ask for pages with `0`, and for the counts apart.", schema: {type: string, enum: ["0", "1", folders, metadata]}}
         - {name: ask, in: query, description: "Smart search, on servers with an embeddings service (`smart_search` in `/config`): the inputs that match the other filters, ranked by how well they show this text (`a cyclist in the rain`), the most similar first, those indexed only (see `smart`). `sort` is ignored. 409 `smart_search_off` without a service, 503 `smart_search_unavailable` when it doesn't answer.", schema: {type: string, maxLength: 300}}
         - {name: similar, in: query, description: "Smart search, like `ask`: ranked by how much they look like this input (its id). 409 `not_indexed` while it has no embedding.", schema: {type: string}}
-        - {name: fields, in: query, description: "`id`: only the ids of every input that matches, not a page (see above). `regions`: the regions annotated on every input that matches, in the set (`fact_set`) and with the label (`label`) filtered by: to save them as a collection.", schema: {type: string, enum: [id, regions]}}
-        - {name: fact_set, in: query, description: "Only the inputs with facts (boxes) in this set (integer or public id; one you see from the project, archived or not).", schema: {type: string}}
-        - {name: label, in: query, description: "Only the inputs with facts that have this label, as their key or in their value's labels (in `fact_set`, else in the sets you see).", schema: {type: string, maxLength: 100}}
-        - {name: has_facts, in: query, description: "`1`: only the inputs with facts (in `fact_set`, else in the sets you see).", schema: {type: string, enum: ["0", "1"], default: "0"}}
+        - {name: fields, in: query, description: "`id`: only the ids of every input that matches, not a page (see above). `regions`: the regions annotated on every input that matches, in the set (`annotation_set`) and with the label (`label`) filtered by: to save them as a collection.", schema: {type: string, enum: [id, regions]}}
+        - {name: annotation_set, in: query, description: "Only the inputs with annotations (boxes) in this set (integer or public id; one you see from the project, archived or not).", schema: {type: string}}
+        - {name: label, in: query, description: "Only the inputs with annotations that have this label (in `annotation_set`, else in the sets you see).", schema: {type: string, maxLength: 100}}
+        - {name: has_annotations, in: query, description: "`1`: only the inputs with annotations (in `annotation_set`, else in the sets you see).", schema: {type: string, enum: ["0", "1"], default: "0"}}
         - $ref: "#/components/parameters/pageLimit"
         - $ref: "#/components/parameters/offset"
       responses:
@@ -2064,17 +2064,17 @@ paths:
                         folder: {type: string, description: "The folder's full path, e.g. `/data/night/street`: send it as `folder`."}
                         name: {type: string, description: "Its last part, e.g. `street`."}
                         count: {type: integer}
-                  fact_sets:
+                  annotation_sets:
                     type: [array, "null"]
                     description: >-
                       With the metadata (`facets=metadata`): the sets you see from the project, with how many inputs
-                      that match the other filters have facts in each (the label filter applies, not the set's), by
+                      that match the other filters have annotations in each (the label filter applies, not the set's), by
                       name. Only sets with some.
                     items: {type: object, properties: {id: {type: integer}, public_id: {type: [string, "null"]}, name: {type: string}, count: {type: integer}}}
                   labels:
                     type: [array, "null"]
                     description: >-
-                      With the metadata: the labels of their facts (in `fact_set`, else in the sets you see), with how many matching inputs have each, the most frequent first (at most 200).
+                      With the metadata: the labels of their annotations (in `annotation_set`, else in the sets you see), with how many matching inputs have each, the most frequent first (at most 200).
                     items: {type: object, properties: {label: {type: string}, count: {type: integer}}}
                   limit: {type: integer}
                   offset: {type: integer}
@@ -2417,32 +2417,32 @@ paths:
                     properties:
                       thumbnail_url: {type: string}
 
-  /inputs/{input_id}/facts:
+  /inputs/{input_id}/annotations:
     get:
-      tags: [Facts]
-      operationId: listInputFacts
-      summary: List an input's facts (boxes)
+      tags: [Annotations]
+      operationId: listInputAnnotations
+      summary: List an input's annotations (boxes)
       description: >-
-        The input's facts (not deleted) in the sets you see from the project: facts are shared like the input, whichever
+        The input's annotations (not deleted) in the sets you see from the project: annotations are shared like the input, whichever
         project they were made in, unless their set is restricted to another project or personal. Only for inputs that
         runs of the project (or of its subprojects you read) used, or in its collections. A run's input is its
         `test_input_public_id`: ask with the run's project.
       parameters:
         - $ref: "#/components/parameters/inputId"
         - $ref: "#/components/parameters/project"
-        - {name: sets, in: query, description: "Only the facts of these sets (integer or public ids), e.g. `1,2`.", schema: {type: string}}
+        - {name: sets, in: query, description: "Only the annotations of these sets (integer or public ids), e.g. `1,2`.", schema: {type: string}}
       responses:
         "200":
           description: >-
-            Its facts, the sets that have some (archived ones too) with `count`, their facts on this input, and the
+            Its annotations, the sets that have some (archived ones too) with `count`, their annotations on this input, and the
             input's size when the server knows it: boxes are in its pixels.
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  facts: {type: array, items: {$ref: "#/components/schemas/Fact"}}
-                  sets: {type: array, items: {$ref: "#/components/schemas/FactSet"}}
+                  annotations: {type: array, items: {$ref: "#/components/schemas/Annotation"}}
+                  sets: {type: array, items: {$ref: "#/components/schemas/AnnotationSet"}}
                   image_width: {type: [integer, "null"], description: "The input's width as shown (EXIF orientation, or a video's rotation, applied), when known."}
                   image_height: {type: [integer, "null"]}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -2450,17 +2450,16 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
     post:
-      tags: [Facts]
-      operationId: createFact
+      tags: [Annotations]
+      operationId: createAnnotation
       summary: Add an annotation to an input
       description: >-
         A box: a `region` in the input's pixels, as the image is shown (EXIF orientation applied), kept to 1/100th of a pixel: `w`
         and `h` above 0, inside the image. When the server knows the input's size (`image_width` of `Input`), a region sent
         with another size is refused (`image_size_mismatch`: send the input's pixels, not a preview's), and one sent
         without a size gets the input's. Of a sound or a video, `region` can also be some time of it, in seconds
-        (`IntervalRegion`), with a box or not. Its labels: the main one in `key` (`""` without labels), the others,
-        a description and a color in `value`. You write in the sets you created, and in those whose creator lets others edit them.
-        Without `set`, the box goes to a set of your own (`own_set_name` in `GET /fact-sets`), made the first time and
+        (`IntervalRegion`), with a box or not. You write in the sets you created, and in those whose creator lets others edit them.
+        Without `set`, the box goes to a set of your own (`own_set_name` in `GET /annotation-sets`), made the first time and
         seen by everyone who can open the input: the answer's `set_id` says which. At most 10,000 boxes per input and set (`413`). `409` (`archived_set`) in an archived set.
       parameters:
         - $ref: "#/components/parameters/inputId"
@@ -2474,29 +2473,31 @@ paths:
               properties:
                 set: {description: "The set's integer or public id. Default: your own set.", oneOf: [{type: integer}, {type: string}]}
                 project: {type: string, description: "The project you look from. Required without `set`, and for sets seen from every project."}
-                region: {$ref: "#/components/schemas/FactRegion"}
-                key: {$ref: "#/components/schemas/FactKey"}
-                value: {$ref: "#/components/schemas/FactValue"}
+                region: {$ref: "#/components/schemas/AnnotationRegion"}
+                labels: {$ref: "#/components/schemas/AnnotationLabels"}
+                description: {$ref: "#/components/schemas/AnnotationDescription"}
+                color: {$ref: "#/components/schemas/AnnotationColor"}
+                attributes: {$ref: "#/components/schemas/AnnotationAttributes"}
                 method: {type: string, default: manual, description: "`manual`, `script`, `import` or `model:<name>`."}
       responses:
         "201":
-          description: The fact.
+          description: The annotation.
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Fact"}
+              schema: {$ref: "#/components/schemas/Annotation"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {description: "The set is archived (`archived_set`)."}
-        "413": {description: "Too many boxes on this input in this set (`too_many_facts`), or a note too long (`too_long`)."}
+        "413": {description: "Too many boxes on this input in this set (`too_many_annotations`), or a description too long (`too_long`)."}
 
   /inputs/annotated:
     get:
-      tags: [Facts]
+      tags: [Annotations]
       operationId: listAnnotatedInputs
-      summary: List the inputs that have facts
-      description: The project's inputs with facts you see, to ask only for theirs.
+      summary: List the inputs that have annotations
+      description: The project's inputs with annotations you see, to ask only for theirs.
       parameters:
         - $ref: "#/components/parameters/project"
       responses:
@@ -2512,15 +2513,15 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
-  /fact-sets:
+  /annotation-sets:
     get:
-      tags: [Facts]
-      operationId: listFactSets
+      tags: [Annotations]
+      operationId: listAnnotationSets
       summary: List the sets a project sees
       description: >-
         By name: your own sets, those restricted to the project or to an ancestor, and of the sets seen from every
-        project, those with facts about the project's inputs. Archived ones only with `archived=1`. Without counts: an
-        input's are in `GET /inputs/{input_id}/facts`.
+        project, those with annotations about the project's inputs. Archived ones only with `archived=1`. Without counts: an
+        input's are in `GET /inputs/{input_id}/annotations`.
       parameters:
         - $ref: "#/components/parameters/project"
         - {name: archived, in: query, description: "`1`: also the archived sets.", schema: {type: string, enum: ["0", "1"], default: "0"}}
@@ -2532,15 +2533,15 @@ paths:
               schema:
                 type: object
                 properties:
-                  sets: {type: array, items: {$ref: "#/components/schemas/FactSet"}}
+                  sets: {type: array, items: {$ref: "#/components/schemas/AnnotationSet"}}
                   can_create: {type: boolean, description: "You're signed in: you can create sets."}
                   own_set_name: {type: [string, "null"], example: alice/annotations, description: "The set your boxes go to when you don't name one, made the first time."}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
     post:
-      tags: [Facts]
-      operationId: createFactSet
+      tags: [Annotations]
+      operationId: createAnnotationSet
       summary: Create a set
       description: >-
         Anyone who reads the project makes them. By default everyone who can open an input sees its boxes, from any
@@ -2559,28 +2560,28 @@ paths:
                 name: {type: string, maxLength: 200}
                 description: {type: string, maxLength: 20000}
                 color: {$ref: "#/components/schemas/AnnotationColor"}
-                kind: {$ref: "#/components/schemas/FactSetKind"}
-                others_can_edit: {type: boolean, default: false, description: "Everyone who sees it edits its facts."}
+                kind: {$ref: "#/components/schemas/AnnotationSetKind"}
+                others_can_edit: {type: boolean, default: false, description: "Everyone who sees it edits its annotations."}
       responses:
         "201":
           description: The set.
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/FactSet"}
+              schema: {$ref: "#/components/schemas/AnnotationSet"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
-        "409": {$ref: "#/components/responses/FactSetNameTaken"}
+        "409": {$ref: "#/components/responses/AnnotationSetNameTaken"}
 
-  /fact-sets/{set_id}:
+  /annotation-sets/{set_id}:
     get:
-      tags: [Facts]
-      operationId: getFactSet
+      tags: [Annotations]
+      operationId: getAnnotationSet
       summary: Get a set, and who annotated in it
       description: E.g. before you restrict who sees it.
       parameters:
-        - $ref: "#/components/parameters/factSetId"
+        - $ref: "#/components/parameters/annotationSetId"
         - {name: project, in: query, required: false, description: "The project you look from. Required for sets seen from every project.", schema: {type: string}}
       responses:
         "200":
@@ -2589,28 +2590,28 @@ paths:
             application/json:
               schema:
                 allOf:
-                  - $ref: "#/components/schemas/FactSet"
+                  - $ref: "#/components/schemas/AnnotationSet"
                   - type: object
                     properties:
                       annotators:
                         type: array
-                        description: Who made its facts, the most first.
+                        description: Who made its annotations, the most first.
                         items: {type: object, properties: {user: {$ref: "#/components/schemas/UserRef"}, count: {type: integer}}}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
     patch:
-      tags: [Facts]
-      operationId: editFactSet
-      summary: Rename, describe or archive a set, say who sees it and who edits its facts
+      tags: [Annotations]
+      operationId: editAnnotationSet
+      summary: Rename, describe or archive a set, say who sees it and who edits its annotations
       description: >-
-        By its creator, or a server admin (`not_the_owner` for the others who edit its facts): `others_can_edit` is about the
-        facts, not the set. Only its creator makes it personal. Runs and
-        collections that used its facts keep their copy, whoever sees it. Archived sets are hidden from lists and pickers;
-        their facts stay readable. `POST` does the same, for proxies that drop the body of `PATCH`.
+        By its creator, or a server admin (`not_the_owner` for the others who edit its annotations): `others_can_edit` is about the
+        annotations, not the set. Only its creator makes it personal. Runs and
+        collections that used its annotations keep their copy, whoever sees it. Archived sets are hidden from lists and pickers;
+        their annotations stay readable. `POST` does the same, for proxies that drop the body of `PATCH`.
       parameters:
-        - $ref: "#/components/parameters/factSetId"
+        - $ref: "#/components/parameters/annotationSetId"
       requestBody:
         required: true
         content:
@@ -2621,8 +2622,8 @@ paths:
                 name: {type: string, maxLength: 200}
                 description: {type: string, maxLength: 20000}
                 color: {$ref: "#/components/schemas/AnnotationColor"}
-                kind: {$ref: "#/components/schemas/FactSetKind"}
-                others_can_edit: {type: boolean, description: "Everyone who sees it edits its facts. Always false for personal sets."}
+                kind: {$ref: "#/components/schemas/AnnotationSetKind"}
+                others_can_edit: {type: boolean, description: "Everyone who sees it edits its annotations. Always false for personal sets."}
                 archived: {type: boolean}
                 project: {type: string, description: "The project you look from: the one `kind: project` restricts it to. Required for sets seen from every project."}
       responses:
@@ -2630,21 +2631,21 @@ paths:
           description: The set.
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/FactSet"}
+              schema: {$ref: "#/components/schemas/AnnotationSet"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
-        "409": {$ref: "#/components/responses/FactSetNameTaken"}
+        "409": {$ref: "#/components/responses/AnnotationSetNameTaken"}
 
-  /fact-sets/{set_id}/labels:
+  /annotation-sets/{set_id}/labels:
     get:
-      tags: [Facts]
-      operationId: listFactSetLabels
+      tags: [Annotations]
+      operationId: listAnnotationSetLabels
       summary: List the labels of a set
       description: For autocomplete. The labels (keys and value's labels) that contain `q` (those starting with it first), the most used first.
       parameters:
-        - $ref: "#/components/parameters/factSetId"
+        - $ref: "#/components/parameters/annotationSetId"
         - {name: q, in: query, schema: {type: string, maxLength: 100}}
         - {name: limit, in: query, schema: {type: integer, default: 20, maximum: 200}}
         - {name: project, in: query, required: false, description: "The project you look from. Required for sets seen from every project.", schema: {type: string}}
@@ -2663,13 +2664,13 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
 
-  /facts/find:
+  /annotations/find:
     post:
-      tags: [Facts]
-      operationId: findFacts
-      summary: Find the facts of several sets
+      tags: [Annotations]
+      operationId: findAnnotations
+      summary: Find the annotations of several sets
       description: >-
-        The facts (not deleted) of the sets you choose, with the labels you choose, on some files or on all the inputs the project
+        The annotations (not deleted) of the sets you choose, with the labels you choose, on some files or on all the inputs the project
         sees. By input (its full path), then as they were made. It changes nothing: it's a POST because `inputs` can be long, and
         needs the `read` scope only.
       requestBody:
@@ -2686,7 +2687,7 @@ paths:
                   maxItems: 200
                   items: {type: string}
                   description: "Names, or patterns like `noise/*`. By default all the sets you see, but the archived: those only answer to their exact name."
-                labels: {type: array, maxItems: 200, items: {type: string}, description: "Only the facts with at least one of these labels."}
+                labels: {type: array, maxItems: 200, items: {type: string}, description: "Only the annotations with at least one of these labels."}
                 personal_sets:
                   type: string
                   enum: [all, named]
@@ -2696,7 +2697,7 @@ paths:
                   type: array
                   maxItems: 5000
                   description: >-
-                    Only the facts of these files, however their path is split between `database` and `path`. By default, of all the
+                    Only the annotations of these files, however their path is split between `database` and `path`. By default, of all the
                     inputs the project sees. Files the project never ran on are left out, unless you can send its results or register its inputs.
                   items:
                     type: object
@@ -2705,20 +2706,20 @@ paths:
                       database: {type: string, example: /mnt/data}
                       path: {type: string, example: night/0001.raw}
                 after: {type: string, description: "The `next` of the page before, with the same request."}
-                limit: {type: integer, minimum: 1, maximum: 5000, default: 5000, description: Facts per page.}
+                limit: {type: integer, minimum: 1, maximum: 5000, default: 5000, description: Annotations per page.}
       responses:
         "200":
-          description: A page of facts, with their sets and inputs.
+          description: A page of annotations, with their sets and inputs.
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  facts: {type: array, items: {$ref: "#/components/schemas/Fact"}}
-                  sets: {type: array, description: The sets of the page's facts., items: {$ref: "#/components/schemas/FactSet"}}
+                  annotations: {type: array, items: {$ref: "#/components/schemas/Annotation"}}
+                  sets: {type: array, description: The sets of the page's annotations., items: {$ref: "#/components/schemas/AnnotationSet"}}
                   inputs:
                     type: array
-                    description: The inputs of the page's facts.
+                    description: The inputs of the page's annotations.
                     items:
                       type: object
                       properties:
@@ -2733,18 +2734,18 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
-  /facts/{fact_id}:
+  /annotations/{annotation_id}:
     patch:
-      tags: [Facts]
-      operationId: editFact
+      tags: [Annotations]
+      operationId: editAnnotation
       summary: Move, resize or relabel an annotation
       description: >-
-        Send the `version` you saw: `409` (`stale_version`) with the current `fact` when someone changed it meanwhile.
+        Send the `version` you saw: `409` (`stale_version`) with the current `annotation` when someone changed it meanwhile.
         A moved box is checked like a new one (the input's pixels, inside its size); the image size it was drawn on
         stays, unless it was a video's recorded sideways: send the size you drew on (`image_width`, `image_height`) with the
-        box, it replaces one whose width and height are swapped. `key` or `value` alone keeps the other. `POST` does the same, for proxies that drop the body of `PATCH`.
+        box, it replaces one whose width and height are swapped. What isn't sent stays as it is. `POST` does the same, for proxies that drop the body of `PATCH`.
       parameters:
-        - $ref: "#/components/parameters/factId"
+        - $ref: "#/components/parameters/annotationId"
       requestBody:
         required: true
         content:
@@ -2756,47 +2757,49 @@ paths:
                 version: {type: integer}
                 project: {type: string, description: "The project you look from. Required for sets seen from every project."}
                 region: {type: object, description: "Some of `x`, `y`, `w`, `h`, and of `start`, `end` for an interval: the others stay. An interval's `x`, `y`, `w`, `h` all null take its box off. The `type` can't change.", properties: {type: {type: string, enum: [bbox, interval]}, x: {type: [number, "null"], minimum: 0}, y: {type: [number, "null"], minimum: 0}, w: {type: [number, "null"], exclusiveMinimum: 0}, h: {type: [number, "null"], exclusiveMinimum: 0}, image_width: {type: integer, minimum: 1}, image_height: {type: integer, minimum: 1}, start: {type: number, minimum: 0}, end: {type: number, minimum: 0}}}
-                key: {$ref: "#/components/schemas/FactKey"}
-                value: {$ref: "#/components/schemas/FactValue"}
+                labels: {$ref: "#/components/schemas/AnnotationLabels"}
+                description: {$ref: "#/components/schemas/AnnotationDescription"}
+                color: {$ref: "#/components/schemas/AnnotationColor"}
+                attributes: {$ref: "#/components/schemas/AnnotationAttributes"}
       responses:
         "200":
-          description: The fact.
+          description: The annotation.
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Fact"}
+              schema: {$ref: "#/components/schemas/Annotation"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
-        "409": {$ref: "#/components/responses/StaleFact"}
+        "409": {$ref: "#/components/responses/StaleAnnotation"}
     delete:
-      tags: [Facts]
-      operationId: deleteFact
+      tags: [Annotations]
+      operationId: deleteAnnotation
       summary: Delete an annotation
-      description: Hides it, with its history. `POST /facts/{fact_id}/restore` undoes it.
+      description: Hides it, with its history. `POST /annotations/{annotation_id}/restore` undoes it.
       parameters:
-        - $ref: "#/components/parameters/factId"
+        - $ref: "#/components/parameters/annotationId"
         - {name: version, in: query, required: true, description: The version you saw., schema: {type: integer}}
         - {name: project, in: query, required: false, description: "The project you look from. Required for sets seen from every project.", schema: {type: string}}
       responses:
         "200":
-          description: The fact, with `deleted_at`.
+          description: The annotation, with `deleted_at`.
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Fact"}
+              schema: {$ref: "#/components/schemas/Annotation"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
-        "409": {$ref: "#/components/responses/StaleFact"}
+        "409": {$ref: "#/components/responses/StaleAnnotation"}
 
-  /facts/{fact_id}/restore:
+  /annotations/{annotation_id}/restore:
     post:
-      tags: [Facts]
-      operationId: restoreFact
+      tags: [Annotations]
+      operationId: restoreAnnotation
       summary: Restore a deleted box
       parameters:
-        - $ref: "#/components/parameters/factId"
+        - $ref: "#/components/parameters/annotationId"
       requestBody:
         content:
           application/json:
@@ -2807,23 +2810,23 @@ paths:
                 project: {type: string, description: "The project you look from. Required for sets seen from every project."}
       responses:
         "200":
-          description: The fact.
+          description: The annotation.
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Fact"}
+              schema: {$ref: "#/components/schemas/Annotation"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
-        "409": {$ref: "#/components/responses/StaleFact"}
+        "409": {$ref: "#/components/responses/StaleAnnotation"}
 
-  /facts/{fact_id}/history:
+  /annotations/{annotation_id}/history:
     get:
-      tags: [Facts]
-      operationId: getFactHistory
-      summary: Get the history of a fact
-      description: Every change, the latest first, with who made it and what it was before. Deleted facts too.
+      tags: [Annotations]
+      operationId: getAnnotationHistory
+      summary: Get the history of an annotation
+      description: Every change, the latest first, with who made it and what it was before. Deleted annotations too.
       parameters:
-        - $ref: "#/components/parameters/factId"
+        - $ref: "#/components/parameters/annotationId"
         - {name: project, in: query, required: false, description: "The project you look from. Required for sets seen from every project.", schema: {type: string}}
       responses:
         "200":
@@ -2833,7 +2836,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  changes: {type: array, items: {$ref: "#/components/schemas/FactChange"}}
+                  changes: {type: array, items: {$ref: "#/components/schemas/AnnotationChange"}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
@@ -3100,7 +3103,7 @@ paths:
                           type: [object, "null"]
                           description: "The annotation as it is now. Null: deleted."
                           properties:
-                            region: {$ref: "#/components/schemas/FactRegion"}
+                            region: {$ref: "#/components/schemas/AnnotationRegion"}
                             labels: {type: array, items: {type: string}}
                             description: {type: string}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -9233,7 +9236,7 @@ components:
         oneOf:
           - {type: string, pattern: '^[a-z2-7]{16}$'}
           - {type: integer}
-    factSetId:
+    annotationSetId:
       name: set_id
       in: path
       required: true
@@ -9242,11 +9245,11 @@ components:
         oneOf:
           - {type: string, pattern: '^[a-z2-7]{16}$'}
           - {type: integer}
-    factId:
-      name: fact_id
+    annotationId:
+      name: annotation_id
       in: path
       required: true
-      description: The fact's public id (`public_id`), or its integer id (`id`).
+      description: The annotation's public id (`public_id`), or its integer id (`id`).
       schema:
         oneOf:
           - {type: string, pattern: '^[a-z2-7]{16}$'}
@@ -9449,9 +9452,9 @@ components:
             notify: false
 
   responses:
-    StaleFact:
+    StaleAnnotation:
       description: >-
-        Someone changed the fact meanwhile (`stale_version`, with the current `fact` and its `version`),
+        Someone changed the annotation meanwhile (`stale_version`, with the current `annotation` and its `version`),
         it is deleted (`deleted`, `already_deleted`), or isn't (`not_deleted`).
       content:
         application/json:
@@ -9461,15 +9464,15 @@ components:
               - type: object
                 properties:
                   version: {type: integer}
-                  fact: {$ref: "#/components/schemas/Fact"}
-    FactSetNameTaken:
+                  annotation: {$ref: "#/components/schemas/Annotation"}
+    AnnotationSetNameTaken:
       description: The name is taken (`name_taken`), by `set`.
       content:
         application/json:
           schema:
             allOf:
               - $ref: "#/components/schemas/Error"
-              - {type: object, properties: {set: {$ref: "#/components/schemas/FactSet"}}}
+              - {type: object, properties: {set: {$ref: "#/components/schemas/AnnotationSet"}}}
 
     NameTaken:
       description: "The project has a collection with this name (`name_taken`): `id` is its id."
@@ -10612,12 +10615,12 @@ components:
         url: {type: [string, "null"], description: "The file under `/s/`, like runs' `output_dir_url`. `null` when the database isn't an absolute path."}
         image_width: {type: [integer, "null"], description: "The size of its image as shown (EXIF orientation, or a video's rotation, applied), when the server knows it: recorded when it decodes the input (thumbnails) or reads its header. Boxes and regions are in these pixels."}
         image_height: {type: [integer, "null"]}
-        facts: {type: integer, description: "On the Inputs page and collections' pages: how many facts (boxes) it has in the sets shown."}
+        annotations: {type: integer, description: "On the Inputs page and collections' pages: how many annotations (boxes) it has in the sets shown."}
         region:
           description: "In a collection's inputs: the region of the input the member is about (a crop), absent for a whole input."
           allOf: [{$ref: "#/components/schemas/Region"}]
 
-    FactSetKind:
+    AnnotationSetKind:
       type: string
       enum: [everyone, project, personal, base]
       default: everyone
@@ -10625,19 +10628,19 @@ components:
         Who sees the set: `everyone` who can open the input, from any project; `project`, only from its project and those
         under it; `personal`, only its creator. (`base`: sets the project's runs write, later.)
 
-    FactSet:
+    AnnotationSet:
       type: object
       description: >-
-        A set of facts about inputs. Shared like the inputs: seen from every project, by who can open the input, unless it's
+        A set of annotations of inputs. Shared like the inputs: seen from every project, by who can open the input, unless it's
         restricted to a project or personal. Its creator edits it, and says whether everyone who sees it does.
       properties:
         id: {type: integer}
         public_id: {type: [string, "null"], description: What links and clients use to name it. Endpoints take either.}
         project: {type: [string, "null"], description: "The project it's restricted to: seen from it and its subprojects. Null: seen from every project."}
         name: {type: string, example: review/flare}
-        kind: {$ref: "#/components/schemas/FactSetKind"}
+        kind: {$ref: "#/components/schemas/AnnotationSetKind"}
         shared: {type: boolean, description: "False: personal."}
-        others_can_edit: {type: boolean, description: "Everyone who sees it edits its facts, not only who created it."}
+        others_can_edit: {type: boolean, description: "Everyone who sees it edits its annotations, not only who created it."}
         mine: {type: boolean, description: You created it.}
         description: {type: string}
         color: {$ref: "#/components/schemas/AnnotationColor"}
@@ -10647,15 +10650,15 @@ components:
         updated_at: {type: string, format: date-time}
         archived: {type: boolean}
         archived_at: {type: [string, "null"], format: date-time}
-        can_edit: {type: boolean, description: "You add, change and delete its facts."}
-        can_share: {type: boolean, description: "You rename, describe, color and archive it, say who sees it and who edits its facts: you created it, or you're a server admin."}
+        can_edit: {type: boolean, description: "You add, change and delete its annotations."}
+        can_share: {type: boolean, description: "You rename, describe, color and archive it, say who sees it and who edits its annotations: you created it, or you're a server admin."}
         inherited: {type: boolean, description: "It's restricted to an ancestor of the project you look from."}
-        count: {type: integer, description: "Its facts on the input, with an input's facts only (lists of sets don't count them)."}
+        count: {type: integer, description: "Its annotations on the input, with an input's annotations only (lists of sets don't count them)."}
 
-    Fact:
+    Annotation:
       type: object
       description: >-
-        Something said about an input, in a set: for now a `region`, with labels, a description and a color. With
+        Something said about an input, in a set: for now a `region`, with labels, a description, a color and attributes. With
         `api.hide_integer_ids`, the `*_id` fields are the public ids, like the sets' and inputs' `id`.
       properties:
         id: {type: integer, format: int64}
@@ -10666,9 +10669,11 @@ components:
         input_public_id: {type: [string, "null"]}
         region:
           description: "Null for the whole input; else a box, in the input's pixels, with the input's size when it was drawn, or some time of a sound or a video."
-          oneOf: [{type: "null"}, {$ref: "#/components/schemas/FactRegion"}]
-        key: {$ref: "#/components/schemas/FactKey"}
-        value: {$ref: "#/components/schemas/FactValue"}
+          oneOf: [{type: "null"}, {$ref: "#/components/schemas/AnnotationRegion"}]
+        labels: {$ref: "#/components/schemas/AnnotationLabels"}
+        description: {$ref: "#/components/schemas/AnnotationDescription"}
+        color: {$ref: "#/components/schemas/AnnotationColor"}
+        attributes: {$ref: "#/components/schemas/AnnotationAttributes"}
         method: {type: string, description: "`manual`, `script`, `import` or `model:<name>`."}
         output_id: {type: [integer, "null"], description: The run that made it.}
         output_public_id: {type: [string, "null"]}
@@ -10680,7 +10685,7 @@ components:
         version: {type: integer, description: "+1 per change: send it with edits."}
         can_edit: {type: boolean}
 
-    FactRegion:
+    AnnotationRegion:
       description: "What part of the input: a box, or some time of a sound or a video. Skip those whose `type` you don't know: others may come."
       oneOf:
         - $ref: "#/components/schemas/BoxRegion"
@@ -10720,46 +10725,49 @@ components:
       type: object
       description: >-
         An annotation a run used, as the run got it (as it was when the collection the run comes from was saved, when it's from one): it
-        may have been moved or relabeled since. Its current state: `GET /inputs/{input_id}/facts`.
+        may have been moved or relabeled since. Its current state: `GET /inputs/{input_id}/annotations`.
       required: [id]
       properties:
-        id: {description: "The fact's public id.", oneOf: [{type: string}, {type: integer}]}
+        id: {description: "The annotation's public id.", oneOf: [{type: string}, {type: integer}]}
         set: {type: string, description: "The name of its set, e.g. `review/flare`. Absent when the collection didn't keep it."}
         project: {type: string, description: "The set's project, if it has one."}
         labels: {type: array, items: {type: string}, description: "Its labels, the main one first."}
         description: {type: string, description: "Its description, if it had one."}
         color: {type: string, description: "Its color, else its set's, if either had one."}
-        version: {type: integer, description: "The fact's version."}
-        region: {$ref: "#/components/schemas/FactRegion"}
+        attributes: {type: object, additionalProperties: true, description: "What a tool or a script said besides. When it's long, only its `digest`: the run got it all."}
+        version: {type: integer, description: "The annotation's version."}
+        region: {$ref: "#/components/schemas/AnnotationRegion"}
 
-    FactKey:
+    AnnotationLabels:
+      type: array
+      maxItems: 50
+      items: {type: string, maxLength: 100}
+      description: "Its labels, the main one first: `[car, occluded]`. Trimmed, without duplicates. Empty for a region without labels."
+
+    AnnotationDescription:
       type: string
-      maxLength: 100
-      description: "A box's main label (`flare`); `\"\"` for a box without labels."
+      maxLength: 10000
+      description: "Why it's there and what to look at, with line breaks. Viewers show it when people point at the region."
 
     AnnotationColor:
       type: [string, "null"]
       example: "#e5484d"
       description: "`#e5484d`, `#e54`, or the name of a color in CSS. Null: a box's set's color, or an automatic one for a set, the same everywhere."
 
-    FactValue:
+    AnnotationAttributes:
       type: [object, "null"]
-      description: "A box's other labels, its description, color and attributes; null without any. Labels are trimmed, without duplicates (50 at most, the key included)."
-      additionalProperties: false
-      properties:
-        labels: {type: array, maxItems: 49, items: {type: string, maxLength: 100}}
-        description: {type: string, maxLength: 10000, description: "Why the box is there and what to look at, with line breaks. Viewers show it when people point at the box."}
-        color: {$ref: "#/components/schemas/AnnotationColor"}
-        attributes: {type: object, maxProperties: 50, additionalProperties: true, description: "What a tool or a script says besides, e.g. `{occluded: true, score: 0.9}`: any JSON, 10,000 characters at most. The web app keeps them."}
+      maxProperties: 50
+      additionalProperties: true
+      description: "What a tool or a script says besides, e.g. `{occluded: true, score: 0.9}`: any JSON, 10,000 characters at most. The web app keeps them."
 
-    FactChange:
+    AnnotationChange:
       type: object
       properties:
-        version: {type: integer, description: The fact's version after the change.}
+        version: {type: integer, description: The annotation's version after the change.}
         action: {type: string, enum: [create, update, delete, restore]}
         changed_by: {$ref: "#/components/schemas/UserRef"}
         changed_at: {type: string, format: date-time}
-        before: {type: [object, "null"], description: "`region, key, value, method` before (null for create)."}
+        before: {type: [object, "null"], description: "`region, labels, description, color, attributes, method` before (null for create)."}
         after: {type: object, description: "The same, after."}
 
     Region:
@@ -10767,20 +10775,22 @@ components:
         A region of an input: a box in its pixels as shown (EXIF orientation applied), or some time of it. When the server
         knows the input's size, a box of another size is refused (`image_size_mismatch`), one without a size gets the input's.
       allOf:
-        - $ref: "#/components/schemas/FactRegion"
+        - $ref: "#/components/schemas/AnnotationRegion"
         - type: object
           properties:
-            fact: {description: "The annotation it came from (integer or public id; stored as its public id): one you see from the project, on this input.", oneOf: [{type: integer}, {type: string}]}
             annotation:
               type: object
-              description: "Answers only, with `fact`: the annotation as it was when this version of the collection was saved. What clients send is ignored. Absent from members saved before QA-Board kept it."
+              description: "The annotation it came from, as it was when this version of the collection was saved. Send its `id` only: the server adds the rest."
+              required: [id]
               properties:
+                id: {description: "Its integer or public id (stored as its public id): one you see from the project, on this input.", oneOf: [{type: integer}, {type: string}]}
                 labels: {type: array, items: {type: string}, description: "Its labels, the main one first."}
                 description: {type: string, description: "Its description, if it had one."}
                 color: {type: string, description: "Its color, else its set's, if either had one."}
+                attributes: {type: object, additionalProperties: true, description: "What a tool or a script said besides, if anything."}
                 set: {type: string, description: "The name of its set."}
                 project: {type: string, description: "The set's project, if it has one."}
-                version: {type: integer, description: "The version of the annotation (`Fact.version`)."}
+                version: {type: integer, description: "The version of the annotation (`Annotation.version`)."}
 
     Member:
       type: object

@@ -3,7 +3,7 @@ The inputs of a project, that runs used or that were added before any run, for a
 The rules are in backend/inputs/collections.py, the SQL in backend/inputs/catalog.py, thumbnails in backend/thumbnails.py.
 
 GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&missing=hide|show|only&unreachable=show|hide|only&recorded=<first day>..<last day>&modified=<..>&tz=&origin=runs&sort=last_run|first_run|runs|path|path_desc|name|recorded|modified|meta:<key>|meta_desc:<key>&limit=100&offset=0&facets=
-                  &fact_set=&label=&has_facts=1     filters by facts, e.g. boxes (docs/rfcs/input-facts.md)
+                  &annotation_set=&label=&has_annotations=1     filters by annotations, e.g. boxes (docs/rfcs/input-annotations.md)
 GET /api/v1/inputs?...&ask=<text>|similar=<input id>   smart search (backend/embeddings.py): the inputs that match the
                                          filters, by what they show or by how much they look like an input, the most similar
                                          first, with their `score`; `smart: {model, ranked, matches}`
@@ -39,7 +39,7 @@ from qaboard.api import dir_to_url
 
 from backend.flask_app import app
 from backend.database import db_session
-from ..inputs import catalog, fact_catalog
+from ..inputs import catalog, annotation_catalog
 from ..inputs.collections import (
   CollectionError, clean_project, search_tokens, normalize_folder, clean_page, clean_sort, flag, thumbnail_size, serialize_input, thumbnail_url,
   input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, goes_out, MAX_INPUTS, MAX_RUNS,
@@ -54,7 +54,7 @@ from .auth import get_current_user, require_project_access, login_required, inge
 from .files import readable_file, check_read_access
 from ..server_timing import timed
 from ..public_ids import resolves, ref_of, id_of, MISSING
-from ..models import TestInput, FactSet
+from ..models import TestInput, AnnotationSet
 
 
 logger = logging.getLogger(__name__)
@@ -132,49 +132,49 @@ def filters_from_args() -> catalog.InputFilters:
   )
 
 
-def shown_fact_sets(project_id: str, user_id: Optional[int], selected: Optional[int] = None) -> Optional[List[dict]]:
+def shown_annotation_sets(project_id: str, user_id: Optional[int], selected: Optional[int] = None) -> Optional[List[dict]]:
   """
-  The sets whose facts the Inputs page counts and filters by: those listed in the project (fact_catalog.sets_of), not
+  The sets whose annotations the Inputs page counts and filters by: those listed in the project (annotation_catalog.sets_of), not
   archived, and the set `selected` by a filter, even archived. None if `selected` isn't one the user sees from the project.
   """
-  from ..inputs.facts import sees
-  sets = fact_catalog.sets_of(prefixes(project_id), readable_scope(project_id), user_id)
+  from ..inputs.annotations import sees
+  sets = annotation_catalog.sets_of(prefixes(project_id), readable_scope(project_id), user_id)
   if selected is not None and selected not in {s['id'] for s in sets}:
-    fact_set = fact_catalog.set_by_id(selected) if selected != MISSING else None
-    if fact_set is None or not sees(fact_set, project_id, user_id):
+    annotation_set = annotation_catalog.set_by_id(selected) if selected != MISSING else None
+    if annotation_set is None or not sees(annotation_set, project_id, user_id):
       return None
-    sets = [*sets, fact_set]
+    sets = [*sets, annotation_set]
   return sets
 
 
-def with_fact_counts(inputs: List[dict], set_ids: List[int]) -> List[dict]:
-  """Adds `facts` to each Input: how many it has in the sets, counted for the page in one query"""
-  counts = fact_catalog.fact_counts([i['id'] for i in inputs], set_ids)
+def with_annotation_counts(inputs: List[dict], set_ids: List[int]) -> List[dict]:
+  """Adds `annotations` to each Input: how many it has in the sets, counted for the page in one query"""
+  counts = annotation_catalog.annotation_counts([i['id'] for i in inputs], set_ids)
   for i in inputs:
-    i['facts'] = counts.get(i['id'], 0)
+    i['annotations'] = counts.get(i['id'], 0)
   return inputs
 
 
-def with_fact_filters(filters: catalog.InputFilters, project_id: str):
+def with_annotation_filters(filters: catalog.InputFilters, project_id: str):
   """
-  (filters with the facts' filters of the query string, the sets shown, None), or (None, None, an error response):
-  ?fact_set= (an integer or public id), ?label=, ?has_facts=1, on the sets the user sees.
+  (filters with the annotations' filters of the query string, the sets shown, None), or (None, None, an error response):
+  ?annotation_set= (an integer or public id), ?label=, ?has_annotations=1, on the sets the user sees.
   """
-  from ..inputs.facts import clean_ref, clean_label_filter
+  from ..inputs.annotations import clean_ref, clean_label_filter
   try:
-    set_ref = request.args.get('fact_set')
+    set_ref = request.args.get('annotation_set')
     set_id = None
     if set_ref:
-      set_id = id_of(FactSet, clean_ref(set_ref, 'fact_set'))
+      set_id = id_of(AnnotationSet, clean_ref(set_ref, 'annotation_set'))
       set_id = MISSING if set_id is None else set_id
     label = clean_label_filter(request.args.get('label'))
-    has_facts = flag(request.args.get('has_facts'), False)
+    has_annotations = flag(request.args.get('has_annotations'), False)
   except CollectionError as e:
     return None, None, error_response(e)
-  sets = shown_fact_sets(project_id, current_user_info()[1], set_id)
+  sets = shown_annotation_sets(project_id, current_user_info()[1], set_id)
   if sets is None:
-    return None, None, (jsonify({"error": f"No set {set_ref} in {project_id}.", "reason": "fact_set_not_found"}), 404)
-  filters = filters.but(fact_sets=[s['id'] for s in sets], fact_set=set_id, label=label, has_facts=has_facts)
+    return None, None, (jsonify({"error": f"No set {set_ref} in {project_id}.", "reason": "annotation_set_not_found"}), 404)
+  filters = filters.but(annotation_sets=[s['id'] for s in sets], annotation_set=set_id, label=label, has_annotations=has_annotations)
   return filters, sets, None
 
 
@@ -227,7 +227,7 @@ def list_inputs():
     return error_response(e)
   if forbidden := require_project_access(None, project_id, 'project.read'):
     return forbidden
-  filters, sets, error = with_fact_filters(filters, project_id)
+  filters, sets, error = with_annotation_filters(filters, project_id)
   if error:
     return error
   from .. import embeddings
@@ -250,21 +250,21 @@ def list_inputs():
                               with_page=not (only_folders or only_metadata), cached=True)
   # which batch-file filters were applied: scripts check it, servers before them ignored `only`/`exclude` (qaboard.inputs.find)
   matched = [name for name in ('only', 'exclude') if getattr(filters, name)]
-  # how many facts each input has, in the sets shown (the one filtered by, else those the user sees)
-  inputs = with_fact_counts([serialize_input(row, project_id) for row in found['inputs']], filters.counted_sets())
+  # how many annotations each input has, in the sets shown (the one filtered by, else those the user sees)
+  inputs = with_annotation_counts([serialize_input(row, project_id) for row in found['inputs']], filters.counted_sets())
   return jsonify({**with_set_names(found, sets), "inputs": inputs, "limit": limit, "offset": offset, "matched": matched,
                   # the web app offers smart search where it's on: on the server, for this project (smart_search.projects)
                   "smart_search": embeddings.for_project(project_id)})
 
 
 def with_set_names(found: dict, sets: List[dict]) -> dict:
-  """`found` (catalog.list_inputs) with the names and public ids of the sets its facts' facet counts, sorted by name"""
-  if found.get('fact_sets') is None:
+  """`found` (catalog.list_inputs) with the names and public ids of the sets its annotations' facet counts, sorted by name"""
+  if found.get('annotation_sets') is None:
     return found
   by_id = {s['id']: s for s in sets}
-  return {**found, "fact_sets": sorted(
+  return {**found, "annotation_sets": sorted(
     ({"id": s['id'], "public_id": by_id[s['id']].get('public_id'), "name": by_id[s['id']]['name'], "count": s['count']}
-     for s in found['fact_sets'] if s['id'] in by_id),
+     for s in found['annotation_sets'] if s['id'] in by_id),
     key=lambda s: (s['name'] or '', s['id']))}
 
 
@@ -348,12 +348,12 @@ def smart_search(project_id: str, filters, sets: List[dict], ask: str, similar: 
   score_of = dict(zip(page_ids, scores[offset:offset + limit].tolist()))
   rows = catalog.inputs_by_ids(scope, page_ids)
   facets = {"total": None, "databases": None, "folders": None, "root": None, "location": None, "here": None, "metadata": None, "dates": None,
-                  "fact_sets": None, "labels": None}
+                  "annotation_sets": None, "labels": None}
   if with_facets:
     found = catalog.list_inputs(scope, filters, with_facets=True, with_page=False, cached=True)
     facets = {key: value for key, value in with_set_names(found, sets).items() if key != 'inputs'}
   matched = [name for name in ('only', 'exclude') if getattr(filters, name)]
-  inputs = with_fact_counts([serialize_input(row, project_id) for row in rows], filters.counted_sets())
+  inputs = with_annotation_counts([serialize_input(row, project_id) for row in rows], filters.counted_sets())
   return jsonify({
     **facets,
     # the ranked inputs, not every match: those without an embedding aren't in the list
@@ -381,7 +381,7 @@ def list_metadata_values():
     return error_response(e)
   if forbidden := require_project_access(None, project_id, 'project.read'):
     return forbidden
-  filters, _, error = with_fact_filters(filters, project_id)
+  filters, _, error = with_annotation_filters(filters, project_id)
   if error:
     return error
   return jsonify(catalog.metadata_values(readable_scope(project_id), filters, key, search))
@@ -587,7 +587,7 @@ def not_read_of(row, file: dict) -> Optional[dict]:
 
 
 # (path, mtime) of files whose header said no size (formats only site decoders read): not read again for it, by
-# GET /inputs/<id>/facts nor by thumbnails (which then decode them once: sizes_unknown). Per process.
+# GET /inputs/<id>/annotations nor by thumbnails (which then decode them once: sizes_unknown). Per process.
 probes_failed: set = set()
 
 
@@ -865,7 +865,7 @@ def check_files():
   # project's developers, who curate its inputs. Thumbnails still record what they find, one input at a time
   if forbidden := require_project_access(None, project_id, 'collections.write'):
     return forbidden
-  filters, _, error = with_fact_filters(filters, project_id)
+  filters, _, error = with_annotation_filters(filters, project_id)
   if error:
     return error
   import time

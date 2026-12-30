@@ -436,7 +436,7 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
     context = replace(run_context, input_path=input_path, database=database, collection=entry.ref, collection_version=collection.version, collection_id=collection.id)
     if region := region_of(input_.region):
       # a member about a region of its input (a crop): the run's (RunContext.annotation), another run than the input's
-      context = replace(context, extra_parameters={**context.extra_parameters, INPUT_REGION: region}, annotation=annotation_of(input_.region))
+      context = replace(context, extra_parameters={**context.extra_parameters, INPUT_REGION: region}, annotation=annotation_of(input_.region, input_.annotation))
     contexts.append(context)
   if only or exclude or 'QA_BATCH_ALWAYS_GET_METADATA' in os.environ:
     for context, metadata in zip(contexts, filter_metadata(contexts, qatools_config), strict=True):

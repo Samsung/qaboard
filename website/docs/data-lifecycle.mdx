@@ -114,7 +114,7 @@ qaboard.collections.create("street/cyclists", cyclists)
 for item in cyclists:
     x, y, w, h = (item.region[key] for key in "xywh")    # in the pixels of the photo as shown: turn it upright first
     crop = ImageOps.exif_transpose(Image.open(item.absolute_path)).crop((x, y, x + w, y + h))
-    print(crop.size, item.region["annotation"]["labels"], item.region["annotation"].get("description"))
+    print(crop.size, item.annotation["labels"], item.annotation.get("description"))
 ```
 
 - **Several sets**: names or patterns, `find(["labels/road-users", "noise/*"])`. Without any, `find()` gives those of every set you see, but the archived.
@@ -152,7 +152,7 @@ for item in qaboard.collections.get("night/hard-cases@2"):
     print(item.absolute_path, item.metadata, item.sidecars)
 ```
 
-For a [region of an input](/docs/user-guide/annotations#crops), `item.region` says which, [with its labels](#regions), else it's `None`.
+For a [region of an input](/docs/user-guide/annotations#crops), `item.region` says which, else it's `None`. `item.annotation` has [its labels](#regions).
 `item.absolute_path` is the path on the machine that runs the script: on Windows, your site's path mappings turn
 `/mnt/data/...` into the share's path. `item.database` and `item.path` are the input's name in QA-Board, the same
 everywhere.
@@ -246,40 +246,39 @@ for box in coco["annotations"]:
     # QA-Board keeps 1/100th of a pixel
     labels[box["image_id"]][box["id"]] = [*(round(v, 2) for v in box["bbox"]), names[box["category_id"]]]
 
-made = call("POST", "fact-sets", ok=(201, 409),
+made = call("POST", "annotation-sets", ok=(201, 409),
             json={"project": PROJECT, "name": SET, "color": "#32a467"})
 set_id = made.get("set", made)["id"]    # 409: the set exists, and the answer has it
 
 def fields(box_id, box):
     # keeps the box as imported: to find it next time, and see what changed since
-    return {"project": PROJECT, "region": dict(zip("xywh", box)), "key": box[4],
-            "value": {"attributes": {"coco": {"id": box_id, "box": box}}}}
+    return {"project": PROJECT, "region": dict(zip("xywh", box)), "labels": [box[4]],
+            "attributes": {"coco": {"id": box_id, "box": box}}}
 
 done = defaultdict(int)
 # finds the images in QA-Board, or registers them
 paths = [f"{IMAGES}/{image['file_name']}" for image in coco["images"]]
 for image, item in zip(coco["images"], qaboard.inputs.add(paths, project=PROJECT)):
     boxes = labels[image["id"]]
-    seen = call("GET", f"inputs/{item.id}/facts", params={"project": PROJECT, "sets": set_id})
-    for fact in seen["facts"]:
-        value = fact["value"] or {}
-        imported = value.get("attributes", {}).get("coco")
+    seen = call("GET", f"inputs/{item.id}/annotations", params={"project": PROJECT, "sets": set_id})
+    for annotation in seen["annotations"]:
+        imported = (annotation["attributes"] or {}).get("coco")
         if not imported:
             continue    # someone drew it
         box = boxes.pop(imported["id"], None)
-        now = [*(fact["region"][k] for k in "xywh"), fact["key"]]
-        if now != imported["box"] or list(value) != ["attributes"]:
+        now = [*(annotation["region"][k] for k in "xywh"), *annotation["labels"]]
+        if now != imported["box"] or annotation["description"] or annotation["color"]:
             done["changed in QA-Board, left as they are"] += 1
         elif box is None:
-            call("DELETE", f"facts/{fact['id']}",
-                 params={"project": PROJECT, "version": fact["version"]})
+            call("DELETE", f"annotations/{annotation['id']}",
+                 params={"project": PROJECT, "version": annotation["version"]})
             done["deleted"] += 1
         elif box != now:
-            call("PATCH", f"facts/{fact['id']}",
-                 json={**fields(imported["id"], box), "version": fact["version"]})
+            call("PATCH", f"annotations/{annotation['id']}",
+                 json={**fields(imported["id"], box), "version": annotation["version"]})
             done["updated"] += 1
     for box_id, box in boxes.items():
-        call("POST", f"inputs/{item.id}/facts",
+        call("POST", f"inputs/{item.id}/annotations",
              json={**fields(box_id, box), "set": set_id, "method": "import"})
         done["added"] += 1
 print(dict(done) or "nothing to change")

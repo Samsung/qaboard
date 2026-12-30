@@ -46,8 +46,8 @@ export const useAnnotationGroups = project => {
   const queryClient = useQueryClient();
   const query = useQuery(annotationGroupsQuery(project));
   const refresh = () => {
-    queryClient.invalidateQueries({ queryKey: ['fact-sets'] });
-    queryClient.invalidateQueries({ queryKey: ['input-facts'] });
+    queryClient.invalidateQueries({ queryKey: ['annotation-sets'] });
+    queryClient.invalidateQueries({ queryKey: ['input-annotations'] });
     // the run viewers' QA-Board annotations, and whether they ask for them (regionProviders.js)
     queryClient.invalidateQueries({ queryKey: ['image-regions', 'annotations-qaboard'] });
     queryClient.invalidateQueries({ queryKey: ['annotated-inputs'] });
@@ -189,13 +189,13 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     const archived = new Set(groups.filter(group => group.archived).map(group => group.id));
     for (const [queryKey, pages] of queryClient.getQueriesData({ queryKey: ['inputs'] })) {
       if (!pages?.pages) continue;
-      const only = queryKey[2]?.fact_set;
+      const only = queryKey[2]?.annotation_set;
       const count = now.filter(a => only ? only === a.set_public_id || only === String(a.group) : !archived.has(a.group)).length;
       queryClient.setQueryData(queryKey, {
-        ...pages, pages: pages.pages.map(page => page?.inputs ? { ...page, inputs: page.inputs.map(i => String(i.id) === String(input_id) ? { ...i, facts: count } : i) } : page),
+        ...pages, pages: pages.pages.map(page => page?.inputs ? { ...page, inputs: page.inputs.map(i => String(i.id) === String(input_id) ? { ...i, annotations: count } : i) } : page),
       });
     }
-    queryClient.invalidateQueries({ queryKey: ['fact-sets'] });
+    queryClient.invalidateQueries({ queryKey: ['annotation-sets'] });
     // the run viewers' QA-Board annotations (regionProviders.js)
     queryClient.invalidateQueries({ queryKey: ['image-regions', 'annotations-qaboard'] });
     queryClient.invalidateQueries({ queryKey: ['annotated-inputs'] });
@@ -320,7 +320,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
   const for_each = async (picks, task) => {
     const answers = await Promise.allSettled(picks.map(task));
     const failures = answers.filter(({ status, value }) => status === 'rejected' || !value);
-    queryClient.invalidateQueries({ queryKey: ['input-facts'] });
+    queryClient.invalidateQueries({ queryKey: ['input-annotations'] });
     recount();
     refresh_inputs(queryClient, { counts: true });
     return {

@@ -15,7 +15,7 @@ fast enough for that, and learnt without a manual. Still not a labeling tool (no
 - One box per interval: it doesn't follow what moves. Another interval does.
 - `PATCH` merges, like for a `bbox`: `{region: {end: 15}}` changes the end only. `x, y, w, h` all null takes the box off. A region's
   type never changes.
-- No migration: `facts.region` and `collection_members.region` are JSON with a `type`, and clients skip the types they don't know.
+- No migration: `annotations.region` and `collection_members.region` are JSON with a `type`, and clients skip the types they don't know.
 
 **What it's called everywhere**
 - In words (`area_label`, when it has no labels): `0:12.4–0:15` (minutes:seconds, up to 3 decimals without trailing zeros, hours when there are some), then the box's
@@ -102,5 +102,5 @@ pageKeys: bool                                                       // the view
 | `webapp/src/inputs/RegionLabel.jsx`, `labelKeys.js` | the label field, its suggestions, the keys 1-9 |
 | `webapp/src/image-viewer/regionEditor.jsx`, `regionEditing.js` | boxes over a picture, and their geometry |
 | `webapp/src/viewers/timeline/` | intervals over time |
-| `backend/backend/inputs/facts.py` (`clean_region`) | what a region can be |
+| `backend/backend/inputs/annotations.py` (`clean_region`) | what a region can be |
 | `qaboard/matching.py`, `webapp/src/utils/runArea.js` | what an area is called, and which is the same |

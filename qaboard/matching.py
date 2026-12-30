@@ -248,7 +248,7 @@ INPUT_REGION = 'input_region'
 # The parameter with the annotations that the run's batch asked for (qaboard/run_annotations.py): {"sets": [...], "labels": [...]}
 INPUT_ANNOTATIONS = 'input_annotations'
 # What a region is, its `type`: a box in a picture, or some time of a sound or a video, maybe with a box
-# (docs/design/annotations-editor.md). backend/backend/inputs/facts.py checks what each has
+# (docs/design/annotations-editor.md). backend/backend/inputs/annotations.py checks what each has
 REGION_TYPES = ('bbox', 'interval')
 # seconds: 115 days, where floats still have the microseconds. Later times are refused (iterators.region_of, the server's clean_times)
 MAX_TIME = 10_000_000

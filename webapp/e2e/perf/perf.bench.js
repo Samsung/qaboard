@@ -92,8 +92,8 @@ const with_images = commit => {
 };
 const image_commits = Object.fromEntries(['c0000', 'c0001'].map(id => [id, with_images(api[`/api/v1/commit/${id}`])]));
 const sets = [1, 2, 3].map(id => ({ id, public_id: `set${id}`.padEnd(16, 'x'), name: ['truth/objects', 'noise/flat', 'review'][id - 1], color_index: id, created_by: { id: 2, user_name: 'bob' } }));
-const facts = sets.flatMap(set => Array.from({ length: 10 }, (_, i) => ({
-  id: 100 * set.id + i, set_id: set.id, key: 'car', value: null, version: 1,
+const annotations = sets.flatMap(set => Array.from({ length: 10 }, (_, i) => ({
+  id: 100 * set.id + i, set_id: set.id, labels: ['car'], version: 1,
   region: { type: 'bbox', x: 45 * i + 5, y: 80 * set.id, w: 40, h: 30, image_width: 512, image_height: 384 },
 })));
 const images_page = async (page, { annotated, turn_on }) => {
@@ -101,7 +101,7 @@ const images_page = async (page, { annotated, turn_on }) => {
   await page.route(url => /^\/api\/v1\/commit\/c000[01]$/.test(url.pathname), route => route.fulfill({ json: image_commits[new URL(route.request().url()).pathname.slice(-5)] }));
   const inputs = annotated ? Object.values(image_commits.c0000.batches.default.outputs).map(run => run.test_input_public_id) : [];
   await page.route('**/api/v1/inputs/annotated*', route => route.fulfill({ json: { inputs } }));
-  await page.route('**/api/v1/inputs/*/facts*', route => route.fulfill({ json: { sets, facts, image_width: 512, image_height: 384 } }));
+  await page.route('**/api/v1/inputs/*/annotations*', route => route.fulfill({ json: { sets, annotations, image_width: 512, image_height: 384 } }));
   await page.route('**/s/**/manifest.outputs.json', route => route.fulfill({ json: { 'image.png': { st_size: 1000, md5: route.request().url() } } }));
   await page.route('**/iiif/2/**', route => {
     const [identifier, ...request] = new URL(route.request().url()).pathname.replace(/^\/iiif\/2\//, '').split('/');

@@ -171,7 +171,7 @@ def run(context):
 - To count false alarms, don't filter by label: a pedestrian that your detector finds correctly looks like one when `annotations` only keeps cyclists.
 - Patterns like `noise/*` leave personal sets out: name yours in full to use it. Someone else who starts the batch then gets an error, unless you share it. In a script,
   [`qaboard.annotations.find()`](/docs/data-lifecycle#regions) reads your personal sets too.
-- Each annotation is a dictionary, with its `region`, `labels`, `set` and `description`: see [the context](/docs/running-your-code#useful-context-properties-reference).
+- Each annotation is a dictionary, with its `region`, `labels`, `set`, `description`, and the `attributes` a tool or a script gave it (`{"occluded": true}`): see [the context](/docs/running-your-code#useful-context-properties-reference).
 - `qa batch` asks for them once, when it starts: all its runs use the same, even if someone draws meanwhile.
 
 **A run per annotation.** With `one_run_per: annotation`, the batch makes a run for each, and none for inputs without any. `context.annotation` is the one the run is
@@ -189,7 +189,7 @@ street-crops:
 
 Until the reference runs again too, its runs were scored against other annotations. QA-Board doesn't compare their numbers, as the same code would give others: these runs are apart, in
 **Annotations changed**, and averages and the [quality gate](/docs/quality-gate) leave them out and say how many. Run the reference's batch again to compare them. Only what can change a
-score counts: regions and labels, not descriptions, colors or the set's name. For a run about a region, only the annotations that overlap it.
+score counts: regions, labels and attributes, not descriptions, colors or the set's name. For a run about a region, only the annotations that overlap it.
 
 With a run per annotation, those about an annotation that was deleted or moved stay on the commit, and count: `qa batch` says which. Use another [`--label`](/docs/using-the-qa-cli) to start afresh.
 For a test set that never moves by itself, save the regions as a [collection](#collections) instead, and pin its version.

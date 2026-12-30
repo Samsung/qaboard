@@ -1,6 +1,6 @@
 """
 Annotations are shared like the inputs they're on (docs/design/annotations.md, "Permissions"): two people in unrelated
-projects whose runs used the same file, through the API and the database. The rules alone: tests/test_facts_api.py.
+projects whose runs used the same file, through the API and the database. The rules alone: tests/test_annotations_api.py.
 """
 import pytest
 
@@ -32,53 +32,53 @@ def world(logged_in):
 
 
 def seen(client, project, input_id):
-  answer = client.get(f'/api/v1/inputs/{input_id}/facts?project={project}').get_json()
+  answer = client.get(f'/api/v1/inputs/{input_id}/annotations?project={project}').get_json()
   return [(s['name'], s['mine'], s['can_edit'], s['count']) for s in answer['sets']]
 
 
 def test_two_people_in_unrelated_projects(world):
   alice, bob, x, y = world['alice'], world['bob'], world['x.png'], world['y.png']
   # no set to make first: alice's box goes to her own, that everyone who opens the input sees
-  box = alice.post(f'/api/v1/inputs/{x}/facts', json={"project": "optics/denoise", "region": REGION, "key": "flat"})
+  box = alice.post(f'/api/v1/inputs/{x}/annotations', json={"project": "optics/denoise", "region": REGION, "labels": ["flat"]})
   assert box.status_code == 201, box.get_json()
-  other = alice.post(f'/api/v1/inputs/{y}/facts', json={"project": "optics/denoise", "region": REGION})
+  other = alice.post(f'/api/v1/inputs/{y}/annotations', json={"project": "optics/denoise", "region": REGION})
   set_id = box.get_json()['set_id']
   assert other.get_json()['set_id'] == set_id
   assert seen(bob, 'mobile/night', x) == [('alice/annotations', False, False, 1)]
-  assert [s['name'] for s in bob.get('/api/v1/fact-sets?project=mobile/night').get_json()['sets']] == ['alice/annotations']
+  assert [s['name'] for s in bob.get('/api/v1/annotation-sets?project=mobile/night').get_json()['sets']] == ['alice/annotations']
   # only on the inputs his project has, and from projects he reads
   assert bob.get('/api/v1/inputs/annotated?project=mobile/night').get_json() == {"inputs": ["x" * 16]}
-  assert bob.get(f'/api/v1/inputs/{y}/facts?project=mobile/night').status_code == 404
-  assert bob.get(f'/api/v1/facts/{other.get_json()["id"]}/history?project=mobile/night').status_code == 404
-  assert bob.get(f'/api/v1/inputs/{x}/facts?project=optics/denoise').status_code in (403, 404)
-  assert [s['count'] for s in bob.get('/api/v1/inputs?project=mobile/night&live=0').get_json()['fact_sets']] == [1]
+  assert bob.get(f'/api/v1/inputs/{y}/annotations?project=mobile/night').status_code == 404
+  assert bob.get(f'/api/v1/annotations/{other.get_json()["id"]}/history?project=mobile/night').status_code == 404
+  assert bob.get(f'/api/v1/inputs/{x}/annotations?project=optics/denoise').status_code in (403, 404)
+  assert [s['count'] for s in bob.get('/api/v1/inputs?project=mobile/night&live=0').get_json()['annotation_sets']] == [1]
 
   # he can't edit it, until she lets others
-  mine = {"set": set_id, "project": "mobile/night", "region": REGION, "key": "sign"}
-  edit = {"version": 1, "key": "dark", "project": "mobile/night"}
-  assert bob.post(f'/api/v1/inputs/{x}/facts', json=mine).get_json()['reason'] == 'not_allowed'
-  assert bob.patch(f'/api/v1/facts/{box.get_json()["id"]}', json=edit).get_json()['reason'] == 'not_allowed'
-  assert bob.patch(f'/api/v1/fact-sets/{set_id}', json={"others_can_edit": True, "project": "mobile/night"}).status_code == 403
-  assert alice.patch(f'/api/v1/fact-sets/{set_id}', json={"others_can_edit": True, "project": "optics/denoise"}).status_code == 200
-  assert bob.post(f'/api/v1/inputs/{x}/facts', json=mine).status_code == 201
-  assert bob.patch(f'/api/v1/facts/{box.get_json()["id"]}', json=edit).status_code == 200
+  mine = {"set": set_id, "project": "mobile/night", "region": REGION, "labels": ["sign"]}
+  edit = {"version": 1, "labels": ["dark"], "project": "mobile/night"}
+  assert bob.post(f'/api/v1/inputs/{x}/annotations', json=mine).get_json()['reason'] == 'not_allowed'
+  assert bob.patch(f'/api/v1/annotations/{box.get_json()["id"]}', json=edit).get_json()['reason'] == 'not_allowed'
+  assert bob.patch(f'/api/v1/annotation-sets/{set_id}', json={"others_can_edit": True, "project": "mobile/night"}).status_code == 403
+  assert alice.patch(f'/api/v1/annotation-sets/{set_id}', json={"others_can_edit": True, "project": "optics/denoise"}).status_code == 200
+  assert bob.post(f'/api/v1/inputs/{x}/annotations', json=mine).status_code == 201
+  assert bob.patch(f'/api/v1/annotations/{box.get_json()["id"]}', json=edit).status_code == 200
   # its boxes, not the set
   for fields in ({"kind": "project"}, {"archived": True}, {"name": "bob/mine"}, {"color": "red"}):
-    assert bob.patch(f'/api/v1/fact-sets/{set_id}', json={**fields, "project": "mobile/night"}).get_json()['reason'] == 'not_the_owner', fields
+    assert bob.patch(f'/api/v1/annotation-sets/{set_id}', json={**fields, "project": "mobile/night"}).get_json()['reason'] == 'not_the_owner', fields
 
   # a name everyone sees is taken for him too, and the answer says by whom
-  taken = bob.post('/api/v1/fact-sets', json={"project": "mobile/night", "name": "alice/annotations"})
+  taken = bob.post('/api/v1/annotation-sets', json={"project": "mobile/night", "name": "alice/annotations"})
   assert taken.status_code == 409 and taken.get_json()['set']['created_by']['user_name'] == 'alice'
-  assert bob.post('/api/v1/fact-sets', json={"project": "mobile/night", "name": "alice/annotations", "kind": "personal"}).status_code == 201
+  assert bob.post('/api/v1/annotation-sets', json={"project": "mobile/night", "name": "alice/annotations", "kind": "personal"}).status_code == 201
 
   # she restricts it to her project: bob's page changes, his box too. An admin still helps
-  annotators = alice.get(f'/api/v1/fact-sets/{set_id}?project=optics/denoise').get_json()['annotators']
+  annotators = alice.get(f'/api/v1/annotation-sets/{set_id}?project=optics/denoise').get_json()['annotators']
   assert sorted((a['user']['user_name'], a['count']) for a in annotators) == [('alice', 2), ('bob', 1)]
-  assert alice.patch(f'/api/v1/fact-sets/{set_id}', json={"kind": "project", "project": "optics/denoise"}).get_json()['project'] == 'optics/denoise'
+  assert alice.patch(f'/api/v1/annotation-sets/{set_id}', json={"kind": "project", "project": "optics/denoise"}).get_json()['project'] == 'optics/denoise'
   assert seen(bob, 'mobile/night', x) == [] and bob.get('/api/v1/inputs/annotated?project=mobile/night').get_json() == {"inputs": []}
-  assert bob.get('/api/v1/inputs?project=mobile/night&live=0').get_json()['fact_sets'] == []
+  assert bob.get('/api/v1/inputs?project=mobile/night&live=0').get_json()['annotation_sets'] == []
   assert seen(alice, 'optics/denoise', x) == [('alice/annotations', True, True, 2)]
-  assert world['root'].patch(f'/api/v1/fact-sets/{set_id}', json={"kind": "everyone", "project": "optics/denoise"}).status_code == 200
+  assert world['root'].patch(f'/api/v1/annotation-sets/{set_id}', json={"kind": "everyone", "project": "optics/denoise"}).status_code == 200
   assert seen(bob, 'mobile/night', x) == [('alice/annotations', False, True, 2)]
 
 
@@ -86,25 +86,25 @@ def test_intervals(world):
   """Some time of a video: added, moved, given a box and back, restored; collections made of them follow"""
   alice, x = world['alice'], world['x.png']
   time, project = {"type": "interval", "start": 1.5, "end": 4.0}, {"project": "optics/denoise"}
-  fact = alice.post(f'/api/v1/inputs/{x}/facts', json={**project, "region": time, "key": "horn"}).get_json()
-  assert fact['region'] == time
-  members = [{"input": x, "region": {**fact['region'], "fact": fact['public_id']}}, {"input": x, "region": {**time, "end": 9}}]
+  annotation = alice.post(f'/api/v1/inputs/{x}/annotations', json={**project, "region": time, "labels": ["horn"]}).get_json()
+  assert annotation['region'] == time
+  members = [{"input": x, "region": {**annotation['region'], "annotation": {"id": annotation['public_id']}}}, {"input": x, "region": {**time, "end": 9}}]
   made = alice.post('/api/v1/collections', json={**project, "name": "horns", "inputs": members, "shared": False})
   assert made.status_code == 201, made.get_json()
   url = f"/api/v1/collections/{made.get_json()['public_id']}"
 
   def edit(version, region):
-    response = alice.patch(f"/api/v1/facts/{fact['id']}", json={**project, "version": version, "region": region})
+    response = alice.patch(f"/api/v1/annotations/{annotation['id']}", json={**project, "version": version, "region": region})
     return response.get_json().get('region') or response.get_json()['reason']
   assert edit(1, {"end": 5}) == {**time, "end": 5.0}
   assert edit(2, {"end": 1}) == edit(2, {"type": "bbox"}) == 'invalid_region'
   boxed = {**time, "end": 5.0, "x": 1, "y": 2, "w": 3, "h": 4}
   assert edit(2, {k: boxed[k] for k in 'xywh'}) == boxed
   assert edit(3, dict.fromkeys('xywh')) == {**time, "end": 5.0}
-  history = alice.get(f"/api/v1/facts/{fact['id']}/history?project=optics/denoise").get_json()['changes']
+  history = alice.get(f"/api/v1/annotations/{annotation['id']}/history?project=optics/denoise").get_json()['changes']
   assert [change['action'] for change in history].count('update') == 3
-  assert alice.delete(f"/api/v1/facts/{fact['id']}?version=4&project=optics/denoise").status_code == 200
-  restored = alice.post(f"/api/v1/facts/{fact['id']}/restore", json={**project, "version": 5})
+  assert alice.delete(f"/api/v1/annotations/{annotation['id']}?version=4&project=optics/denoise").status_code == 200
+  restored = alice.post(f"/api/v1/annotations/{annotation['id']}/restore", json={**project, "version": 5})
   assert restored.status_code == 200 and restored.get_json()['region'] == {**time, "end": 5.0}
 
   assert alice.get(f'{url}/changed-regions').get_json()['counts'] == {"moved": 1}
@@ -118,16 +118,16 @@ def test_intervals(world):
 def test_a_collections_regions_follow_their_annotations(world):
   """A set of regions says which were corrected since, and takes them as they are in a new version"""
   alice, x = world['alice'], world['x.png']
-  boxes = [alice.post(f'/api/v1/inputs/{x}/facts', json={"project": "optics/denoise", "region": {**REGION, "x": n}, "key": "truk"}).get_json() for n in (1, 10, 20)]
-  crop = lambda box: {"input": x, "region": {**{k: box['region'][k] for k in ('x', 'y', 'w', 'h', 'image_width', 'image_height')}, "fact": box['public_id']}}
+  boxes = [alice.post(f'/api/v1/inputs/{x}/annotations', json={"project": "optics/denoise", "region": {**REGION, "x": n}, "labels": ["truk"]}).get_json() for n in (1, 10, 20)]
+  crop = lambda box: {"input": x, "region": {**{k: box['region'][k] for k in ('x', 'y', 'w', 'h', 'image_width', 'image_height')}, "annotation": {"id": box['public_id']}}}
   made = alice.post('/api/v1/collections', json={"project": "optics/denoise", "name": "cars", "inputs": [crop(box) for box in boxes], "shared": False})
   assert made.status_code == 201, made.get_json()
   url = f"/api/v1/collections/{made.get_json()['public_id']}"
   assert alice.get(f'{url}/changed-regions').get_json() == {"version": 1, "total": 0, "counts": {}, "regions": []}
 
-  edit = lambda box, **fields: alice.patch(f"/api/v1/facts/{box['id']}", json={"version": 1, "project": "optics/denoise", **fields})
-  assert edit(boxes[0], key='car').status_code == 200 and edit(boxes[1], region={"x": 12}, key='car').status_code == 200
-  assert alice.delete(f"/api/v1/facts/{boxes[2]['id']}?version=1&project=optics/denoise").status_code == 200
+  edit = lambda box, **fields: alice.patch(f"/api/v1/annotations/{box['id']}", json={"version": 1, "project": "optics/denoise", **fields})
+  assert edit(boxes[0], labels=['car']).status_code == 200 and edit(boxes[1], region={"x": 12}, labels=['car']).status_code == 200
+  assert alice.delete(f"/api/v1/annotations/{boxes[2]['id']}?version=1&project=optics/denoise").status_code == 200
   assert alice.get(f'{url}/changed-regions').get_json()['counts'] == {"relabeled": 2, "moved": 1, "deleted": 1}
   saved = alice.post(f'{url}/versions', json={"base_version": 1, "update_regions": True})
   assert saved.status_code == 201, saved.get_json()
@@ -143,7 +143,7 @@ def test_a_collections_regions_follow_their_annotations(world):
 def test_the_name_of_an_archived_set(world):
   """Archived, "Only me": a set seen by everyone doesn't take its name silently. It's offered back, to its owner only"""
   alice, bob = world['alice'], world['bob']
-  sets = '/api/v1/fact-sets'
+  sets = '/api/v1/annotation-sets'
   mine = alice.post(sets, json={"project": "optics/denoise", "name": "isp/private", "kind": "personal"}).get_json()
   assert alice.patch(f"{sets}/{mine['public_id']}", json={"archived": True, "project": "optics/denoise"}).status_code == 200
   again = alice.post(sets, json={"project": "optics/denoise", "name": "isp/private"})
@@ -160,19 +160,19 @@ def test_the_name_of_an_archived_set(world):
 
 def test_find_the_annotations_of_files(world):
   """
-  POST /facts/find, through the API and the database. Private projects: what bob finds is what he sees on each input, and a file his
+  POST /annotations/find, through the API and the database. Private projects: what bob finds is what he sees on each input, and a file his
   project never ran on says nothing to a viewer
   """
   alice, bob, x, y = world['alice'], world['bob'], world['x.png'], world['y.png']
   for input_id, key in ((y, 'dark'), (x, 'flat'), (x, 'dark')):
-    assert alice.post(f'/api/v1/inputs/{input_id}/facts', json={"project": "optics/denoise", "region": REGION, "key": key}).status_code == 201
+    assert alice.post(f'/api/v1/inputs/{input_id}/annotations', json={"project": "optics/denoise", "region": REGION, "labels": [key]}).status_code == 201
 
   def found(client, project, **body):
-    answer = client.post('/api/v1/facts/find', json={"project": project, **body})
+    answer = client.post('/api/v1/annotations/find', json={"project": project, **body})
     assert answer.status_code == 200, answer.get_json()
     data = answer.get_json()
     paths = {i['id']: i['path'] for i in data['inputs']}
-    return [(paths[f['input_id']], f['key']) for f in data['facts']], data['missing'], data['next']
+    return [(paths[f['input_id']], f['labels'][0]) for f in data['annotations']], data['missing'], data['next']
   mine = [('x.png', 'flat'), ('x.png', 'dark'), ('y.png', 'dark')]
   assert found(alice, 'optics/denoise') == (mine, [], None)
   first, _, after = found(alice, 'optics/denoise', limit=2)
@@ -184,13 +184,13 @@ def test_find_the_annotations_of_files(world):
   assert found(bob, 'mobile/night', inputs=files) == (mine[:2], [], None)
   assert found(alice, 'optics/denoise', inputs=files[:1]) == (mine[2:], [], None)
   # nor where it is, from the id of one of its annotations
-  hidden = alice.get(f'/api/v1/inputs/{y}/facts?project=optics/denoise').get_json()['facts'][0]['public_id']
-  assert bob.post('/api/v1/facts/find', json={"project": "mobile/night", "after": hidden}).get_json()['reason'] == 'invalid_after'
-  assert bob.post('/api/v1/facts/find', json={"project": "optics/denoise"}).status_code in (403, 404)
+  hidden = alice.get(f'/api/v1/inputs/{y}/annotations?project=optics/denoise').get_json()['annotations'][0]['public_id']
+  assert bob.post('/api/v1/annotations/find', json={"project": "mobile/night", "after": hidden}).get_json()['reason'] == 'invalid_after'
+  assert bob.post('/api/v1/annotations/find', json={"project": "optics/denoise"}).status_code in (403, 404)
 
   # her set for her project only: not even its name
-  set_id = alice.get('/api/v1/fact-sets?project=optics/denoise').get_json()['sets'][0]['id']
-  assert alice.patch(f'/api/v1/fact-sets/{set_id}', json={"kind": "project", "project": "optics/denoise"}).status_code == 200
+  set_id = alice.get('/api/v1/annotation-sets?project=optics/denoise').get_json()['sets'][0]['id']
+  assert alice.patch(f'/api/v1/annotation-sets/{set_id}', json={"kind": "project", "project": "optics/denoise"}).status_code == 200
   assert found(bob, 'mobile/night', sets=['alice/annotations'], inputs=files) == ([], ['alice/annotations'], None)
 
 
@@ -201,17 +201,17 @@ def test_the_tokens_of_batches_read_annotations(world, make_client):
   from backend.database import db_session
   from backend.models import RoleGrant, User
   alice, x, y = world['alice'], world['x.png'], world['y.png']
-  assert alice.post(f'/api/v1/inputs/{y}/facts', json={"project": "optics/denoise", "region": REGION, "key": "dark"}).status_code == 201
+  assert alice.post(f'/api/v1/inputs/{y}/annotations', json={"project": "optics/denoise", "region": REGION, "labels": ["dark"]}).status_code == 201
   bob = User.query.filter_by(user_name='bob').one()
   RoleGrant.query.filter_by(subject_type='user', subject_id=bob.id).update({"role": "developer"})
   _, secret = tokens.mint(bob, name="Batch", scopes=['read', 'ingest'], kind='batch', projects=['mobile/night'],
                           expires_at=tokens.utcnow() + datetime.timedelta(days=1), data={"project": "mobile/night"})
   db_session.commit()
   client, headers = make_client(), {"Authorization": f"Bearer {secret}"}
-  assert client.get('/api/v1/fact-sets?project=mobile/night', headers=headers).status_code == 200
-  assert client.get(f'/api/v1/inputs/{x}/facts?project=mobile/night', headers=headers).status_code == 200
+  assert client.get('/api/v1/annotation-sets?project=mobile/night', headers=headers).status_code == 200
+  assert client.get(f'/api/v1/inputs/{x}/annotations?project=mobile/night', headers=headers).status_code == 200
   # the first run on a file: its annotations are there before the project has a result on it, as the batch will send one
-  answer = client.post('/api/v1/facts/find', headers=headers, json={"project": "mobile/night", "inputs": [{"database": "/data", "path": "y.png"}]})
-  assert answer.status_code == 200 and [f['key'] for f in answer.get_json()['facts']] == ['dark']
-  assert client.post('/api/v1/facts/find', headers=headers, json={"project": "optics/denoise"}).status_code == 403
-  assert client.post(f'/api/v1/inputs/{x}/facts', headers=headers, json={"project": "mobile/night", "region": REGION}).get_json()['reason'] == 'batch_token_limited'
+  answer = client.post('/api/v1/annotations/find', headers=headers, json={"project": "mobile/night", "inputs": [{"database": "/data", "path": "y.png"}]})
+  assert answer.status_code == 200 and [f['labels'][0] for f in answer.get_json()['annotations']] == ['dark']
+  assert client.post('/api/v1/annotations/find', headers=headers, json={"project": "optics/denoise"}).status_code == 403
+  assert client.post(f'/api/v1/inputs/{x}/annotations', headers=headers, json={"project": "mobile/night", "region": REGION}).get_json()['reason'] == 'batch_token_limited'
