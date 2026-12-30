@@ -102,6 +102,16 @@ const viewers = {
     adapter: '../csv-viewer.jsx',
     lazy: { file: '../OutputViewer.jsx', specifier: './csv-viewer' },
   },
+  binary: {
+    sources: import.meta.glob(['../binary/*.{js,jsx}', '!../binary/playground.jsx'], { query: '?raw', import: 'default', eager: true }),
+    css: stylesheets('binary'),
+    packages: ['react', '@blueprintjs/core', '../../image-viewer', '../../image-viewer/colormaps'],
+    prefixes: ['qa-binary'],
+    adapter: '../binary-viewer.jsx',
+    // reads runs' files by ranges (binaryFile.js)
+    shared: ['binary/source'],
+    lazy: { file: '../OutputViewer.jsx', specifier: './binary-viewer' },
+  },
   parallel: {
     sources: import.meta.glob(['../parallel/*.{js,jsx}', '!../parallel/playground.jsx'], { query: '?raw', import: 'default', eager: true }),
     css: stylesheets('parallel'),

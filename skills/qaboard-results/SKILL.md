@@ -70,7 +70,7 @@ A change is better when its runs beat the *same* runs on the reference, not when
 
 When the `qaboard` MCP server is connected (`qa mcp`, https://samsung.github.io/qaboard/docs/mcp), its tools do the
 steps below for you: `compare` (step 3-4, with the tests that moved most and a sign test), `failures` (failed runs
-grouped by error, new or not, then those that only miss their targets), `look_at_output` (a run's image next to the reference's, crops of where they differ, or
+grouped by error, new or not, then those that only miss their targets), `look_at_output` (a run's image next to the reference's, crops of where they differ, binary files: give `layout` when you know how the code writes them, or
 a text diff), `look_at_run` (all of one run: metrics, parameters, log, files), `tuning_results` (which values were best, what each
 parameter does), `find_runs` (runs across commits, by input, parameter or metric), `compare_files` (the same for any two files, by path or URL: no run needed), `metric_history`, `check_gate` (step 2), `my_work` (what the person, or with `person` a colleague, ran lately, not the CI's).
 Still run the batch (step 1) and report with the links they give. When the person should start a tuning

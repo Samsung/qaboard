@@ -157,6 +157,7 @@
   "mcp_app_views": {
     "value": [
       "batch",
+      "binary",
       "commits",
       "compare",
       "failures",

@@ -73,7 +73,7 @@ class OutputType:
       return FORMATS[self.kind].label
     if self.kind == 'other':
       return f"type {code(self.declared)}"
-    return '' if self.kind == 'binary' else self.kind
+    return '' if self.kind == 'binary' and not self.declared else self.kind
 
 
 def declared_kind(declared: str) -> str:
@@ -85,7 +85,7 @@ def declared_kind(declared: str) -> str:
   if declared == 'benchmarks' or declared.startswith('benchmarks/'):
     return 'benchmarks'
   kinds = {'plotly/json': 'plotly', 'junit/xml': 'junit', 'series': 'series', 'media': 'media', '6dof/txt': 'trajectory', 'events': 'events',
-           'text': 'text', 'text/plain': 'text', 'text/html': 'text', 'csv': 'text', 'text/csv': 'text', 'plotly/html': 'text'}
+           'binary': 'binary', 'text': 'text', 'text/plain': 'text', 'text/html': 'text', 'csv': 'text', 'text/csv': 'text', 'plotly/html': 'text'}
   # audio, video, point clouds, bit-accuracy...: viewers of the web app, nothing a model reads here
   return kinds.get(declared, 'other')
 
@@ -94,7 +94,7 @@ def declared_kind(declared: str) -> str:
 # (video/mp4, flame/folded...). Both are tested on tests/fixtures/file-types.json. `qa doctor` warns about others.
 VIEWER_TYPES = (
   'image/*', 'video/*', 'text', 'text/plain', 'text/html', 'csv', 'text/csv', 'plotly/json', 'plotly/html', 'flame/json',
-  'junit/xml',
+  'junit/xml', 'binary',
   'benchmarks', 'series', 'media', 'events', 'transcript', 'audio', 'recording', 'volume/nifti', 'field',
   'pointcloud/pcd', 'pointcloud/ply', 'pointcloud/las', 'pointcloud/txt', '6dof/txt', 'files/bit-accuracy',
 )
@@ -151,10 +151,13 @@ def visualizations_of(project_data: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def declared_type(path: str, visualizations: Sequence[Dict[str, Any]]) -> Optional[str]:
-  for view in visualizations:
-    if isinstance(view.get('type'), str) and isinstance(view.get('path'), str) and path_matches(view['path'], path):
-      return view['type']
-  return None
+  view = declared_view(path, visualizations)
+  return view['type'] if view else None
+
+
+def declared_view(path: str, visualizations: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+  """The first visualization of qaboard.yaml that says the file's type, with its other options"""
+  return next((view for view in visualizations if isinstance(view.get('type'), str) and isinstance(view.get('path'), str) and path_matches(view['path'], path)), None)
 
 
 # The tokens of path-to-regexp 1.x, which reads visualizations' paths in the web app (matchPath, webapp/src/router.js):

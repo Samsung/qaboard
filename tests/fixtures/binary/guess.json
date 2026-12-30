@@ -1,0 +1,56 @@
+{
+ "gray.u8.bin": {
+  "kind": "image",
+  "layout": "uint8 160x120"
+ },
+ "rgb.u8.bin": {
+  "kind": "image",
+  "layout": "uint8 160x120 rgb"
+ },
+ "sensor.u12.bin": {
+  "kind": "image",
+  "layout": "uint16 160x120"
+ },
+ "header.u12be.bin": {
+  "kind": "image",
+  "layout": "uint16be 160x120 +16"
+ },
+ "depth.f32.bin": {
+  "kind": "image",
+  "layout": "float32 160x120"
+ },
+ "bayer.u12.bin": {
+  "kind": "image",
+  "layout": "uint16 160x120 rggb"
+ },
+ "packed.raw10.bin": {
+  "kind": "image",
+  "layout": "raw10 160x120"
+ },
+ "video.nv12.bin": {
+  "kind": "image",
+  "layout": "uint8 160x120 nv12"
+ },
+ "noise_64x48_u16.bin": {
+  "kind": "image",
+  "layout": "uint16 64x48"
+ },
+ "sound.i16.bin": {
+  "kind": "numbers",
+  "layout": "int16"
+ },
+ "weights.f32.bin": {
+  "kind": "numbers",
+  "layout": "float32"
+ },
+ "points.bin": {
+  "kind": "records",
+  "stride": 24
+ },
+ "random.bin": {
+  "kind": "compressed"
+ },
+ "zeros.bin": {
+  "kind": "constant"
+ }
+}

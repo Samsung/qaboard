@@ -217,12 +217,18 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
     selection = evidence.select(a, url, project, commit, label, reference, reference_label)
     return answered(evidence.compare(a, selection, metrics, top))
 
+  BinaryLayout = Annotated[Optional[str], Field(description=(
+    "For binary files, how to read them when the guess is wrong: `<type> <width>x<height>[x<channels>] [+<bytes to skip>] [stride=<bytes per row>] [rgb|bgr|rggb|nv12...] "
+    "[planar] [transpose] [flip]`, e.g. `uint16 640x480 +32`, `float32be 512x512x3 planar`, `raw10 4000x3000 rggb` (find the sizes in the code that writes the file); "
+    "or its C struct, e.g. `uint32_t id; float x, y;`."))]
+  Part = Annotated[Optional[List[int]], Field(description="Only these bytes of a binary file, [start, end[, in base64.", min_length=2, max_length=2)]
+
   @app_tool(name='look_at_output', title='Look at an output', annotations=read_only, description=(
     "Shows a run's output next to the reference run's, by its type, like the web app's viewers: images (any format the "
     "web app shows, e.g. 16-bit TIFF, RAW) as PNG with crops of where they differ most; benchmarks (each benchmark's "
     "change, with the harness's spread), flame graphs (functions whose share of time changed most), series such as "
     "training curves (last/min/max), test reports (JUnit XML, go test -json, TRX, CTRF, TAP: broken, fixed, still failing, new, removed), Plotly figures and "
-    "logged media, events (what went wrong and when); text files (log.txt too) as a diff. Without `path`, lists the run's files and their types, the "
+    "logged media, events (what went wrong and when); text files (log.txt too) as a diff; any binary file (a matrix dumped by C code, structs, firmware...): what it may be, what changed in a sentence, and matrices as images. Without `path`, lists the run's files and their types, the "
     "changed ones first. Run ids come from compare and failures: pass the `reference_run_id` they give, so that the "
     "reference is the one compared."))
   @guarded
@@ -235,8 +241,9 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
       where: Annotated[Literal['differences', 'whole'], Field(description="For images: `differences` (the whole image, then crops of where they differ most) or `whole`.")] = 'differences',
       region: Annotated[Optional[List[int]], Field(description="For images: only this region, [x, y, width, height] in pixels.", min_length=4, max_length=4)] = None,
       max_size: Annotated[int, Field(description="Largest side of the images returned, in pixels.", ge=128, le=2048)] = 768,
-      top: Annotated[int, Field(description="How many rows of a compared output to show (benchmarks, functions, tests...), the biggest changes first.", ge=1, le=50)] = 10):
-    return answered(evidence.look_at_output(apis(), run_id, path, reference_run_id, compare_with_reference, reference, where, region, max_size, top))
+      top: Annotated[int, Field(description="How many rows of a compared output to show (benchmarks, functions, tests...), the biggest changes first.", ge=1, le=50)] = 10,
+      layout: BinaryLayout = None):
+    return answered(evidence.look_at_output(apis(), run_id, path, reference_run_id, compare_with_reference, reference, where, region, max_size, top, layout))
 
   # For the app's viewers, which read whole files like the web app's. Hosts don't offer it to models (visibility);
   # in clients without MCP Apps a model can call it: the files are in the data, the text says to use look_at_output.
@@ -247,7 +254,10 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
   def read_output(
       run_id: Annotated[Union[int, str], Field(description="The run's id, as compare and failures give it.")],
       path: Annotated[str, Field(description="The file, relative to the run's folder.")],
-      reference_run_id: Annotated[Optional[Union[int, str]], Field(description="The run to compare with. Default: none.")] = None):
+      reference_run_id: Annotated[Optional[Union[int, str]], Field(description="The run to compare with. Default: none.")] = None,
+      part: Part = None):
+    if part:
+      return answered(evidence.output_part(apis(), run_id, path, part))
     return answered(evidence.output_content(apis(), run_id, path, reference_run_id))
 
   @app_tool(name='image_access', title='Stream an image (for the app)', annotations=read_only, visibility=['app'], description=(
@@ -267,7 +277,7 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
   @app_tool(name='compare_files', title='Compare two files', annotations=read_only, description=(
     "What changed between two files, any two: no project or run needed. By their type: images as PNG with crops of where they differ most, "
     "how many pixels differ and PSNR; benchmarks (pytest-benchmark, Google Benchmark, hyperfine, JMH, Go...), flame graphs, test reports (JUnit XML, "
-    "go test -json, TRX, CTRF, TAP), series such as training curves, trajectories, events and Plotly figures compared by their contents; other text as a diff. "
+    "go test -json, TRX, CTRF, TAP), series such as training curves, trajectories, events and Plotly figures compared by their contents; other text as a diff; binary files (matrices dumped by C code, structs, firmware...) by what they may be, with what changed in a sentence. "
     "In clients that show apps, the person gets an interactive viewer. Use it for files made outside QA-Board; for a run's outputs, look_at_output."))
   @guarded
   def compare_files(
@@ -277,8 +287,9 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
       where: Annotated[Literal['differences', 'whole'], Field(description="For images: `differences` (the whole image, then crops of where they differ most) or `whole`.")] = 'differences',
       region: Annotated[Optional[List[int]], Field(description="For images: only this region, [x, y, width, height] in pixels.", min_length=4, max_length=4)] = None,
       max_size: Annotated[int, Field(description="Largest side of the images returned, in pixels.", ge=128, le=2048)] = 768,
-      top: Annotated[int, Field(description="How many rows to show (benchmarks, functions, tests...), the biggest changes first.", ge=1, le=50)] = 10):
-    return answered(evidence_files.compare_files(evidence_files.Files(apis(), folders), new, reference, type, where, region, max_size, top))
+      top: Annotated[int, Field(description="How many rows to show (benchmarks, functions, tests...), the biggest changes first.", ge=1, le=50)] = 10,
+      layout: BinaryLayout = None):
+    return answered(evidence_files.compare_files(evidence_files.Files(apis(), folders), new, reference, type, where, region, max_size, top, layout))
 
   @app_tool(name='read_files', title='Read two files (for the app)', annotations=read_only, visibility=['app'], description=(
     "For QA-Board's app, not for models: the two files of compare_files, whole, for the app's viewers. To compare files, call compare_files."))
@@ -286,7 +297,11 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
   def read_files(
       new: Annotated[str, Field(description="As in compare_files.")],
       reference: Annotated[str, Field(description="As in compare_files.")],
-      type: FileType = None):
+      type: FileType = None,
+      part: Part = None,
+      side: Annotated[Literal['new', 'reference'], Field(description="With `part`: of which file.")] = 'new'):
+    if part:
+      return answered(evidence_files.files_part(evidence_files.Files(apis(), folders), new if side == 'new' else reference, part))
     return answered(evidence_files.files_content(evidence_files.Files(apis(), folders), new, reference, type))
 
   @app_tool(name='metric_history', title='Metrics over commits', annotations=read_only, description=(

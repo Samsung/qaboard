@@ -3,3 +3,5 @@
 # Certificates stay byte for byte as IT gave them
 *.crt -text
 *.pem -text
+# Dumps of bytes, whatever they look like
+tests/fixtures/binary/*.bin binary

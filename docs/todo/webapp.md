@@ -212,6 +212,11 @@ What each section means: [README.md](README.md).
   When only one of two files says its unit, they're still subtracted. Zoomed out in the difference, a value only one side has hides the differences
   around it. [M, behaviour]
 ### Pages and viewers
+- **Binary files** (`webapp/src/viewers/binary/`, `qaboard/binary.py`): guesses come from the values, so flat, noisy or tiny images aren't found,
+  a width can be taken for its double or half, and a periodic signal whose period divides the file looks like an image. A readable byte
+  before a text joins it ("jversion"). Files over 16 MB (a model) or not read whole (a page) are compared at the same addresses: bytes
+  inserted in them make the rest look different. Files over 512 MB are never read whole in a page. RAW14, bit fields, pointers and structs inside structs
+  aren't read. ZIP64 archives' entries aren't listed. [M, behaviour]
 - **The reference branch's own commits** are compared with its latest one: the latest with itself, older ones with a newer one, so that changes
   read backwards. Decided in December 2026: not for now. Pick the commit before as the reference.
 - **Projects that count failed runs** (`count_failed_runs` in their metrics settings) do in comparisons and the gate only: Trends, lists, emails and
