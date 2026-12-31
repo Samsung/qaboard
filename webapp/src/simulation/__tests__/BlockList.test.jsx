@@ -93,8 +93,8 @@ describe('many streams', () => {
     render(<BlockList blocks={[{ id: 'a', path: ['a'], name: 'a', enabled: true, inputs: names(1), outputs: names(10) }]} has_streams selected={-1} onSelect={() => {}} edited_blocks={new Set()} onNeed={onNeed}/>);
     await act(async () => {});
     // 60 + 12 for one input, 3 × 60 + 12 and the scrollbar for the outputs
-    expect(onNeed).toHaveBeenLastCalledWith(72 + 215);
+    expect(onNeed).toHaveBeenLastCalledWith(72 + 203);
     const table = screen.getByRole('table', { name: 'Blocks' });
-    expect(parseFloat(table.style.getPropertyValue('--in-part'))).toBeCloseTo(100 * 72 / 287);
+    expect(parseFloat(table.style.getPropertyValue('--in-part'))).toBeCloseTo(100 * 72 / 275);
   });
 });

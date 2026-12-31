@@ -47,7 +47,7 @@ const streams_in = (row, side) => (row.group ? row : row.block)[side] ?? [];
 const wanted_columns = most => most <= 3 ? Math.max(1, most) : most <= 12 ? 3 : 4;
 // (around the streams of a cell, and at the end of the last one, for the scrollbar)
 const around = 12;
-const scrollbar = 23;
+const scrollbar = 11;
 
 // What makes the columns as wide as they need to be with all the sub-chains open, and closed, in a row that doesn't show:
 // they don't move when people open or close one. It also measures the longest name of each side (`measured`)
