@@ -373,16 +373,17 @@ def test_results_read_each_row_once(client):
       read[table[1]] += 1
   event.listen(engine, 'before_cursor_execute', count)
   try:
-    for send in [
-      lambda: client.patch(f"/api/v1/output/{run['id']}/progress", json={"metrics": {"loss": 1}}),
-      lambda: client.post('/api/v1/output/', json=output_payload(metrics={"loss": 2})),
+    for send, expected in [
+      # the batch and the commit come with the run, in its query
+      (lambda: client.patch(f"/api/v1/output/{run['id']}/progress", json={"metrics": {"loss": 1}}), {'projects': 1, 'ci_commits': 0, 'batches': 0}),
+      (lambda: client.post('/api/v1/output/', json=output_payload(metrics={"loss": 2})), {'projects': 1, 'ci_commits': 1, 'batches': 1}),
     ]:
       db_session.remove()
       read.clear()
       response = send()
       assert response.status_code == 200, response.get_data(as_text=True)
       assert response.get_json()['id'] == run['id']
-      assert {table: read[table] for table in ('projects', 'ci_commits', 'batches')} == {'projects': 1, 'ci_commits': 1, 'batches': 1}, read
+      assert {table: read[table] for table in expected} == expected, read
       # to check who can send it, then again once it's locked
       assert 1 <= read['outputs'] <= 2, read
   finally:

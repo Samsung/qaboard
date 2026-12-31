@@ -19,6 +19,7 @@ import re
 import hmac
 import hashlib
 import secrets
+from functools import cache
 from typing import Any, Optional, Tuple
 
 logger = logging.getLogger(__name__)
@@ -110,12 +111,20 @@ def setup_enabled() -> bool:
   return env_flag(os.environ.get('QABOARD_SETUP', 'on'))
 
 
+@cache
+def _a_person_query():
+  """Each page's /api/v1/config makes it: built once"""
+  from sqlalchemy import select
+  from .models import User
+  return select(User.id).where(User.kind == 'human').limit(1)
+
+
 def setup_open() -> bool:
   """Whether the setup page can create the first admin: a new server, without any account yet"""
   if not setup_enabled():
     return False
-  from .models import User
-  return User.query.filter(User.kind == 'human').first() is None
+  from .database import db_session
+  return db_session.execute(_a_person_query()).first() is None
 
 
 def setup_token() -> str:

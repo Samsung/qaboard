@@ -1,5 +1,6 @@
 """Runs that stop reporting, against PostgreSQL: backend/heartbeats.py, and the endpoints that lock a run"""
 import datetime
+import re
 from backend import clock
 
 from .conftest import new_token, bearer
@@ -38,6 +39,27 @@ def test_runs_report_progress(logged_in):
   run = make_run(is_pending=True, is_running=True, data={"heartbeat": True})
   response = alice.application.test_client().patch(f'/api/v1/output/{run}/progress', json={"metrics": {"loss": 0.5}}, headers=bearer(token))
   assert response.status_code == 200, response.get_json()
+
+
+def test_reporting_progress_doesnt_read_the_commits_configuration(logged_in):
+  """Runs send it every few seconds: it stays light, whatever the size of qaboard.yaml"""
+  from sqlalchemy import event
+  from backend.database import db_session, engine
+  alice = logged_in('alice', is_admin=True)
+  token = new_token(alice)["token"]
+  run = make_run(is_pending=True, is_running=True, output_dir_override='/storage/run', data={"heartbeat": True})
+  db_session.remove()
+  statements = []
+  listen = lambda conn, cursor, statement, *args: statements.append(statement)
+  event.listen(engine, 'before_cursor_execute', listen)
+  try:
+    response = alice.application.test_client().patch(f'/api/v1/output/{run}/progress', json={"metrics": {"loss": 0.5}}, headers=bearer(token))
+  finally:
+    event.remove(engine, 'before_cursor_execute', listen)
+  assert response.status_code == 200 and response.get_json()["metrics"] == {"loss": 0.5}
+  from_commits = [statement for statement in statements if 'ci_commits' in statement]
+  assert len(from_commits) == 1 and 'authored_datetime' in from_commits[0]
+  assert not re.search(r'ci_commits(_\d+)?\.data\b', from_commits[0])
 
 
 def test_a_silent_run_that_reports_again_keeps_when_it_started(logged_in):

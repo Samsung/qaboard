@@ -2,7 +2,8 @@
 The roles and what they allow, in one place (docs/design/user-management.md, Appendix D.1).
 Roles are ordered: a role allows what the roles below it allow. Adding one (e.g. maintainer) is a change here.
 """
-from typing import Optional, TypeGuard
+from functools import lru_cache
+from typing import FrozenSet, Optional, Tuple, TypeGuard
 
 
 ROLES = ('viewer', 'developer', 'owner')
@@ -62,8 +63,22 @@ def is_valid_project_id(project_id, new: bool = False) -> TypeGuard[str]:
 
 def prefixes(project_id: Optional[str]) -> list:
   """a/b/c -> [a/b/c, a/b, a]: the paths whose grants and visibility apply to a project"""
-  parts = [part for part in (project_id or '').strip('/').split('/') if part]
-  return ['/'.join(parts[:n]) for n in range(len(parts), 0, -1)]
+  return list(_prefixes(project_id or ''))
+
+
+# lists of projects, and each file of a storage many projects share, ask for the same hundreds of projects each time
+@lru_cache(maxsize=4096)
+def _prefixes(project_id: str) -> Tuple[str, ...]:
+  parts = [part for part in project_id.strip('/').split('/') if part]
+  return tuple('/'.join(parts[:n]) for n in range(len(parts), 0, -1))
+
+
+@lru_cache(maxsize=256)
+def all_prefixes(project_ids: FrozenSet[str]) -> Optional[FrozenSet[str]]:
+  """The prefixes of all those projects, or None if one of the ids isn't valid"""
+  if not all(is_valid_project_id(project_id) for project_id in project_ids):
+    return None
+  return frozenset(path for project_id in project_ids for path in _prefixes(project_id))
 
 
 def applies_to(resource_id: Optional[str], project_id: Optional[str]) -> bool:
