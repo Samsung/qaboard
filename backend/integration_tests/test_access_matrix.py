@@ -221,7 +221,7 @@ def world(team, setting, make_client):
   assert milestone.status_code == 201, milestone.get_json()
   collection = alice.post('/api/v1/collections', json={"project": PROJECT, "name": "secret-collection", "inputs": [input_id]})
   assert collection.status_code == 201, collection.get_json()
-  annotation_set = alice.post('/api/v1/annotation-sets', json={"project": PROJECT, "name": "secret-set", "kind": "project"})
+  annotation_set = alice.post('/api/v1/annotation-sets', json={"project": PROJECT, "name": "secret-set", "visibility": "project"})
   assert annotation_set.status_code == 201, annotation_set.get_json()
   annotation = alice.post(f'/api/v1/inputs/{input_id}/annotations', json={"set": annotation_set.get_json()["id"], "region": {"x": 0, "y": 0, "w": 1, "h": 1}, "labels": ["secret-label"]})
   assert annotation.status_code == 201, annotation.get_json()

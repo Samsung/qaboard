@@ -664,11 +664,11 @@ const AnnotationItem = ({ editor, id, label, detail, place, description, color, 
 
 // Who sees a set, unless everyone does, and whose it is
 const GroupTags = ({ group }) => <>
-  {group.kind === 'personal' && <Icon icon="person" size={12} title="Only you see it" className={Classes.TEXT_MUTED}/>}
-  {group.kind === 'project' && <Icon icon="projects" size={12} title={`Only seen from ${group.project} and the projects under it`} className={Classes.TEXT_MUTED}/>}
+  {group.visibility === 'personal' && <Icon icon="person" size={12} title="Only you see it" className={Classes.TEXT_MUTED}/>}
+  {group.visibility === 'project' && <Icon icon="projects" size={12} title={`Only seen from ${group.project} and the projects under it`} className={Classes.TEXT_MUTED}/>}
   {group.archived && <Tag minimal icon="archive">archived</Tag>}
   {!group.mine && <span className="qa-owner" title={sharing_words(group)}>by {group_owner(group)}</span>}
-  {group.others_can_edit && <Icon icon="people" size={12} title="Everyone who sees it can edit its annotations" className={Classes.TEXT_MUTED}/>}
+  {group.editors === 'everyone' && <Icon icon="people" size={12} title="Everyone who sees it can edit its annotations" className={Classes.TEXT_MUTED}/>}
   {!group.can_edit && <Icon icon="lock" size={12} title={`Only ${group_owner(group)} edits it`} className={Classes.TEXT_MUTED}/>}
 </>;
 

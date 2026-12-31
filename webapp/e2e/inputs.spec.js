@@ -169,7 +169,7 @@ const png = (w, h) => {
 
 test('inputs: draw an annotation in the viewer', async ({ page }) => {
   const chart = { id: 31, database: '/data', path: 'day/chart.png', name: 'chart.png', folder: 'day', runs: 1, first_run_at: '2026-09-01T10:00:00Z', last_run_at: '2026-09-02T10:00:00Z' };
-  const sandbox = { id: 5, project, name: 'sandbox', description: '', kind: 'personal', shared: false, mine: true, can_edit: true, can_share: true, archived: false, inherited: false, count: 0 };
+  const sandbox = { id: 5, project, name: 'sandbox', description: '', visibility: 'personal', mine: true, can_edit: true, can_share: true, archived: false, inherited: false, count: 0 };
   const created = [];
   // after beforeEach's: these routes win
   await page.route('**/api/v1/annotation-sets**', route => route.fulfill({ json: { sets: [sandbox], can_create: true } }));
@@ -260,10 +260,10 @@ test("inputs: a big image's thumbnail shows at its place, then its tiles, or its
 // Two people in unrelated projects, on the same image. The server's rules (backend/inputs/annotations.py), on `state`
 const annotations_server = async (page, me, where, state) => {
   const chart = { id: 31, database: '/data', path: 'day/chart.png', name: 'chart.png', folder: 'day', runs: 1, image_width: 400, image_height: 200, first_run_at: '2026-09-01T10:00:00Z', last_run_at: '2026-09-02T10:00:00Z' };
-  const seen = set => set.kind === 'everyone' || (set.kind === 'project' ? set.project === where : set.created_by.id === me.id);
+  const seen = set => set.visibility === 'everyone' || (set.visibility === 'project' ? set.project === where : set.created_by.id === me.id);
   const as_me = set => {
     const mine = set.created_by.id === me.id;
-    return { ...set, shared: set.kind !== 'personal', mine, can_share: mine, can_edit: mine || set.others_can_edit, archived: false, inherited: false, count: state.annotations.filter(f => f.set_id === set.id).length };
+    return { ...set, mine, can_share: mine, can_edit: mine || set.editors === 'everyone', archived: false, inherited: false, count: state.annotations.filter(f => f.set_id === set.id).length };
   };
   const sets = () => state.sets.filter(seen).map(as_me);
   const annotators = set => state.people.map(user => ({ user, count: state.annotations.filter(f => f.set_id === set.id && f.created_by.id === user.id).length })).filter(a => a.count);
@@ -274,7 +274,7 @@ const annotations_server = async (page, me, where, state) => {
     const set = state.sets.find(s => s.id === id);
     if (request.method() === 'PATCH') {
       const { project: from, ...fields } = request.postDataJSON();
-      Object.assign(set, fields, fields.kind ? { project: fields.kind === 'project' ? from : null } : {});
+      Object.assign(set, fields, fields.visibility ? { project: fields.visibility === 'project' ? from : null } : {});
     }
     return route.fulfill({ json: set ? { ...as_me(set), annotators: annotators(set), labels: [] } : { sets: sets(), can_create: true, own_set_name: `${me.user_name}/annotations` } });
   });
@@ -286,7 +286,7 @@ const annotations_server = async (page, me, where, state) => {
       const { set: set_ref, ...body } = request.postDataJSON();
       const name = `${me.user_name}/annotations`;
       if (set_ref === undefined && !state.sets.some(s => s.name === name))
-        state.sets.push({ id: state.sets.length + 1, name, description: '', kind: 'everyone', project: null, others_can_edit: false, created_by: me });
+        state.sets.push({ id: state.sets.length + 1, name, description: '', visibility: 'everyone', project: null, editors: 'creator', created_by: me });
       const set_id = set_ref ?? state.sets.find(s => s.name === name).id;
       state.annotations.push({ id: 100 + state.annotations.length, set_id, input_id: 31, ...body, version: 1, created_by: me, created_at: '2026-11-26T10:00:00Z' });
       return route.fulfill({ status: 201, json: { ...state.annotations.at(-1), can_edit: true } });
@@ -333,7 +333,7 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
 
   // alice lets others edit it: bob draws there
   await share(panel, /Only you edit it/, 'Who can edit its annotations: Everyone who sees it');
-  await expect.poll(() => state.sets[0].others_can_edit).toBe(true);
+  await expect.poll(() => state.sets[0].editors).toBe('everyone');
   theirs = await open_bob();
   await theirs.getByRole('combobox', { name: 'Draw into' }).selectOption({ label: 'alice/annotations (by Alice A)' });
   await theirs.getByRole('button', { name: 'Add region' }).click();
@@ -344,7 +344,7 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
   await share(panel, /sees it, and can edit its annotations/, `Who sees it: People on this project (${project})`);
   const alert = page.getByRole('alertdialog');
   await expect(alert).toContainText('Bob B made 1 annotation in alice/annotations.');
-  expect(state.sets[0].kind).toBe('everyone');
+  expect(state.sets[0].visibility).toBe('everyone');
   await alert.getByRole('button', { name: `Only show it in ${project}` }).click();
   await expect(panel.getByRole('button', { name: `Only seen from ${project}. Everyone who sees it can edit its annotations.` })).toBeVisible();
   theirs = await open_bob();
@@ -353,7 +353,7 @@ test('annotations: two people in unrelated projects see each other\'s, then edit
 
 // A server that keeps the regions of its inputs: { [id]: { path, body, contentType, size? } }. => what it has, by input
 const regions_server = async (page, files) => {
-  const set = { id: 5, project, name: 'review', description: '', kind: 'everyone', shared: true, mine: true, can_edit: true, can_share: true, archived: false, inherited: false, count: 0 };
+  const set = { id: 5, project, name: 'review', description: '', visibility: 'everyone', mine: true, can_edit: true, can_share: true, archived: false, inherited: false, count: 0 };
   const annotations = Object.fromEntries(Object.keys(files).map(id => [id, []]));
   const list = Object.entries(files).map(([id, { path }]) => ({ id: Number(id), database: '/data', path, name: path.split('/').at(-1), folder: 'day', runs: 1, first_run_at: '2026-09-01T10:00:00Z', last_run_at: '2026-09-02T10:00:00Z' }));
   let next = 100;
@@ -466,7 +466,7 @@ test('annotations: some seconds of a sound, and a box in a video', async ({ page
 test("inputs: an annotation drawn on a raw's preview is saved in the raw's pixels", async ({ page }) => {
   // the server decoded the raw into a 1000x500 preview; the raw is 4000x2000
   const raw = { id: 32, database: '/data', path: 'night/scene.raw', name: 'scene.raw', folder: 'night', runs: 1, first_run_at: '2026-09-01T10:00:00Z', last_run_at: '2026-09-02T10:00:00Z' };
-  const sandbox = { id: 5, project, name: 'sandbox', description: '', kind: 'personal', shared: false, mine: true, can_edit: true, can_share: true, archived: false, inherited: false };
+  const sandbox = { id: 5, project, name: 'sandbox', description: '', visibility: 'personal', mine: true, can_edit: true, can_share: true, archived: false, inherited: false };
   const created = [];
   await page.route('**/api/v1/annotation-sets**', route => route.fulfill({ json: { sets: [sandbox], can_create: true } }));
   await page.route('**/api/v1/inputs/32**', async route => {
@@ -503,7 +503,7 @@ test("inputs: an annotation drawn on a raw's preview is saved in the raw's pixel
 
 test("inputs: a raw opens with the site's image server at its full size, not as a preview, and annotations are in its pixels", async ({ page }) => {
   const raw = { id: 33, database: '/data', path: 'night/full.raw', name: 'full.raw', folder: 'night', runs: 1, image_width: 4000, image_height: 2000, first_run_at: '2026-09-01T10:00:00Z', last_run_at: '2026-09-02T10:00:00Z' };
-  const sandbox = { id: 5, project, name: 'sandbox', description: '', kind: 'personal', shared: false, mine: true, can_edit: true, can_share: true, archived: false, inherited: false };
+  const sandbox = { id: 5, project, name: 'sandbox', description: '', visibility: 'personal', mine: true, can_edit: true, can_share: true, archived: false, inherited: false };
   const picture = { width: 4000, height: 2000, pixel: (x, y) => [x >> 4, y >> 3, 90] };
   const created = [], tiles = [];
   await page.route('**/api/v1/config', route => route.fulfill({ json: { image_servers: { default: '/iiif/2/', 'raw,hex': '/iiif/raws/' } } }));

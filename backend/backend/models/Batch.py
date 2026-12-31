@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import ForeignKey, Integer, String, DateTime, Float, Numeric, text, literal_column
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
 from sqlalchemy import UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy import func, case, cast
@@ -286,12 +286,13 @@ no_stats = {
 max_aggregated_metrics = 20
 
 
-def batches_stats(session, batch_ids, metrics_to_aggregate=None):
+def batches_stats(session, batch_ids, metrics_to_aggregate=None, with_annotations=False):
   """
   For many batches at once: their number of outputs per status, and the median, average, sum
   and geometric mean of some metrics over their valid outputs (`metrics_to_aggregate`: {name: target}).
   Returns {batch_id: {'valid_outputs': 10, ..., 'aggregated_metrics': {'loss_median': 0.1, 'loss_average': 0.2, 'loss_sum': 2}}}
   Batches without outputs are missing. The metrics past max_aggregated_metrics are named: {'metrics_not_aggregated': [...]}
+  `with_annotations`: also `annotations_used`, what tells whether two batches ran the same tests with other annotations (_annotations_used)
 
   The counts come from batch_run_counts, a few rows per batch, never from the runs (backend/run_counts.py). Aggregating
   metrics reads all of them, and most batches don't change anymore: the processes share the aggregates in Redis, saved
@@ -314,8 +315,11 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
     if counts['fingerprint']:
       fingerprints[batch_id] = counts['fingerprint']
   if metrics and fingerprints:
-    for batch_id, aggregated in _cached_aggregates(session, fingerprints, metrics).items():
+    for batch_id, aggregated in _cached(session, fingerprints, 'aggregates', metrics, lambda ids: _aggregate(session, ids, metrics)).items():
       stats[batch_id]['aggregated_metrics'] = aggregated
+  if with_annotations and fingerprints:
+    for batch_id, used in _cached(session, fingerprints, 'annotations', 1, lambda ids: _annotations_used(session, ids)).items():
+      stats[batch_id]['annotations_used'] = used or None
   return stats
 
 
@@ -325,16 +329,16 @@ AGGREGATES_TTL = 7 * 24 * 3600
 AGGREGATES_VERSION = 3
 
 
-def _cached_aggregates(session, fingerprints, metrics):
-  """{batch_id: aggregated metrics}, computed only for the batches ({batch_id: fingerprint}) whose runs changed"""
+def _cached(session, fingerprints, name, what, compute):
+  """{batch_id: what compute([batch_id]) says of its runs, {} for those it leaves out}, computed only for the batches ({batch_id: fingerprint}) whose runs changed"""
   # the ids, transactions and metrics are those of this database: others may use the same Redis
-  of = hashlib.sha256(repr((str(session.get_bind().url), AGGREGATES_VERSION, metrics)).encode()).hexdigest()
-  keys = {batch_id: f"batch-aggregates:{of}:{batch_id}:{fingerprint}" for batch_id, fingerprint in fingerprints.items()}
+  of = hashlib.sha256(repr((str(session.get_bind().url), AGGREGATES_VERSION, what)).encode()).hexdigest()
+  keys = {batch_id: f"batch-{name}:{of}:{batch_id}:{fingerprint}" for batch_id, fingerprint in fingerprints.items()}
   cached = hybrid_cache.get_many(list(keys.values()))
   aggregates = {batch_id: cached[key] for batch_id, key in keys.items() if key in cached}
   outdated = [batch_id for batch_id in keys if batch_id not in aggregates]
   if outdated:
-    computed = _aggregate(session, outdated, metrics)
+    computed = compute(outdated)
     if computed is not None:
       # Runs may have changed since we read the fingerprints: these aggregates are then newer than their key, but no one
       # asks for it anymore. Batches without valid runs have no row: that's cached too.
@@ -342,6 +346,27 @@ def _cached_aggregates(session, fingerprints, metrics):
       hybrid_cache.set_many({keys[batch_id]: aggregated for batch_id, aggregated in computed.items()}, ttl=AGGREGATES_TTL)
       aggregates.update(computed)
   return aggregates
+
+
+def _annotations_used(session, batch_ids):
+  """
+  {batch_id: {tests, digest, versions}}, for the batches whose runs got annotations. Two batches with the same `tests` and another `digest` ran the same
+  tests with other annotations. `versions`: of the runs' digests (qaboard/run_annotations.py), that only compare with the same. The runs that _aggregate reads
+  """
+  used = case((cast(Output.data, String).contains('"annotations_used"'), cast(Output.data, JSONB)['annotations_used']))
+  runs = (session
+    .query(Output.batch_id, used['digest'].astext.label('digest'), used['version'].astext.label('version'),
+           func.concat(Output.test_input_id, ':', Output.extra_parameters['input_region'].astext).label('test'))
+    .filter(Output.batch_id.in_(batch_ids), Output.is_failed.isnot(True), Output.is_pending.isnot(True), Output.deleted.isnot(True))
+    .offset(0)
+    .subquery()
+  )
+  line = func.concat(runs.c.test, ':', runs.c.digest)
+  rows = (session
+    .query(runs.c.batch_id, func.md5(func.string_agg(runs.c.test, aggregate_order_by(literal_column("','"), runs.c.test))),
+           func.md5(func.string_agg(line, aggregate_order_by(literal_column("','"), line))), func.string_agg(runs.c.version.distinct(), literal_column("','")))
+    .group_by(runs.c.batch_id).having(func.count(runs.c.digest) > 0))
+  return {batch_id: {'tests': tests, 'digest': digest, 'versions': versions} for batch_id, tests, digest, versions in rows}
 
 
 def _aggregate(session, batch_ids, metrics):

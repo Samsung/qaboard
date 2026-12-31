@@ -20,7 +20,7 @@ from ..filters import filter_runs
 from ..metric_directions import undeclared_definition
 from ..matching import area_label, area_of, is_comparable, is_redrawn
 from ..metrics import DEFAULT_AGGREGATION, aggregate, aggregation_of
-from ..run_annotations import annotations_change, change_words
+from ..run_annotations import NOT_COMPARED, annotations_change, change_words, kind_of_change, used_by
 from ..results import HIDDEN_RUN_TYPES, ResultsError, Run
 from ..targets import describe as describe_missed
 from ..tolerance import within_tolerance
@@ -251,7 +251,8 @@ def look_at_run(api: Api, run_id: RunRef, reference_run_id: Optional[RunRef] = N
     if ref['other_area']:
       lines.append("The run and its reference aren't about the same area (the annotation was redrawn since, or one of the two never read its region and ran on the whole input): their numbers aren't compared.")
     if ref['annotations_changed'] is not None:
-      lines.append(f"They didn't get the same annotations, someone changed them since ({change_words(ref['annotations_changed'])}): their numbers aren't compared. Run the reference again to compare them.")
+      why, _, advice = NOT_COMPARED[kind_of_change(ref['annotations_changed'])]
+      lines.append(f"The run's numbers aren't compared with its reference's: {why} ({change_words(ref['annotations_changed'])}). {advice}.")
   else:
     lines.append("No reference run of the same test: give `reference_run_id` or `reference` to compare with one.")
   metrics = data['metrics']
@@ -339,6 +340,12 @@ def find_runs(api: Api, project: str, input: Optional[str] = None, search: Optio
   lines = [f"## {len(rows)} run(s) of {project}{', ' + what if what else ''}: {order}, last {query['since_days']} days", *(f"- {n}" for n in notes)]
   if by_metric and direction_of(definition_of(definitions, sort_by or '')) is None:
     lines.append(f"QA-Board doesn't know which way is better for {code(sort_by)}: the smallest are first.")
+  if by_metric:
+    truths: Dict[Any, Set[Any]] = {}
+    for run in runs:
+      truths.setdefault((run.get('test_input_database'), run.get('test_input_path'), area_of(run)), set()).add(used_by(run))
+    if several := sum(len(used) > 1 for used in truths.values()):
+      lines.append(f"{several} input(s) have runs scored against other annotations than the others' (someone changed them, or their batches ask for others): their numbers don't compare. `look_at_run` compares two runs.")
   if rows:
     lines += ['| run | input | settings | status | ' + ' | '.join(names) + (' | ' if names else '') + 'time | commit | label | when |', '|' + '---|' * (8 + len(names))]
     for row in rows:
@@ -416,9 +423,9 @@ def tuning_results(api: Api, selection: Selection, metrics: Optional[Sequence[st
   order = [ranked_by, *(m for m in order if m != ranked_by)][:6]
   smaller = direction_of(definition_of(definitions, ranked_by)) is not False
 
-  # an input with other configurations or on another platform is another test
+  # an input with other configurations, on another platform, or another region of it, is another test
   def test_of(run: Dict[str, Any]) -> Tuple[Any, ...]:
-    return (run.get('test_input_database'), run.get('test_input_path'), run.get('platform'), configs[id(run)] if names != ['configuration'] else '')
+    return (run.get('test_input_database'), run.get('test_input_path'), run.get('platform'), configs[id(run)] if names != ['configuration'] else '', area_of(run))
   combinations: Dict[str, Dict[str, Any]] = {}
   for run in runs:
     values = {n: params[id(run)].get(n) for n in names}
@@ -463,6 +470,8 @@ def tuning_results(api: Api, selection: Selection, metrics: Optional[Sequence[st
     return aggregate(values, aggregation_of(definition_of(definitions, metric)))
   # the reference may have run some of these tests only: its numbers, and the combinations' next to them, are over those
   in_reference = {t for t in ref_values.get(ranked_by, {}) if t in (everywhere or ran)}
+  # someone changed the annotations between two runs of a test: which combination is better depends on when it ran
+  other_truths = sum(len({used_by(c['tests'][t]) for c in complete if t in c['tests']}) > 1 for t in ran)
   reference_values = {m: aggregate([v for t, v in values.items() if t in in_reference], aggregation_of(definition_of(definitions, m))) for m, values in ref_values.items()}
   rows: List[Dict[str, Any]] = []
   for combination in combinations.values():
@@ -533,6 +542,9 @@ def tuning_results(api: Api, selection: Selection, metrics: Optional[Sequence[st
                + (f"the {len(everywhere)} test(s) that every combination ran." if everywhere else "the tests each combination ran: **no test ran with all of them, so the numbers aren't on the same inputs.**"))
   if everywhere and len(ran) > len(everywhere):
     lines.append(f"{len(ran) - len(everywhere)} test(s) are left out: some combinations have no result on them (failed or unfinished).")
+  if other_truths:
+    lines.append(f"**{other_truths} test(s) weren't scored against the same annotations with every combination: someone changed them in between, so the ranking can be wrong.** "
+                 "Run the tuning again to rank them: `--action-on-existing skip` only does again the runs whose annotations changed.")
   if unfinished or failed:
     lines.append(f"{failed} run(s) failed, {unfinished} unfinished" + (": the ranking may change." if unfinished else '.'))
   if in_reference:
@@ -567,6 +579,6 @@ def tuning_results(api: Api, selection: Selection, metrics: Optional[Sequence[st
   data = {'view': 'tuning', 'version': 1, 'project': selection.project, 'commit': {'id': selection.commit, 'batch': selection.label}, 'params': names, 'metrics': infos, 'ranked_by': ranked_by,
           'combinations': [{k: v for k, v in r.items()} for r in [*ranked, *(r for r in rows if 'rank' not in r)][:MAX_ITEMS]], 'count': len(rows), 'runs': len(runs), 'failed': failed, 'unfinished': unfinished,
           'effects': [{**e, 'values': e['values'][:MAX_ITEMS]} for e in effects], 'edges': edges, 'tests': len(everywhere), 'tests_left_out': len(ran) - len(everywhere) if everywhere else 0,
-          'same_tests': bool(everywhere), 'reference': {'name': reference_name, 'metrics': reference_values, 'tests': len(in_reference)} if in_reference else None, 'links': {'tuning': link}}
+          'same_tests': bool(everywhere), 'tests_with_other_annotations': other_truths, 'reference': {'name': reference_name, 'metrics': reference_values, 'tests': len(in_reference)} if in_reference else None, 'links': {'tuning': link}}
   return Answer('\n'.join(lines), data)
 

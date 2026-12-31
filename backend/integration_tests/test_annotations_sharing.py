@@ -58,28 +58,28 @@ def test_two_people_in_unrelated_projects(world):
   edit = {"version": 1, "labels": ["dark"], "project": "mobile/night"}
   assert bob.post(f'/api/v1/inputs/{x}/annotations', json=mine).get_json()['reason'] == 'not_allowed'
   assert bob.patch(f'/api/v1/annotations/{box.get_json()["id"]}', json=edit).get_json()['reason'] == 'not_allowed'
-  assert bob.patch(f'/api/v1/annotation-sets/{set_id}', json={"others_can_edit": True, "project": "mobile/night"}).status_code == 403
-  assert alice.patch(f'/api/v1/annotation-sets/{set_id}', json={"others_can_edit": True, "project": "optics/denoise"}).status_code == 200
+  assert bob.patch(f'/api/v1/annotation-sets/{set_id}', json={"editors": "everyone", "project": "mobile/night"}).status_code == 403
+  assert alice.patch(f'/api/v1/annotation-sets/{set_id}', json={"editors": "everyone", "project": "optics/denoise"}).status_code == 200
   assert bob.post(f'/api/v1/inputs/{x}/annotations', json=mine).status_code == 201
   assert bob.patch(f'/api/v1/annotations/{box.get_json()["id"]}', json=edit).status_code == 200
   # its boxes, not the set
-  for fields in ({"kind": "project"}, {"archived": True}, {"name": "bob/mine"}, {"color": "red"}):
+  for fields in ({"visibility": "project"}, {"archived": True}, {"name": "bob/mine"}, {"color": "red"}):
     assert bob.patch(f'/api/v1/annotation-sets/{set_id}', json={**fields, "project": "mobile/night"}).get_json()['reason'] == 'not_the_owner', fields
 
   # a name everyone sees is taken for him too, and the answer says by whom
   taken = bob.post('/api/v1/annotation-sets', json={"project": "mobile/night", "name": "alice/annotations"})
   assert taken.status_code == 409 and taken.get_json()['set']['created_by']['user_name'] == 'alice'
   # whoever would see his
-  assert bob.post('/api/v1/annotation-sets', json={"project": "mobile/night", "name": "alice/annotations", "kind": "personal"}).status_code == 409
+  assert bob.post('/api/v1/annotation-sets', json={"project": "mobile/night", "name": "alice/annotations", "visibility": "personal"}).status_code == 409
 
   # she restricts it to her project: bob's page changes, his box too. An admin still helps
   annotators = alice.get(f'/api/v1/annotation-sets/{set_id}?project=optics/denoise').get_json()['annotators']
   assert sorted((a['user']['user_name'], a['count']) for a in annotators) == [('alice', 2), ('bob', 1)]
-  assert alice.patch(f'/api/v1/annotation-sets/{set_id}', json={"kind": "project", "project": "optics/denoise"}).get_json()['project'] == 'optics/denoise'
+  assert alice.patch(f'/api/v1/annotation-sets/{set_id}', json={"visibility": "project", "project": "optics/denoise"}).get_json()['project'] == 'optics/denoise'
   assert seen(bob, 'mobile/night', x) == [] and bob.get('/api/v1/inputs/annotated?project=mobile/night').get_json() == {"inputs": []}
   assert bob.get('/api/v1/inputs?project=mobile/night&live=0').get_json()['annotation_sets'] == []
   assert seen(alice, 'optics/denoise', x) == [('alice/annotations', True, True, 2)]
-  assert world['root'].patch(f'/api/v1/annotation-sets/{set_id}', json={"kind": "everyone", "project": "optics/denoise"}).status_code == 200
+  assert world['root'].patch(f'/api/v1/annotation-sets/{set_id}', json={"visibility": "everyone", "project": "optics/denoise"}).status_code == 200
   assert seen(bob, 'mobile/night', x) == [('alice/annotations', False, True, 2)]
 
 
@@ -145,21 +145,21 @@ def test_the_name_of_an_archived_set(world):
   """Archived, "Only me": a set seen by everyone doesn't take its name silently. It's offered back, to its owner only"""
   alice, bob = world['alice'], world['bob']
   sets = '/api/v1/annotation-sets'
-  mine = alice.post(sets, json={"project": "optics/denoise", "name": "isp/private", "kind": "personal"}).get_json()
+  mine = alice.post(sets, json={"project": "optics/denoise", "name": "isp/private", "visibility": "personal"}).get_json()
   assert alice.patch(f"{sets}/{mine['public_id']}", json={"archived": True, "project": "optics/denoise"}).status_code == 200
   again = alice.post(sets, json={"project": "optics/denoise", "name": "isp/private"})
   assert (again.status_code, again.get_json()['reason']) == (409, 'name_taken')
   taken = again.get_json()['set']
-  assert (taken['public_id'], taken['archived'], taken['can_share'], taken['shared']) == (mine['public_id'], True, True, False)
+  assert (taken['public_id'], taken['archived'], taken['can_share'], taken['visibility']) == (mine['public_id'], True, True, 'personal')
   # bob is only told that the name is taken
-  refused = bob.post(sets, json={"project": "mobile/night", "name": "isp/private", "kind": "project"})
+  refused = bob.post(sets, json={"project": "mobile/night", "name": "isp/private", "visibility": "project"})
   assert (refused.status_code, refused.get_json()['reason'], 'set' in refused.get_json(), 'lice' in refused.get_json()['error']) == (409, 'name_taken', False, False)
   # back, it's still only hers. Its name is its own: she can show it to anyone
   back = alice.patch(f"{sets}/{taken['public_id']}", json={"archived": False, "project": "optics/denoise"}).get_json()
-  assert (back['archived'], back['kind']) == (False, 'personal')
-  for kind in ('everyone', 'project', 'personal', 'project', 'everyone'):
-    switched = alice.patch(f"{sets}/{taken['public_id']}", json={"kind": kind, "project": "optics/denoise"})
-    assert (switched.status_code, switched.get_json().get('kind')) == (200, kind)
+  assert (back['archived'], back['visibility']) == (False, 'personal')
+  for visibility in ('everyone', 'project', 'personal', 'project', 'everyone'):
+    switched = alice.patch(f"{sets}/{taken['public_id']}", json={"visibility": visibility, "project": "optics/denoise"})
+    assert (switched.status_code, switched.get_json().get('visibility')) == (200, visibility)
 
 
 def test_import(world):
@@ -200,6 +200,57 @@ def test_import(world):
   from backend.models import AuditEvent
   events = [e.meta for e in AuditEvent.query.filter_by(action='annotation_set.import').order_by(AuditEvent.id)]
   assert [(e['added'], e['updated'], e['deleted'], e['kept']) for e in events] == [(4, 0, 0, 0), (1, 1, 1, 2), (0, 0, 2, 1)]
+
+
+def test_an_import_after_the_tool_numbered_its_boxes_again(world):
+  """Through the database: the correction, the public ids and what isn't in the file stay with their boxes"""
+  alice, x, project = world['alice'], world['x.png'], {"project": "optics/denoise"}
+  box = lambda id, label, x: {"id": id, "labels": [label], "region": {"x": x, "y": 1, "w": 5, "h": 5}}
+  send = lambda *boxes: alice.post('/api/v1/annotations/import', json={**project, "set": "labels/cars", "inputs": [{"input": x, "annotations": list(boxes)}]}).get_json()
+  shown = lambda: {a['region']['x']: a for a in alice.get(f'/api/v1/inputs/{x}/annotations?project=optics/denoise').get_json()['annotations']}
+  assert send(box(2, 'car', 1), box(3, 'van', 20), box(4, 'bus', 40))['added'] == 3
+  before = shown()
+  assert alice.patch(f"/api/v1/annotations/{before[20]['id']}", json={**project, "version": 1, "labels": ["truck"]}).status_code == 200
+  answer = send(box(3, 'car', 1), box(4, 'van', 20), box(5, 'bus', 40))
+  assert [answer[k] for k in ('added', 'updated', 'deleted', 'unchanged', 'kept')] == [0, 0, 0, 2, 1]
+  assert [(a['id'], a['annotation']) for a in answer['kept_annotations']] == [('3', before[20]['public_id'])]
+  after = shown()
+  assert {at: (a['public_id'], a['labels'], a['external_id']) for at, a in after.items()} == {
+    1: (before[1]['public_id'], ['car'], '3'), 20: (before[20]['public_id'], ['truck'], '4'), 40: (before[40]['public_id'], ['bus'], '5')}
+  # the file follows: hers is what it says
+  assert send(box(3, 'car', 1), box(4, 'truck', 20), box(5, 'bus', 40))['kept'] == 0
+
+
+def test_a_renamed_set(world):
+  """Batches and imports that name it as before still use it, and nobody takes its name"""
+  alice, bob, x, project = world['alice'], world['bob'], world['x.png'], {"project": "optics/denoise"}
+  send = lambda client, project, name, label: client.post('/api/v1/annotations/import', json={"project": project, "set": name, "inputs": [{"input": x, "annotations": [{"region": REGION, "labels": [label]}]}]})
+  made = send(alice, 'optics/denoise', 'labels/cars', 'car').get_json()['set']
+  assert alice.patch(f"/api/v1/annotation-sets/{made['id']}", json={**project, "name": "labels/vehicles"}).get_json()['name'] == 'labels/vehicles'
+  find = lambda *sets: (lambda a: ([s['name'] for s in a['sets']], a['missing']))(alice.post('/api/v1/annotations/find', json={**project, "sets": list(sets)}).get_json())
+  assert find('labels/cars') == find('labels/vehicles') == find(made['public_id']) == (['labels/vehicles'], [])
+  answer = alice.post('/api/v1/annotations/find', json={**project, "sets": ['labels/cars', 'labels/vehicles']}).get_json()
+  assert answer['renamed'] == {'labels/cars': 'labels/vehicles'} and answer['at'].endswith('Z')
+  assert send(alice, 'optics/denoise', 'labels/cars', 'car').get_json()['unchanged'] == 1
+  assert send(alice, 'optics/denoise', made['public_id'], 'car').get_json()['unchanged'] == 1
+  refused = send(bob, 'mobile/night', 'labels/cars', 'other')
+  assert (refused.status_code, refused.get_json()['reason']) == (403, 'not_allowed')
+  assert bob.post('/api/v1/annotation-sets', json={"project": "mobile/night", "name": "labels/cars"}).status_code == 409
+  # she gives it to another set
+  assert alice.post('/api/v1/annotation-sets', json={**project, "name": "labels/cars"}).status_code == 201
+  assert find('labels/cars') == ([], [])
+
+
+def test_sets_of_private_projects(world):
+  """Bob doesn't learn of a set that everyone sees, but by its annotations on inputs he sees"""
+  alice, bob, y = world['alice'], world['bob'], world['y.png']
+  made = alice.post('/api/v1/annotations/import', json={"project": "optics/denoise", "set": "secret/name", "inputs": [{"input": y, "annotations": [{"region": REGION, "labels": ["secret"]}]}]}).get_json()['set']
+  for url in (f"/api/v1/annotation-sets/{made['id']}", f"/api/v1/annotation-sets/{made['public_id']}/labels"):
+    assert alice.get(f'{url}?project=optics/denoise').status_code == 200
+    assert bob.get(f'{url}?project=mobile/night').status_code == 404
+  for refused in (bob.post('/api/v1/annotation-sets', json={"project": "mobile/night", "name": "secret/name"}),
+                  bob.post('/api/v1/annotations/import', json={"project": "mobile/night", "set": "secret/name", "inputs": []})):
+    assert (refused.status_code, refused.get_json()['reason'], 'lice' in refused.get_data(as_text=True)) == (409, 'name_taken', False)
 
 
 def test_two_imports_at_once(world):
@@ -257,7 +308,7 @@ def test_find_the_annotations_of_files(world):
 
   # her set for her project only: not even its name
   set_id = alice.get('/api/v1/annotation-sets?project=optics/denoise').get_json()['sets'][0]['id']
-  assert alice.patch(f'/api/v1/annotation-sets/{set_id}', json={"kind": "project", "project": "optics/denoise"}).status_code == 200
+  assert alice.patch(f'/api/v1/annotation-sets/{set_id}', json={"visibility": "project", "project": "optics/denoise"}).status_code == 200
   assert found(bob, 'mobile/night', sets=['alice/annotations'], inputs=files) == ([], ['alice/annotations'], None)
 
 

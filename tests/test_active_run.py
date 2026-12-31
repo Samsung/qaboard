@@ -463,6 +463,32 @@ for i, region in ((item, None), ('street/a.wav', {'start': 12.4, 'end': 15}), ('
     ended = [body for body in server.outputs() if not body['is_pending']]
     self.assertEqual(ended[0]['data']['annotations'], [{'id': 'abcdefghijklmnop', 'set': 'alice/horns', 'labels': ['horn'], 'version': 2, 'region': time}])
 
+  def test_the_annotations_a_script_uses(self):
+    """start_run(annotations=...): on the run like those a batch gives, to know when a score changed because they did"""
+    server = self.server()
+    code = """
+import json, qaboard
+from qaboard.input_collections import CollectionInput
+box = {'type': 'bbox', 'x': 1, 'y': 2, 'w': 30, 'h': 40}
+item = CollectionInput(id=1, database='/data', path='street/a.jpg', region=box, annotation={'id': 'abcdefghijklmnop', 'set': 'labels/cars', 'set_id': 'uri77krxte74puod', 'labels': ['car'], 'version': 2, 'region': box})
+for given in (iter([item, {'labels': ['mine'], 'region': box}]), [], None):
+  with qaboard.start_run('street/a.jpg', database='/data', annotations=given, capture_output=False) as run: pass
+  print(json.dumps([run.annotations, dict(run.params)]))
+try:
+  qaboard.start_run('street/a.jpg', annotations=['car'])
+except TypeError as e:
+  print(json.dumps(str(e)))
+"""
+    result = self.python(code=code, server=server, QA_STORAGE='upload')
+    self.assertEqual(result.returncode, 0, result.stderr)
+    *runs, refused = [json.loads(line) for line in result.stdout.splitlines()]
+    self.assertEqual([None if annotations is None else [a['labels'] for a in annotations] for annotations, _ in runs], [[['car'], ['mine']], [], None])
+    # the same run whatever they are
+    self.assertEqual([params for _, params in runs], [{}, {}, {}])
+    used = [body['data'].get('annotations_used') for body in server.outputs() if not body['is_pending']]
+    self.assertEqual([u and (u['count'], u.get('sets')) for u in used], [(2, ['uri77krxte74puod']), (0, None), None])
+    self.assertIn("a list of what qaboard.annotations.find() gives", refused)
+
   def test_a_region_is_a_box_or_some_time(self):
     for region in ('[0, 0, 10, 10]', "{'start': 5, 'end': 5}", "{'start': 5}"):
       result = self.python(code=f"import qaboard\nqaboard.start_run('a.jpg', region={region})")

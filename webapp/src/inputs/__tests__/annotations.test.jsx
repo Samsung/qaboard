@@ -27,7 +27,7 @@ const alice = { is_logged: true, user_id: 1, user_name: 'alice', full_name: 'Ali
 const the_input = { id: 5, database: '/data', path: 'night/a.png', name: 'a.png', image_width: 1000, image_height: 500, runs: 1 };
 const bob = { id: 2, user_name: 'bob', full_name: 'Bob B' };
 // sets as the server sends them: bob's, that everyone edits
-const group = (id, fields = {}) => ({ id, name: `g${id}`, description: '', kind: 'everyone', project: null, shared: true, others_can_edit: true, mine: false, can_edit: true, can_share: false, created_by: bob, archived: false, inherited: false, count: 0, ...fields });
+const group = (id, fields = {}) => ({ id, name: `g${id}`, description: '', visibility: 'everyone', project: null, editors: 'everyone', mine: false, can_edit: true, can_share: false, created_by: bob, archived: false, inherited: false, count: 0, ...fields });
 // a box, as the app shows it: the server sends it as an annotation (to_annotation)
 const annotation = (id, fields = {}) => ({
   id, group: 1, input: 5, x: 10, y: 20, w: 30, h: 40, image_width: 400, image_height: 300, labels: ['day'], description: '', method: 'manual',
@@ -42,9 +42,9 @@ const from_body = ({ set, region, labels, description, color, attributes }) => (
   ...(set !== undefined ? { group: set } : {}), ...region, ...(labels ? { labels } : {}),
   ...(description !== undefined ? { description } : {}), ...(color !== undefined ? { color } : {}), ...(attributes ? { attributes } : {}),
 });
-const of_alice = { mine: true, can_share: true, others_can_edit: false, created_by: { id: 1, user_name: 'alice', full_name: 'Alice A' } };
-const closed = { can_edit: false, others_can_edit: false };
-const groups = [group(1, { name: 'isp/defects' }), group(2, { name: 'sandbox', shared: false, kind: 'personal', ...of_alice }), group(4, { name: 'theirs', ...closed })];
+const of_alice = { mine: true, can_share: true, editors: 'creator', created_by: { id: 1, user_name: 'alice', full_name: 'Alice A' } };
+const closed = { can_edit: false, editors: 'creator' };
+const groups = [group(1, { name: 'isp/defects' }), group(2, { name: 'sandbox', visibility: 'personal', ...of_alice }), group(4, { name: 'theirs', ...closed })];
 
 // Answers the API calls (the longest matching prefix; a function answers [status, body]), and records them
 const stubApi = (answers = {}) => {
@@ -70,7 +70,7 @@ const server = (overrides = {}) => ({
   'PATCH /api/v1/annotations/9': (url, body) => [200, to_annotation(annotation(9, { ...from_body(body), version: body.version + 1 }))],
   'DELETE /api/v1/annotations/9': () => [200, to_annotation(annotation(9, { deleted_at: '2026-11-26T10:00:00Z', version: 2 }))],
   'POST /api/v1/annotations/9/restore': () => [200, to_annotation(annotation(9, { version: 3 }))],
-  'POST /api/v1/annotation-sets': (url, body) => [201, group(7, { ...of_alice, ...body, project: body.kind === 'project' ? body.project : null })],
+  'POST /api/v1/annotation-sets': (url, body) => [201, group(7, { ...of_alice, ...body, project: body.visibility === 'project' ? body.project : null })],
   'GET /api/v1/annotation-sets/1/labels': { labels: [{ label: 'night', count: 4 }] },
   ...overrides,
 });
@@ -678,11 +678,11 @@ describe('the Annotations panel', () => {
     const everyone = /Everyone who can open the input sees it/;
     fireEvent.click(await share(everyone, 'Who can edit its annotations: Everyone who sees it'));
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
-    expect(sent(calls, 'PATCH')[0].body).toEqual({ others_can_edit: true, project: 'p' });
+    expect(sent(calls, 'PATCH')[0].body).toEqual({ editors: 'everyone', project: 'p' });
     // nobody else annotated in it: nothing to ask
     fireEvent.click(await share(everyone, 'Who sees it: People on this project (p)'));
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(2));
-    expect(sent(calls, 'PATCH')[1].body).toEqual({ kind: 'project', project: 'p' });
+    expect(sent(calls, 'PATCH')[1].body).toEqual({ visibility: 'project', project: 'p' });
   });
 
   test("a set that isn't made yet: made as they choose", async () => {
@@ -690,12 +690,12 @@ describe('the Annotations panel', () => {
     await screen.findByRole('combobox', { name: 'Draw into' });
     fireEvent.click(await share(/Everyone who can open the input sees it/, 'Who sees it: People on this project (p)'));
     await waitFor(() => expect(sent(calls, 'POST')).toHaveLength(1));
-    expect(sent(calls, 'POST')[0]).toMatchObject({ url: '/api/v1/annotation-sets', body: { project: 'p', name: 'alice/annotations', kind: 'project' } });
+    expect(sent(calls, 'POST')[0]).toMatchObject({ url: '/api/v1/annotation-sets', body: { project: 'p', name: 'alice/annotations', visibility: 'project' } });
     await waitFor(() => expect(usePrefsStore.getState().annotationDrawInto.p).toBe('7'));
   });
 
   test("others annotated in it: it says what they won't see before it's restricted", async () => {
-    const mine = group(3, { name: 'noise/flat', ...of_alice, others_can_edit: true });
+    const mine = group(3, { name: 'noise/flat', ...of_alice, editors: 'everyone' });
     const { calls } = renderPanel(server({
       'GET /api/v1/annotation-sets': { sets: [mine], can_create: true, own_set_name: 'alice/annotations' },
       'GET /api/v1/annotation-sets/3': { ...mine, annotators: [{ user: { id: 1, user_name: 'alice' }, count: 3 }, { user: bob, count: 2 }] },
@@ -709,7 +709,7 @@ describe('the Annotations panel', () => {
     expect(sent(calls, 'PATCH')).toEqual([]);
     fireEvent.click(within(alert).getByRole('button', { name: 'Make it only mine' }));
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
-    expect(sent(calls, 'PATCH')[0].body).toEqual({ kind: 'personal', project: 'p' });
+    expect(sent(calls, 'PATCH')[0].body).toEqual({ visibility: 'personal', project: 'p' });
   });
 
   test('a new set, seen by everyone by default; a taken name says who has it, and offers to draw in it', async () => {
@@ -722,7 +722,7 @@ describe('the Annotations panel', () => {
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'noise/flat' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create set' }));
     expect(await within(dialog).findByText(/Bob B already has a set named noise\/flat/)).toBeInTheDocument();
-    expect(sent(calls, 'POST')[0].body).toEqual({ project: 'p', name: 'noise/flat', kind: 'everyone', others_can_edit: false });
+    expect(sent(calls, 'POST')[0].body).toEqual({ project: 'p', name: 'noise/flat', visibility: 'everyone', editors: 'creator' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Draw into noise/flat' }));
     await waitFor(() => expect(editor.current.draw_group.id).toBe(9));
   });
@@ -775,7 +775,7 @@ describe('the Annotations panel', () => {
     expect(dialog).toHaveTextContent('The set stays yours: its name, its color and archiving it.');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
-    expect(sent(calls, 'PATCH')[0]).toMatchObject({ url: '/api/v1/annotation-sets/2', body: { kind: 'project', others_can_edit: true, project: 'p' } });
+    expect(sent(calls, 'PATCH')[0]).toMatchObject({ url: '/api/v1/annotation-sets/2', body: { visibility: 'project', editors: 'everyone', project: 'p' } });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.queryByRole('button', { name: 'Edit the set isp/defects' })).toBeNull();
   });

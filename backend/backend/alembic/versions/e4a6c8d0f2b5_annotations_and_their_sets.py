@@ -66,7 +66,8 @@ def upgrade():
       raise RuntimeError("Both fact_sets and annotation_sets have rows: which are people's annotations? Empty the tables that aren't, and upgrade again.")
     # in this order: each points to the one before
     for old, new in reversed(TABLES.items()):
-      op.execute(f"DROP TABLE {old if empty == 'fact' else new}")
+      # CASCADE: the app also made annotation_set_names (a9c1e3f5b7d8), that points to annotation_sets: only its constraint goes
+      op.execute(f"DROP TABLE {old if empty == 'fact' else new} CASCADE")
     if empty == 'fact':
       return
   rename_tables(TABLES)

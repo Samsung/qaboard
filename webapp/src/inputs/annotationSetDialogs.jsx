@@ -89,7 +89,7 @@ const ColorInput = ({ inputRef, value, onChange, disabled }) => {
 
 const run_copies = 'Runs and collections that used its regions keep their copy.';
 
-// Who sees a set and who edits its annotations: whoever may change it does, in a menu. `onShare(group, {kind} or {others_can_edit})`,
+// Who sees a set and who edits its annotations: whoever may change it does, in a menu. `onShare(group, {visibility} or {editors})`,
 // `onSettings(group)`: its dialog, for sets that are made. `text`: the button's
 export const SharingMenu = ({ group, project, dark, text, onShare, onSettings }) => {
   const owner = group.project ?? project;
@@ -99,12 +99,12 @@ export const SharingMenu = ({ group, project, dark, text, onShare, onSettings })
   />;
   return <PopoverNext placement="bottom-start" popoverClassName={dark ? Classes.DARK : undefined} content={<Menu aria-label={`Who sees and edits ${group.name}`} style={{ maxWidth: 320 }}>
       <MenuDivider title="Who sees it"/>
-      {SEEN_BY.filter(({ kind }) => kind !== 'personal' || group.mine).map(({ kind, icon, label }) => <Fragment key={kind}>
-        {choice('Who sees it', label(owner), group.kind === kind, { kind }, { labelElement: <Icon icon={icon}/> })}
+      {SEEN_BY.filter(({ visibility }) => visibility !== 'personal' || group.mine).map(({ visibility, icon, label }) => <Fragment key={visibility}>
+        {choice('Who sees it', label(owner), group.visibility === visibility, { visibility }, { labelElement: <Icon icon={icon}/> })}
       </Fragment>)}
       <MenuDivider title="Who can edit its annotations"/>
-      {choice('Who can edit its annotations', group.mine ? 'Only me' : `Only ${group_owner(group)}`, !group.others_can_edit, { others_can_edit: false })}
-      {choice('Who can edit its annotations', 'Everyone who sees it', group.others_can_edit, { others_can_edit: true }, { disabled: group.kind === 'personal' })}
+      {choice('Who can edit its annotations', group.mine ? 'Only me' : `Only ${group_owner(group)}`, group.editors !== 'everyone', { editors: 'creator' })}
+      {choice('Who can edit its annotations', 'Everyone who sees it', group.editors === 'everyone', { editors: 'everyone' }, { disabled: group.visibility === 'personal' })}
       {!!onSettings && <>
         <MenuDivider/>
         <MenuItem icon="cog" text="Rename, describe, archive…" onClick={() => onSettings(group)}/>
@@ -116,12 +116,12 @@ export const SharingMenu = ({ group, project, dark, text, onShare, onSettings })
 };
 
 // Restricting who sees a set that others annotated in
-const NarrowingNote = ({ group, kind, project }) => {
+const NarrowingNote = ({ group, visibility, project }) => {
   const others = other_annotators(group);
   const count = others.reduce((n, a) => n + a.count, 0);
   const names = others.slice(0, 3).map(a => person(a.user) ?? 'someone who left');
   return <>
-    <p>{others.length > 3 ? `${names.join(', ')} and ${others.length - 3} more` : names.join(' and ')} made {plural_number(count, 'annotation')} in {group.name}. {kind === 'personal'
+    <p>{others.length > 3 ? `${names.join(', ')} and ${others.length - 3} more` : names.join(' and ')} made {plural_number(count, 'annotation')} in {group.name}. {visibility === 'personal'
       ? "They won't see it anymore, nor their regions in it."
       : `The set, and their regions, will only be seen from ${project} and the projects under it.`}</p>
     <p style={{ marginBottom: 0 }}>{run_copies}</p>
@@ -132,10 +132,10 @@ const NarrowingNote = ({ group, kind, project }) => {
 export const NarrowAlert = ({ group, fields, project, dark, onClose, onConfirm }) => {
   return <Alert
     isOpen className={dark ? Classes.DARK : undefined} icon="eye-off" intent={Intent.WARNING} canEscapeKeyCancel cancelButtonText="Cancel"
-    confirmButtonText={fields.kind === 'personal' ? 'Make it only mine' : `Only show it in ${project}`}
+    confirmButtonText={fields.visibility === 'personal' ? 'Make it only mine' : `Only show it in ${project}`}
     onCancel={onClose} onConfirm={() => { onClose(); onConfirm(); }}
   >
-    <NarrowingNote group={group} kind={fields.kind} project={project}/>
+    <NarrowingNote group={group} visibility={fields.visibility} project={project}/>
   </Alert>;
 };
 
@@ -148,8 +148,8 @@ export const GroupDialog = ({ project, group_info, group = null, dark, onCreated
   const [name, setName] = useState(group?.name ?? '');
   const [description, setDescription] = useState(group?.description ?? '');
   const [color, setColor] = useState(group?.color ?? null);
-  const [kind, setKind] = useState(group?.kind ?? 'everyone');
-  const [others_can_edit, setOthersCanEdit] = useState(!!group?.others_can_edit);
+  const [visibility, setVisibility] = useState(group?.visibility ?? 'everyone');
+  const [editors, setEditors] = useState(group?.editors ?? 'creator');
   const [archived, setArchived] = useState(!!group?.archived);
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -157,7 +157,7 @@ export const GroupDialog = ({ project, group_info, group = null, dark, onCreated
   // the set that has the name, when users can draw into it, or bring it back
   const [taken, setTaken] = useState(null);
   const name_input = useRef(null);
-  const narrows = editing && is_narrower(kind, group);
+  const narrows = editing && is_narrower(visibility, group);
   const { data: with_annotators } = useQuery({ ...annotationGroupQuery(group?.id, project), enabled: narrows });
   const full_name = normalize_group_name(name);
   const problem = group_name_problem(full_name);
@@ -175,12 +175,12 @@ export const GroupDialog = ({ project, group_info, group = null, dark, onCreated
         if (full_name !== group.name) fields.name = full_name;
         if (description !== (group.description ?? '')) fields.description = description;
         if (color !== (group.color ?? null)) fields.color = color;
-        if (kind !== group.kind) fields.kind = kind;
-        if (others_can_edit !== !!group.others_can_edit && kind !== 'personal') fields.others_can_edit = others_can_edit;
+        if (visibility !== group.visibility) fields.visibility = visibility;
+        if (editors !== group.editors && visibility !== 'personal') fields.editors = editors;
         if (archived !== !!group.archived) fields.archived = archived;
         if (Object.keys(fields).length) await group_info.update(group, fields);
       } else {
-        const created = await group_info.create({ name: full_name, description, color: color ?? undefined, kind, others_can_edit: others_can_edit && kind !== 'personal' });
+        const created = await group_info.create({ name: full_name, description, color: color ?? undefined, visibility, editors: visibility === 'personal' ? 'creator' : editors });
         onCreated?.(created);
       }
       onClose();
@@ -232,17 +232,17 @@ export const GroupDialog = ({ project, group_info, group = null, dark, onCreated
           <TextArea id={`${id}-description`} fill rows={3} value={description} onChange={event => setDescription(event.target.value)} maxLength={20000}/>
         </FormGroup>
         <ColorStyles style={{ marginBottom: 15 }}><ColorField value={color} automatic={editing ? group.shown_color : undefined} what="for regions without their own" onChange={setColor}/></ColorStyles>
-        <RadioGroup label="Who sees it" selectedValue={kind} onChange={event => setKind(event.currentTarget.value)}>
-          {SEEN_BY.filter(seen => seen.kind !== 'personal' || !editing || group.mine).map(seen => <Radio key={seen.kind} value={seen.kind} label={seen.label(group?.project ?? project)}/>)}
+        <RadioGroup label="Who sees it" selectedValue={visibility} onChange={event => setVisibility(event.currentTarget.value)}>
+          {SEEN_BY.filter(seen => seen.visibility !== 'personal' || !editing || group.mine).map(seen => <Radio key={seen.visibility} value={seen.visibility} label={seen.label(group?.project ?? project)}/>)}
         </RadioGroup>
         {narrows && <Callout intent={Intent.WARNING} icon="eye-off" compact style={{ marginBottom: 15 }}>
-          {other_annotators(with_annotators).length > 0 ? <NarrowingNote group={with_annotators} kind={kind} project={project}/> : run_copies}
+          {other_annotators(with_annotators).length > 0 ? <NarrowingNote group={with_annotators} visibility={visibility} project={project}/> : run_copies}
         </Callout>}
-        <RadioGroup label="Who can edit its annotations" selectedValue={kind === 'personal' || !others_can_edit ? 'owner' : 'all'} disabled={kind === 'personal'} onChange={event => setOthersCanEdit(event.currentTarget.value === 'all')}>
+        <RadioGroup label="Who can edit its annotations" selectedValue={visibility === 'personal' || editors !== 'everyone' ? 'owner' : 'all'} disabled={visibility === 'personal'} onChange={event => setEditors(event.currentTarget.value === 'all' ? 'everyone' : 'creator')}>
           <Radio value="owner" label={!editing || group.mine ? 'Only me' : `Only ${group_owner(group)}`}/>
           <Radio value="all" label="Everyone who sees it"/>
         </RadioGroup>
-        {others_can_edit && kind !== 'personal' && (!editing || group.mine) && <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, marginTop: -6 }}>The set stays yours: its name, its color and archiving it.</p>}
+        {editors === 'everyone' && visibility !== 'personal' && (!editing || group.mine) && <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, marginTop: -6 }}>The set stays yours: its name, its color and archiving it.</p>}
         {editing && <Switch checked={archived} onChange={event => setArchived(event.target.checked)} label="Archived: hidden from the lists and the set picker, its annotations stay readable"/>}
         {!!error && <Callout intent={Intent.DANGER} icon="error">
           {error}

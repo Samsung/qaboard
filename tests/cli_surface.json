@@ -344,6 +344,21 @@
             "context_settings": {},
             "hidden": false,
             "params": {
+              "allow_missing": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_ANNOTATIONS_IMPORT_ALLOW_MISSING",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--allow-missing"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
               "file": {
                 "choices": null,
                 "count": false,
@@ -370,25 +385,6 @@
                 "nargs": 1,
                 "opts": [
                   "--images"
-                ],
-                "required": false,
-                "secondary_opts": []
-              },
-              "kind": {
-                "choices": [
-                  "everyone",
-                  "project",
-                  "personal"
-                ],
-                "count": false,
-                "envvar": "QA_ANNOTATIONS_IMPORT_KIND",
-                "hidden": false,
-                "is_flag": false,
-                "kind": "option",
-                "multiple": false,
-                "nargs": 1,
-                "opts": [
-                  "--kind"
                 ],
                 "required": false,
                 "secondary_opts": []
@@ -421,6 +417,25 @@
                   "set_name"
                 ],
                 "required": true,
+                "secondary_opts": []
+              },
+              "visibility": {
+                "choices": [
+                  "everyone",
+                  "project",
+                  "personal"
+                ],
+                "count": false,
+                "envvar": "QA_ANNOTATIONS_IMPORT_VISIBILITY",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--visibility"
+                ],
+                "required": false,
                 "secondary_opts": []
               }
             }

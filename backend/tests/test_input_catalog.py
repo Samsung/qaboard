@@ -104,16 +104,21 @@ def db(request, monkeypatch):
         value_id integer NOT NULL, type smallint NOT NULL, PRIMARY KEY (test_input_id, key_id) INCLUDE (value_id, type)
       ) ON COMMIT DROP;
 
-      -- as the migration e4a6c8d0f2b5 leaves them (docs/rfcs/input-annotations.md)
+      -- as the migration a9c1e3f5b7d8 leaves them (docs/rfcs/input-annotations.md)
       CREATE TEMPORARY TABLE annotation_sets (
         id serial PRIMARY KEY, public_id varchar(32) UNIQUE, project_id text REFERENCES projects (id) ON DELETE CASCADE, scope text NOT NULL DEFAULT '', name text NOT NULL,
-        kind text NOT NULL DEFAULT 'personal', shared boolean NOT NULL DEFAULT false, others_can_edit boolean NOT NULL DEFAULT false, description text NOT NULL DEFAULT '', color text,
+        visibility text NOT NULL DEFAULT 'personal', shared boolean NOT NULL DEFAULT false, editors text NOT NULL DEFAULT 'creator', description text NOT NULL DEFAULT '', color text,
         created_by integer REFERENCES users (id) ON DELETE SET NULL,
         created_at timestamp NOT NULL, updated_at timestamp NOT NULL, archived_at timestamp,
-        CONSTRAINT ck_annotation_sets_kind CHECK (kind IN ('project', 'everyone', 'personal') AND (kind = 'personal') = (NOT shared)
-          AND (kind = 'everyone') = (shared AND project_id IS NULL))
+        CONSTRAINT ck_annotation_sets_visibility CHECK (visibility IN ('project', 'everyone', 'personal') AND (visibility = 'personal') = (NOT shared)
+          AND (visibility = 'everyone') = (shared AND project_id IS NULL))
       ) ON COMMIT DROP;
       CREATE UNIQUE INDEX ON annotation_sets (scope, name);
+      CREATE TEMPORARY TABLE annotation_set_names (
+        id serial PRIMARY KEY, set_id integer NOT NULL REFERENCES annotation_sets (id) ON DELETE CASCADE, scope text NOT NULL DEFAULT '', name text NOT NULL,
+        since timestamp NOT NULL, until timestamp
+      ) ON COMMIT DROP;
+      CREATE UNIQUE INDEX ON annotation_set_names (scope, name) WHERE until IS NULL;
       CREATE TEMPORARY TABLE annotations (
         id bigserial PRIMARY KEY, public_id varchar(32) UNIQUE, set_id integer NOT NULL REFERENCES annotation_sets (id) ON DELETE CASCADE,
         input_id integer NOT NULL REFERENCES test_inputs (id) ON DELETE CASCADE,

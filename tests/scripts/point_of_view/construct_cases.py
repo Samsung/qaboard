@@ -106,6 +106,14 @@ def main():
         [run(i, q, {'rows': rows * (100 if i == 1 else 1)}) for i, (q, rows) in enumerate(queries.items(), 1)],
         {'rows': {'label': 'Rows read', 'smaller_is_better': True}}, 'planner: use the new index', ['rows'])
 
+  # someone corrected the ground truth of the street photos: their scores drop, whatever the code does
+  marked = lambda o, label: {**o, 'data': {'annotations': [{'id': 'a', 'labels': [label]}], 'annotations_used': {'version': 1, 'digest': label, 'count': 1}}}  # noqa: E731
+  relabeled = lambda o: 'street' in o['test_input_path']  # noqa: E731
+  before = [marked(o, 'car') for o in ref]
+  write('annotations-corrected', [marked({**o, 'metrics': {**o['metrics'], 'psnr': o['metrics']['psnr'] * (.5 if relabeled(o) else 1.05)}}, 'van' if relabeled(o) else 'car') for o in jitter],
+        before, CAMERA, 'docs: a typo', ['psnr', 'noise'])
+  write('annotations-all-corrected', [marked({**o, 'metrics': {**o['metrics'], 'psnr': o['metrics']['psnr'] * .5}}, 'van') for o in jitter], before, CAMERA, 'docs: a typo', ['psnr', 'noise'])
+
   gone = [o for o in jitter if 'indoor' not in o['test_input_path']]
   write('runs-removed', gone, ref, CAMERA, 'ci: faster batch', ['psnr', 'noise'])
 

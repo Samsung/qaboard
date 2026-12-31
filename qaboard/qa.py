@@ -561,7 +561,7 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
 def annotations_in_folder(run_context) -> dict:
   """In the run's run.json: all the annotations it got, that QA-Board keeps in part, and what tells whether they changed (run_annotations.same_as)"""
   from .run_annotations import told
-  used = told(run_context.annotation, run_context.annotations)['annotations_used']
+  used = told(run_context.annotation, run_context.annotations, run_context.annotations_at)['annotations_used']
   return {'annotation': run_context.annotation, 'annotations': run_context.annotations, 'annotations_used': used} if used else {}
 
 
@@ -1230,6 +1230,7 @@ def postprocess(ctx, input_path, output_path, forwarded_args):
     saved = json.loads(run_json.read_text())
     if 'annotations' not in ctx.meta: # by hand: those the run got
       run_context.annotation, run_context.annotations = saved.get('annotation') or run_context.annotation, saved.get('annotations')
+      run_context.annotations_at = (saved.get('annotations_used') or {}).get('at')
     elif given := annotations_in_folder(run_context):
       run_json.write_text(json.dumps({**saved, **given}, sort_keys=True, indent=2, separators=(',', ': ')))
   except (OSError, ValueError, AttributeError):
@@ -2049,6 +2050,10 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
   if runs is None and 'QA_BATCH_ONLY' not in os.environ and (gone := run_annotations.of_gone_annotations(in_batches, existing_outputs.values())):
     from .words import plural
     ui.warning(f"{plural(len(gone), 'run')} of before {'are' if len(gone) > 1 else 'is'} about annotations that were moved or deleted since, and still count in the results: {', '.join(gone[:5])}{'…' if len(gone) > 5 else ''}.",
+               hint="Use another --label to have only the runs of now.")
+  if runs is None and 'QA_BATCH_ONLY' not in os.environ and (others := run_annotations.of_other_questions(in_batches, existing_outputs.values())):
+    from .words import plural
+    ui.warning(f"{plural(others, 'run')} of before got the annotations of other sets or labels, and still {'count' if others > 1 else 'counts'} in the results of the batch.",
                hint="Use another --label to have only the runs of now.")
 
   if list_contexts:

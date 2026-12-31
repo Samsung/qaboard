@@ -46,7 +46,7 @@ export const from_annotation = annotation => {
 };
 
 // A set as the app uses it: `personal` while it isn't shared
-export const from_set = set => set && typeof set === 'object' ? { ...set, personal: set.shared === false } : set;
+export const from_set = set => set && typeof set === 'object' ? { ...set, personal: set.visibility === 'personal' } : set;
 
 // What PATCH /annotations/<id> takes for changes of {x, y, w, h, start, end, labels, description, color}: only those, it keeps the rest
 export const annotation_changes = changes => {
@@ -174,11 +174,11 @@ export const deleteAnnotation = async (id, version, project) =>
   from_annotation((await http.delete(`/api/v1/annotations/${id}`, { params: { version, project: project || undefined } })).data);
 export const restoreAnnotation = async (id, project) =>
   from_annotation((await http.post(`/api/v1/annotations/${id}/restore`, { project: project || undefined })).data);
-// kind: who sees it (SEEN_BY). others_can_edit: everyone who sees it edits its annotations. The set itself stays its creator's
-export const createAnnotationGroup = async ({ project, name, description, color, kind, others_can_edit }) => from_set((await http.post('/api/v1/annotation-sets', {
-  project, name: normalize_group_name(name), description: description || undefined, color: color || undefined, kind, others_can_edit,
+// visibility: who sees it (SEEN_BY). editors: who edits its annotations, its `creator` or `everyone` who sees it. The set itself stays its creator's
+export const createAnnotationGroup = async ({ project, name, description, color, visibility, editors }) => from_set((await http.post('/api/v1/annotation-sets', {
+  project, name: normalize_group_name(name), description: description || undefined, color: color || undefined, visibility, editors,
 })).data);
-// fields: some of {name, description, kind, others_can_edit, archived}
+// fields: some of {name, description, visibility, editors, archived}
 export const updateAnnotationGroup = async (id, fields, project) => from_set((await http.patch(`/api/v1/annotation-sets/${id}`, { ...fields, project: project || undefined })).data);
 
 // 409 stale_version: someone changed the box meanwhile. The server answers the current one (`annotation`):
@@ -220,12 +220,12 @@ export const group_name_problem = name => {
 
 // Who sees a set, the widest first. `project`: the one a set is restricted to, or would be
 export const SEEN_BY = [
-  { kind: 'everyone', icon: 'globe', label: () => 'Everyone who can open the input, from any project' },
-  { kind: 'project', icon: 'projects', label: project => `People on this project (${project})` },
-  { kind: 'personal', icon: 'person', label: () => 'Only me' },
+  { visibility: 'everyone', icon: 'globe', label: () => 'Everyone who can open the input, from any project' },
+  { visibility: 'project', icon: 'projects', label: project => `People on this project (${project})` },
+  { visibility: 'personal', icon: 'person', label: () => 'Only me' },
 ];
 // Whether fewer people would see the set
-export const is_narrower = (kind, group) => SEEN_BY.findIndex(s => s.kind === kind) > SEEN_BY.findIndex(s => s.kind === group?.kind);
+export const is_narrower = (visibility, group) => SEEN_BY.findIndex(s => s.visibility === visibility) > SEEN_BY.findIndex(s => s.visibility === group?.visibility);
 
 // Whose set it is, for sets of others: "Bob B"
 export const group_owner = group => group?.mine ? null : person(group?.created_by) ?? 'someone who left';
@@ -238,22 +238,22 @@ export const other_annotators = group => (group?.annotators ?? []).filter(a => !
 
 // "Everyone who can open the input sees it. Only you edit it."
 export const sharing_words = group => {
-  if (group.kind === 'personal') return 'Only you see it.';
-  const seen = group.kind === 'project' ? `Only seen from ${group.project}` : 'Everyone who can open the input sees it';
-  if (!group.others_can_edit) return `${seen}. Only ${group.mine ? 'you edit' : `${group_owner(group)} edits`} it.`;
-  return group.kind === 'project' ? `${seen}. Everyone who sees it can edit its annotations.` : `${seen}, and can edit its annotations.`;
+  if (group.visibility === 'personal') return 'Only you see it.';
+  const seen = group.visibility === 'project' ? `Only seen from ${group.project}` : 'Everyone who can open the input sees it';
+  if (group.editors !== 'everyone') return `${seen}. Only ${group.mine ? 'you edit' : `${group_owner(group)} edits`} it.`;
+  return group.visibility === 'project' ? `${seen}. Everyone who sees it can edit its annotations.` : `${seen}, and can edit its annotations.`;
 };
 
 // The same in a few words, for lists: "Everyone · only you edit it"
 export const sharing_summary = group => {
-  const seen = { everyone: 'Everyone', project: `People on ${group.project}`, personal: 'Only you' }[group.kind];
-  return group.kind === 'personal' ? seen : `${seen} · ${group.others_can_edit ? 'they can edit it' : `only ${group.mine ? 'you edit' : `${group_owner(group)} edits`} it`}`;
+  const seen = { everyone: 'Everyone', project: `People on ${group.project}`, personal: 'Only you' }[group.visibility];
+  return group.visibility === 'personal' ? seen : `${seen} · ${group.editors === 'everyone' ? 'they can edit it' : `only ${group.mine ? 'you edit' : `${group_owner(group)} edits`} it`}`;
 };
 
 // The set of their own that users draw into before they have one: the server makes it with the first box
 export const OWN_GROUP = 'own';
 export const own_group = (name, user) => name ? from_set({
-  id: OWN_GROUP, name, description: '', kind: 'everyone', shared: true, others_can_edit: false, project: null,
+  id: OWN_GROUP, name, description: '', visibility: 'everyone', editors: 'creator', project: null,
   mine: true, can_edit: true, can_share: true, archived: false, inherited: false, created_by: user,
 }) : null;
 

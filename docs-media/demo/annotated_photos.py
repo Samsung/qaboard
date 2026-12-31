@@ -76,13 +76,13 @@ COMMITS = [
 ]
 
 SETS = [
-  {'name': 'labels/road-users', 'user': 'mira', 'project': DETECTOR, 'color': '#32a467', 'others_can_edit': True,
+  {'name': 'labels/road-users', 'user': 'mira', 'project': DETECTOR, 'color': '#32a467', 'editors': 'everyone',
    'description': 'People, bicycles and vehicles over 32×32 pixels. One box per object, also when it is partly hidden.'},
-  {'name': 'review/missed', 'user': 'arjun', 'project': DETECTOR, 'color': '#ec9a3c', 'others_can_edit': False,
+  {'name': 'review/missed', 'user': 'arjun', 'project': DETECTOR, 'color': '#ec9a3c', 'editors': 'creator',
    'description': 'Where the detector misses people and vehicles: check these before a release.'},
-  {'name': 'noise/flat-areas', 'user': 'ines', 'project': ISP, 'color': '#f5498b', 'others_can_edit': False,
+  {'name': 'noise/flat-areas', 'user': 'ines', 'project': ISP, 'color': '#f5498b', 'editors': 'creator',
    'description': 'Even areas, to measure noise.'},
-  {'name': 'noise/texture', 'user': 'ines', 'project': ISP, 'color': '#68c1ee', 'others_can_edit': False,
+  {'name': 'noise/texture', 'user': 'ines', 'project': ISP, 'color': '#68c1ee', 'editors': 'creator',
    'description': 'Fine texture that denoising must keep.'},
 ]
 # set => photo => (x, y, w, h), labels, description

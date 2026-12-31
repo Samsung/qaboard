@@ -99,7 +99,7 @@ const Details = ({ project, group }) => {
 const Row = ({ project, group, onShare, onEdit, onArchive }) => {
   const [open, setOpen] = useState(false);
   const { count = 0, inputs = 0, elsewhere = 0 } = group;
-  const seen_icon = SEEN_BY.find(s => s.kind === group.kind)?.icon;
+  const seen_icon = SEEN_BY.find(s => s.visibility === group.visibility)?.icon;
   const details_id = `qa-set-${group.id}`;
   return <>
     <tr className={group.archived ? styles.archived : undefined}>

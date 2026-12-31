@@ -72,8 +72,8 @@ const api = {
   '/api/v1/commit/ref': commits.ref,
   '/api/v1/commit': commits.new,
   '/api/v1/annotation-sets': { can_create: true, sets: [
-    { id: 1, name: 'labels/road-users', description: 'Every car', kind: 'everyone', project: null, others_can_edit: false, mine: true, can_edit: true, can_share: true, archived: false, created_by: { id: 1, user_name: 'alice', full_name: 'Alice' }, count: 12, inputs: 3, elsewhere: 4, changed_at: '2026-09-01T10:00:00Z' },
-    { id: 2, name: 'review/missed', description: '', kind: 'project', project, others_can_edit: true, mine: false, can_edit: true, can_share: false, archived: false, created_by: { id: 2, user_name: 'bob', full_name: 'Bob' }, count: 0, inputs: 0, elsewhere: 0, changed_at: null },
+    { id: 1, name: 'labels/road-users', description: 'Every car', visibility: 'everyone', project: null, editors: 'creator', mine: true, can_edit: true, can_share: true, archived: false, created_by: { id: 1, user_name: 'alice', full_name: 'Alice' }, count: 12, inputs: 3, elsewhere: 4, changed_at: '2026-09-01T10:00:00Z' },
+    { id: 2, name: 'review/missed', description: '', visibility: 'project', project, editors: 'everyone', mine: false, can_edit: true, can_share: false, archived: false, created_by: { id: 2, user_name: 'bob', full_name: 'Bob' }, count: 0, inputs: 0, elsewhere: 0, changed_at: null },
   ] },
   '/api/v1/annotation-sets/1/labels': { labels: [{ label: 'car', count: 12 }] },
   '/api/v1/storage/overview': { updated_at: '2026-09-01T10:00:00Z', totals: { bytes: 2e9, runs: 2, batches: 2, commits: 2, projects: 1 }, projects: [{ project_id: project, bytes: 2e9, runs: 2 }] },

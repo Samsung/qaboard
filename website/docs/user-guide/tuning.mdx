@@ -183,6 +183,7 @@ each parameter that changes, or a picker for a choice between words.
 | These parameters barely change the metric | Try wider ranges or other parameters, or compare with another metric. |
 | The best on average is the best on few tests | Look at **Test by test**: accept a compromise, or tune kinds of tests separately. |
 | Not tried on some tests of your CI | **Run on the CI's tests…** fills the form with the best parameters and your CI's batches: [check them there](#check) before you adopt them. |
+| Tests weren't always scored against the same annotations | Someone changed them between two runs. Start the batch again with **Overwrite** off: only the runs whose annotations changed start. |
 | Runs failed, or sets are missing tests | Read the logs. Start the batch again with **Overwrite** off to run only what's missing. |
 | Next: let QA-Board search around the best | **Search automatically…** sets up a search over the ranges you tried, for the metric you compared. |
 | Still improving (a search) | **Continue the search…**: it goes on from where it stopped. |

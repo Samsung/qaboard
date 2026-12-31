@@ -141,8 +141,9 @@ Limits on values, like `max`, don't fail when a run lost its value: they say it.
   worked, and when every test of the reference on this input ran. Otherwise it may be one of them, renamed: it stays paired. The **Metrics diff** still
   compares new tests with the closest run.
 - **`min`, `max` and the other limits on values** are over all the commit's runs, with or without a reference run.
-- **Runs whose [annotations changed](/docs/batches-running-on-multiple-inputs#annotations)** since the reference ran, or whose region was redrawn, aren't compared with it: the gate
-  names them. When none is left to compare, the rule is `unknown`: run the reference again.
+- **Runs that didn't get the same [annotations](/docs/batches-running-on-multiple-inputs#annotations) as their reference run**, or whose region was redrawn since, aren't compared with it: the gate
+  names them, says why and what to run. When none is left to compare, the rule is `unknown`. `max_missed_runs` and `require_bit_accuracy` still count them, with a note: the
+  annotations can be why, rather than the code.
 - **Failed runs** don't count in medians and other aggregates: `max_failed_runs` is about them. The project's owners can
   [count them](/docs/user-guide/project-gate#count-failed-runs), with the metrics they returned before they failed. The per-test limits
   always check them.
@@ -228,7 +229,7 @@ Each entry of `batches` has its `verdict`, `messages`, `url` (the Metrics diff),
 - `over_limit` and `over_limit_tests`: how many runs break a per-test limit, and the 10 worst. `allowed_count`: how many may.
 - `worst_tests`, when a median or another aggregate fails: the runs to open first.
 - `lost_values`: the runs that no longer return the metric, `count` and `tests`. `diverged`: those whose series ended NaN or infinite.
-- `not_comparable`: the runs whose annotations changed since the reference ran, `count` and `tests`.
+- `not_comparable`: the runs that didn't get the same annotations as their reference run, or whose region was redrawn, `count` and `tests`. `note` says why.
 - `over_limit_ways`, for `per_test_max_change`: which ways the runs over the limit moved, `lower`, `higher` or both.
 - `"scale_changed": true`: the reference doesn't have the metric's `scale`, or doesn't say.
 - `direction_unknown`: nothing says which way is better for this metric, that a pattern matches. It then has a `change`, and no `regression`.

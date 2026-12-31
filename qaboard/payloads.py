@@ -42,7 +42,7 @@ def serialize_paths(data: Any) -> Any:
 # its id. `qa batch` sends them when it creates its runs, nulls for runs of plain inputs (the server then forgets the
 # collection of before); `qa run` never sends them.
 # `annotations`: those the run used, as it got them, [{id, set, project, labels, description, color, version, region: {type, ...}}]: the one it's
-# about first, then those its batch gave it, at most 100. `annotations_used`: {digest, count} of them all (qaboard/run_annotations.py). What run() can
+# about first, then those its batch gave it, at most 100. `annotations_used`: {version, digest, count, sets, at} of them all (qaboard/run_annotations.py). What run() can
 # read is in the hash of the run's folder, but for them: when they change, `qa batch` does the run again, in its place.
 RUN_DATA_FIELDS = ('collection', 'collection_version', 'collection_id', 'annotations', 'annotations_used')
 

@@ -248,7 +248,8 @@ INPUT_REGION = 'input_region'
 # The parameter with the annotations that the run's batch asked for (qaboard/run_annotations.py): {"sets": [...], "labels": [...]}
 INPUT_ANNOTATIONS = 'input_annotations'
 # What a region is, its `type`: a box in a picture, or some time of a sound or a video, maybe with a box
-# (docs/design/annotations-editor.md). backend/backend/inputs/annotations.py checks what each has
+# (docs/design/annotations-editor.md). backend/backend/inputs/annotations.py checks what each has. A key that says less of the input than the
+# others alone (an angle, a frame, a mask) comes with a new type: those that don't know it stop, instead of using too much of the input (knows_region)
 REGION_TYPES = ('bbox', 'interval')
 # seconds: 115 days, where floats still have the microseconds. Later times are refused (iterators.region_of, the server's clean_times)
 MAX_TIME = 10_000_000
@@ -264,6 +265,10 @@ def is_interval(value) -> TypeGuard[Mapping]:
 def is_region(value) -> TypeGuard[Mapping]:
   """A box ({type?, x, y, w, h}) or an interval: else `input_region` is a project's own parameter"""
   return is_interval(value) or (is_box(value) and value.get('type') != 'interval')
+
+def knows_region(value) -> bool:
+  """Whether we know what the region is: a newer server can have other types, that say more than their box (REGION_TYPES)"""
+  return isinstance(value, Mapping) and (value.get('type') or 'bbox') in REGION_TYPES
 
 @dataclass(frozen=True)
 class Area:

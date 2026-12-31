@@ -16,6 +16,15 @@ const grid = () => [1, 2, 3].flatMap(threshold => ['fast', 'slow'].flatMap(mode 
 ))));
 
 describe('analyze', () => {
+  it("counts the tests whose sets weren't scored against the same annotations", () => {
+    const scored = (input, threshold, digest) => run(input, { threshold }, { loss: threshold }, { data: digest ? { annotations_used: { version: 1, digest, count: 1 } } : {} });
+    const mixed = analyze([scored('a.jpg', 1, 'car'), scored('a.jpg', 2, 'van'), scored('b.jpg', 1, 'car'), scored('b.jpg', 2, 'car'), scored('c.jpg', 1, null), scored('c.jpg', 2, 'car')]);
+    expect(mixed.relabeled).toBe(2);
+    expect(insights(mixed, compare(mixed, 'loss', 'min')).find(i => i.kind === 'relabeled')).toMatchObject({ tests: 2 });
+    // each test has its own annotations: that's fine
+    expect(analyze([scored('a.jpg', 1, 'car'), scored('a.jpg', 2, 'car'), scored('b.jpg', 1, 'van'), scored('b.jpg', 2, 'van')]).relabeled).toBe(0);
+  });
+
   it('groups runs by the parameters that change, and averages each set over its tests', () => {
     const analysis = analyze([...grid(), run('c.jpg', { threshold: 1, mode: 'fast' }, { loss: 100 }, { is_failed: true })]);
     expect(analysis.parameters.map(p => [p.name, p.type, p.values])).toEqual([

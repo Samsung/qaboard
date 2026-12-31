@@ -442,7 +442,7 @@ describe('MetricsSummary', () => {
     const summary = props => renderWithProviders(<MetricsSummary metrics={{ available_metrics, summary_metrics: ['loss'] }} new_batch={now} ref_batch={then} onCountsAll={() => {}} {...props}/>);
     const { unmount } = summary();
     expect(averages()).toEqual(['1', '-50%', '2']);
-    expect(screen.getByText('1 run not compared: annotations changed')).toBeInTheDocument();
+    expect(screen.getByText('1 run not compared: other annotations')).toBeInTheDocument();
     expect(screen.queryByText(/left out/)).toBeNull();
     expect(screen.getByRole('radio', { name: 'All runs' })).toBeInTheDocument();
     unmount();

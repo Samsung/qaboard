@@ -188,7 +188,7 @@ def get_commits(branch=None):
     same_config = {}
   batch_ids = [b.id for c in commits for b in c.batches]
   # One query for the counts of outputs and aggregated metrics of all batches
-  stats = batches_stats(db_session, batch_ids, metrics_to_aggregate)
+  stats = batches_stats(db_session, batch_ids, metrics_to_aggregate, with_annotations=request.args.get('annotations') == 'true')
   # and one for their outputs
   outputs = outputs_of_batches(db_session, [b for c in commits for b in c.batches]) if with_outputs else None
   cache = {}

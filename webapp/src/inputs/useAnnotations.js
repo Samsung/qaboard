@@ -59,7 +59,7 @@ export const useAnnotationGroups = (project, options) => {
   // errors, e.g. a name that is taken, are thrown: who asked says them where users look
   const create = async fields => {
     const group = await createAnnotationGroup({ project, ...fields });
-    track('annotation_set_create', { kind: group?.kind }, { project_id: project });
+    track('annotation_set_create', { visibility: group?.visibility }, { project_id: project });
     add(group);
     refresh();
     return group;
@@ -71,7 +71,7 @@ export const useAnnotationGroups = (project, options) => {
   };
   // The set with its `annotators`, when these fields would hide it from others who annotated in it, else null: people are told first (NarrowAlert)
   const hides_from_others = async (group, fields) => {
-    if (!fields.kind || !is_narrower(fields.kind, group)) return null;
+    if (!fields.visibility || !is_narrower(fields.visibility, group)) return null;
     const known = await queryClient.fetchQuery(annotationGroupQuery(group.id, project));
     return other_annotators(known).length > 0 ? known : null;
   };

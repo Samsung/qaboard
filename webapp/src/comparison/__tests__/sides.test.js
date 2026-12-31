@@ -67,7 +67,7 @@ describe('side_runs', () => {
   test("a run whose annotations changed since a reference's says it, and isn't compared with it", () => {
     const used = label => ({ data: { annotations: [{ id: 'a', labels: [label] }], annotations_used: { version: 1, digest: label, count: 1 } } });
     const [now, then] = side_runs(sides, { ...new_run, reference_mismatch: null, ...used('van') }, { ...run('r1', { psnr: 40 }), ...used('car') });
-    expect(side_warning(then)).toBe('annotations changed');
+    expect(side_warning(then)).toBe('other annotations');
     const [cell, base] = metric_cells([{ ...now, output: { ...now.output, metrics: { psnr: 30 } } }, then], { key: 'psnr', smaller_is_better: false });
     expect([cell.delta, cell.change, cell.is_best, base.is_best]).toEqual([undefined, undefined, false, false]);
   });

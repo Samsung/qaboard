@@ -4,19 +4,20 @@ what clients send (set names, regions, labels, descriptions, colors, methods), w
 SQL is in backend/inputs/annotation_catalog.py, the API in api/input_annotations.py, the tables in models/Annotation.py.
 Annotations of other apps (read-only sources a site installs) are backend/annotations.py's.
 
-An annotation is about a region of an input (a box, or some time of a sound or a video), and says {labels (the main one first), description (why it's there,
+An annotation is about a region of an input (a box, or some time of a sound or a video), and says {labels, description (why it's there,
 what to look at), color, attributes (what tools and scripts say)}. The same names everywhere: the API, qaboard.annotations, run()'s context.
 """
 import fnmatch
 import json
 import re
-from typing import Optional, List, Tuple
+from typing import Dict, Optional, List, Tuple
 
 # is_visible_to: re-exported for the API, like is_shared and is_owner
 from ..access.policy import prefixes
 from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, clean_times, clean_pixels, goes_out, MAX_NAME, REGION_COORDINATES, REGION_TIMES  # noqa: F401
+from qaboard.conventions import is_id
 from qaboard.matching import REGION_TYPES
-from qaboard.run_annotations import MAX_ATTRIBUTES_KEPT, MAX_KEPT
+from qaboard.run_annotations import MAX_ATTRIBUTES_KEPT, MAX_KEPT, MAX_SETS_USED
 
 
 # per input and set, of those not deleted: more answers 413
@@ -31,15 +32,19 @@ MAX_DESCRIPTION = 20_000
 MAX_COORDINATE = 1_000_000
 METHODS = ('manual', 'script', 'import')
 # Who sees a set, by default everyone who can open the input, from any project. Else from a project and those under it, or only its creator
-KINDS = ('everyone', 'project', 'personal')
+VISIBILITIES = ('everyone', 'project', 'personal')
+# Who writes annotations in it: its creator, or everyone who sees it
+EDITORS = ('creator', 'everyone')
+# what they were called, and what scripts may still send: ignored, a set would be seen by more people than they ask
+RENAMED = {'kind': '`visibility`: ' + ', '.join(VISIBILITIES), 'others_can_edit': '`editors`: ' + ' or '.join(EDITORS)}
 # labels autocomplete
 DEFAULT_LABELS = 20
 MAX_LABELS_LISTED = 200
 MAX_LABEL_QUERY = 100
 # what the history keeps, before and after each change
 SNAPSHOT = ('region', 'labels', 'description', 'color', 'attributes', 'method')
-# What a region is, `type` in every region (REGION_TYPES): so that clients skip those they don't know when others come (a `span`
-# of a text...). Each type has its own keys:
+# What a region is, `type` in every region (REGION_TYPES): so that clients know what they can't read when others come (a `span` of a
+# text...): batches stop, instead of scoring without them. So a key that narrows a region (an angle, a frame) comes with a new type. Each type has its own keys:
 # - bbox: x, y, w, h, in the input's pixels as shown (of a video: during all of it)
 # - interval: start, end, in seconds, of a sound or a video. With x, y, w, h too, or none of them for the whole picture
 # annotations of tools and scripts can say more: {occluded: true, score: 0.9}
@@ -205,9 +210,18 @@ def clean_color(value) -> Optional[str]:
   return color
 
 
+def is_text(value: str) -> bool:
+  """Whether PostgreSQL can keep it: not half of an emoji (a lone surrogate, which JSON can have)"""
+  try:
+    value.encode()
+  except UnicodeEncodeError:
+    return False
+  return True
+
+
 def clean_label(item) -> str:
-  if not isinstance(item, str):
-    raise AnnotationError("Labels are strings", reason='invalid_labels')
+  if not isinstance(item, str) or not is_text(item):
+    raise AnnotationError("Labels are strings" + (", of valid characters" if isinstance(item, str) else ""), reason='invalid_labels')
   label = re.sub(r'\s+', ' ', item.replace('\x00', '')).strip()
   if len(label) > MAX_LABEL:
     raise AnnotationError(f"Labels have at most {MAX_LABEL} characters: \"{label[:30]}...\"", reason='invalid_labels')
@@ -234,7 +248,7 @@ def clean_attributes(value) -> Optional[dict]:
 
 
 def clean_labels(value) -> List[str]:
-  """The labels, the main one first: trimmed, without empty ones nor duplicates"""
+  """The labels, as they were given: trimmed, without empty ones nor duplicates"""
   if value is None:
     return []
   if not isinstance(value, list):
@@ -248,8 +262,8 @@ def clean_labels(value) -> List[str]:
 def clean_description(value) -> str:
   if value is None:
     return ''
-  if not isinstance(value, str):
-    raise AnnotationError("`description` must be a string", reason='invalid_description')
+  if not isinstance(value, str) or not is_text(value):
+    raise AnnotationError("`description` must be a string" + (", of valid characters" if isinstance(value, str) else ""), reason='invalid_description')
   description = value.replace('\x00', '').strip()
   if len(description) > MAX_TEXT:
     raise AnnotationError(f"Descriptions have at most {MAX_TEXT:,} characters", status=413, reason='too_long')
@@ -333,12 +347,18 @@ def annotations_of_run(value) -> List[dict]:
 
 
 def annotations_used_of_run(value) -> Optional[dict]:
-  """{version, digest, count} of all the annotations a run got (`annotations_used`, qaboard/run_annotations.py), None for what isn't"""
+  """
+  {version, digest, count, sets?, at?} of all the annotations a run got (`annotations_used`, qaboard/run_annotations.py), None for what isn't.
+  `sets`: the public ids of their sets. `at`: when the server gave them. Not in the digest, what comparisons read
+  """
   version, digest, count = (value.get(key) for key in ('version', 'digest', 'count')) if isinstance(value, dict) else (None, None, None)
   is_count = lambda n: isinstance(n, int) and not isinstance(n, bool) and n >= 0  # noqa: E731
   if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{16}', digest) or not is_count(version) or not is_count(count):
     return None
-  return {'version': version, 'digest': digest, 'count': count}
+  sets, at = value.get('sets'), value.get('at')
+  return {'version': version, 'digest': digest, 'count': count,
+          **({'sets': sets[:MAX_SETS_USED]} if isinstance(sets, list) and sets and all(isinstance(s, str) and is_id(s) for s in sets) else {}),
+          **({'at': at} if isinstance(at, str) and re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z', at) else {})}
 
 
 def clean_method(value) -> str:
@@ -362,7 +382,7 @@ def clean_version(value, required: bool = True) -> Optional[int]:
     if required:
       raise AnnotationError("`version` is required: the version of the annotation your change starts from", reason='version_required')
     return None
-  if isinstance(value, str) and value.strip().isdigit():
+  if isinstance(value, str) and value.strip().isdecimal():
     value = int(value.strip())
   if isinstance(value, bool) or not isinstance(value, int) or value < 1 or value > 2**31 - 1:
     raise AnnotationError("`version` must be a version number, from 1")
@@ -407,25 +427,29 @@ def clean_path(name: str) -> str:
   return '/'.join(part.strip() for part in name.split('/') if part.strip())
 
 
-def choose_sets(rows: List[dict], names: Optional[List[str]], personal_sets: str = 'all') -> Tuple[List[dict], List[str]]:
+def choose_sets(rows: List[dict], names: Optional[List[str]], personal_sets: str = 'all', old_names: Optional[Dict[str, int]] = None) -> Tuple[List[dict], List[str]]:
   """
   (the sets of `rows` with one of these names, the names that no set has). Without `names`: all but the archived. A name can
-  be a pattern, whose * matches / too: `noise/*`. Archived sets only answer to their exact name.
+  be a set's public id, a name it had before it was renamed (`old_names`: {name: set id}), or a pattern, whose * matches / too: `noise/*`.
+  Archived sets only answer to their exact name, or their id.
   `personal_sets`: 'named' leaves out the personal ones, but by their exact name: what batches ask, for their results not to depend on
   who starts them.
   """
-  if personal_sets == 'named':
-    asked_names = {clean_path(name) for name in names or []}
-    rows = [row for row in rows if row['kind'] != 'personal' or row['name'] in asked_names]
-  current = [row for row in rows if row.get('archived_at') is None]
+  shared = rows if personal_sets != 'named' else [row for row in rows if row['visibility'] != 'personal']
+  current = [row for row in shared if row.get('archived_at') is None]
   if names is None:
     return current, []
   chosen: dict = {}
   missing = []
+  # where namespaces have their own names, theirs comes before the server's
+  by_name = {row['name']: row for row in sorted(rows, key=lambda row: bool(row.get('scope')))}
+  by_id = {row['id']: row for row in rows}
+  by_public_id = {row['public_id']: row for row in rows if row.get('public_id')}
   for asked in names:
     name = clean_path(asked)
-    found = ([row for row in current if row['name'] == name] or [row for row in current if fnmatch.fnmatchcase(row['name'], name)]
-             or [row for row in rows if row['name'] == name])
+    # a name that looks like an id is a name
+    exact = by_name.get(name) or by_id.get((old_names or {}).get(name)) or by_public_id.get(name)
+    found = [exact] if exact else [row for row in current if fnmatch.fnmatchcase(row['name'], name)]
     if not found:
       missing.append(asked)
     chosen.update((row['id'], row) for row in found)
@@ -478,13 +502,24 @@ def can_share(annotation_set, user_id: Optional[int], is_admin: bool = False) ->
 
 def can_edit(annotation_set, user_id: Optional[int], is_admin: bool = False) -> bool:
   """Writing annotations in a set one sees: who shares it, else everyone if they said so"""
-  return can_share(annotation_set, user_id, is_admin) or (user_id is not None and is_shared(annotation_set) and bool(annotation_set.get('others_can_edit')))
+  return can_share(annotation_set, user_id, is_admin) or (user_id is not None and is_shared(annotation_set) and annotation_set.get('editors') == 'everyone')
 
 
-def clean_kind(value) -> str:
-  if value not in KINDS:
-    raise AnnotationError(f"`kind` must be one of {', '.join(KINDS)}: who sees the set")
+def clean_visibility(value) -> str:
+  if value not in VISIBILITIES:
+    raise AnnotationError(f"`visibility` is one of {', '.join(VISIBILITIES)}: who sees the set", reason='invalid_visibility')
   return value
+
+
+def clean_editors(value) -> str:
+  if value not in EDITORS:
+    raise AnnotationError(f"`editors` is one of {', '.join(EDITORS)}: who writes annotations in the set", reason='invalid_editors')
+  return value
+
+
+def refuse_renamed(body: dict):
+  if renamed := [name for name in RENAMED if name in body]:
+    raise AnnotationError(f"`{renamed[0]}` doesn't exist: send {RENAMED[renamed[0]]}", reason='unknown_field')
 
 
 def own_set_name(user_name: Optional[str], user_id: int) -> str:
@@ -507,10 +542,9 @@ def serialize_set(row, project_id: Optional[str] = None, user_id: Optional[int] 
     'public_id': row.get('public_id'),
     'project': row['project_id'],
     'name': row['name'],
-    # who sees it (KINDS)
-    'kind': row['kind'],
-    'shared': is_shared(row),
-    'others_can_edit': bool(row.get('others_can_edit')),
+    # who sees it (VISIBILITIES), and who writes annotations in it (EDITORS)
+    'visibility': row['visibility'],
+    'editors': row.get('editors') or 'creator',
     'mine': is_owner(row, user_id),
     'description': row.get('description') or '',
     'color': row.get('color'),
