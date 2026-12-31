@@ -1,0 +1,14 @@
+# The photos, without annotations: 3 runs
+photos:
+  inputs: [street/*.jpg]
+
+# A run per photo, scored against all that's marked on it: 3 runs. In the code: context.annotations
+street:
+  inputs: [street/*.jpg]
+  annotations: {sets: labels/road-users}
+
+# A run per flat area: 4 runs, as a photo has 2. In the code: context.annotation
+noise:
+  inputs: [street/*.jpg]
+  annotations: {sets: noise/flat-areas}
+  one_run_per: annotation

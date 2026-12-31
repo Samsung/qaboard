@@ -11,17 +11,35 @@ save it as a collection, read it back in a training. This page is for whoever wr
 input it runs on shows on the project's **Inputs** page, with its runs. QA-Board keeps a catalog, where each file is and what's
 known about it: your files stay where they are.
 
-| To | Use |
-|---|---|
-| Show new data before any run | [`qa inputs add`, `qaboard.inputs.add()`](#register) |
-| Filter inputs by scene, sensor, ISO... | [Metadata](#describe) |
-| Pick inputs with a query, sample them, save the list | [`qaboard.inputs.find()`, `qaboard.collections.create()`](#curate) |
-| Read a collection in a training or a notebook | [`qaboard.collections.get()`](#run) |
-| Read what people marked | [`qaboard.annotations.find()`](#regions) |
-| Score a batch's runs against it, or run on each region | No script: [two lines in the batch file](/docs/annotations-in-batches) |
-| Import labels, e.g. a COCO file | [`qa annotations import`, `qaboard.annotations.save()`](#import-labels) |
-| Label in another tool | [Annotate with other tools](#annotation-tools) |
-| Give a tool a folder instead of a list | [Get a collection as a folder](#folders) |
+In the folder of a project, signed in with `qa auth login`:
+
+```python
+import qaboard
+
+# pick inputs, and save the list for batches and colleagues
+night = qaboard.inputs.find(only={"iso": ">=800"})
+qaboard.collections.create("night/high-iso", night)
+
+# read it, e.g. in a training
+for item in qaboard.collections.get("night/high-iso@1"):
+    print(item.absolute_path, item.metadata)
+
+# read what people marked
+for item in qaboard.annotations.find("labels/road-users"):
+    print(item.absolute_path, item.region, item.annotation["labels"])
+```
+
+| | To | Use |
+|---|---|---|
+| **Inputs** | Show new data before any run | [`qa inputs add`, `qaboard.inputs.add()`](#register) |
+| | Filter them by scene, sensor, ISO... | [Metadata](#describe) |
+| **Collections** | Pick inputs with a query, sample them, save the list | [`qaboard.inputs.find()`, `qaboard.collections.create()`](#curate) |
+| | Read one in a training or a notebook | [`qaboard.collections.get()`](#run) |
+| | Give a tool a folder instead of a list | [Links to the files](#folders) |
+| **Annotations** | Import labels, e.g. a COCO file | [`qa annotations import`, `qaboard.annotations.save()`](#import-labels) |
+| | Read what people marked | [`qaboard.annotations.find()`](#regions) |
+| | Score a batch's runs against it, or run on each region | No script: [two lines in the batch file](/docs/annotations-in-batches) |
+| | Label in another tool | [CVAT, Label Studio, FiftyOne...](#annotation-tools) |
 
 ## Runs register their inputs {/* #register */}
 An input is a path in a **database**, the folder your [inputs](/docs/inputs) are under. Every input of `qa run`,
@@ -101,34 +119,6 @@ collection = collection.save([*collection, *new], notes="Added December's captur
 - **`find()`** also takes `search` (words of the path), `folder` and `database`. It leaves out the inputs
   whose file was deleted ([missing files](/docs/user-guide/inputs-and-collections#missing-files)): `missing_files=True` keeps them.
 
-### Regions people marked {/* #regions */}
-`qaboard.annotations.find()` gives the regions of one or more sets of [annotations](/docs/user-guide/annotations), as items you can save as a collection,
-crop to train on, or compare with what your code finds:
-
-```python
-import qaboard
-from PIL import Image, ImageOps
-
-cyclists = list(qaboard.annotations.find("review/missed", labels="cyclist"))
-qaboard.collections.create("street/cyclists", cyclists)
-
-for item in cyclists:
-    x, y, w, h = (item.region[key] for key in "xywh")    # in the pixels of the photo as shown: turn it upright first
-    crop = ImageOps.exif_transpose(Image.open(item.absolute_path)).crop((x, y, x + w, y + h))
-    print(crop.size, item.annotation["labels"], item.annotation.get("description"))
-```
-
-- **Several sets**: names or patterns, `find(["labels/road-users", "noise/*"])`. Without any, `find()` gives those of every set you see, but the archived.
-- **As they were**: `find("labels/road-users@2027-09-01")` gives the regions as they were at the end of that day ([dates](/docs/annotations-in-batches#annotation-dates)), e.g. to train again on the same labels.
-- **Several labels**: `labels=["cyclist", "pedestrian"]` gives the regions that have one of them.
-- **Some files**: `inputs=paths` gives the regions of these files only, e.g. the ground truth of a run's input:
-  `qaboard.annotations.find("labels/road-users", inputs=[context.input_path])`. Ask for all your files at once in a script: thousands take one request.
-  To have QA-Board know what a script's score depends on, give them to the run: `qaboard.start_run(path, annotations=truth)`. When someone corrects one, comparisons
-  then say so instead of showing a regression. In a batch, let `qa` do it: with [`annotations`](/docs/annotations-in-batches), `run()` finds them in `context.annotations`.
-
-Regions of [sounds and videos](/docs/user-guide/annotations#time) have a `start` and an `end`, in seconds, and no box unless it was drawn in a video:
-`{"type": "interval", "start": 12.4, "end": 15.0}`.
-
 ### From runs' outputs {/* #from-runs */}
 Runs can make data: a simulator's flat maps and ground truth, the crops of a reviewed batch. On the commit page,
 **Export** the files you want from the (filtered) runs and turn on **Save the exported files as a collection**
@@ -163,44 +153,23 @@ everywhere.
 From the shell, `qa collections show night/hard-cases@2` prints the paths. On the commit page, each batch says
 the collection and the version it ran on.
 
-## When files change or go {/* #retire */}
-- **Files change or move**: QA-Board doesn't watch your storage. A collection's version keeps listing the same
-  paths: if a file was replaced, runs read the new content; if it was moved, runs fail to find it. Treat
-  registered data as read-only, and add new files instead of editing.
-- **Collections** are archived, not deleted: hidden from lists, still working in the batches that use them.
-- **Inputs whose runs were all deleted** are hidden from the **Inputs** page by default.
-- **Deleting your files** is yours to do. QA-Board never deletes or moves inputs; it only deletes
-  [runs' outputs](/docs/storage/deleting-old-data).
+## Get a collection as a folder {/* #folders */}
+Some tools want a folder. Make one when you need it, with links to the files:
 
-## Annotate with other tools {/* #annotation-tools */}
-QA-Board has [regions with labels and descriptions](/docs/user-guide/annotations), for reviews. To label a training set, or for polygons, masks and tracks,
-use the tool your team likes (CVAT, Label Studio, FiftyOne...), on the same files.
+```python
+from pathlib import Path
+import qaboard
 
-1. **Give the tool the collection's files.** They stay where they are: point the tool at the paths.
+folder = Path("hard-cases")
+for item in qaboard.collections.get("night/hard-cases@2"):
+    link = folder / item.path
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(item.absolute_path)     # on Windows without the right to make links: shutil.copy
+```
 
-   ```python
-   import fiftyone as fo, qaboard
-
-   collection = qaboard.collections.get("night/hard-cases@2")
-   dataset = fo.Dataset.from_images([str(item.absolute_path) for item in collection], name="night-hard-cases-2")
-   ```
-
-   For tools that take a list of files, write `item.absolute_path` one per line. Keep `item.id` or the path with
-   each image: it is how results find their input again.
-2. **Annotate there.** The tool keeps the annotations: it is their source of truth.
-3. **Bring back the boxes** worth seeing in reviews: [import them](#import-labels) as a set of annotations.
-4. **Bring back what filters need** as metadata: your entrypoint's `metadata()` reads the tool's export (a file next to the input, or
-   one file for the dataset), or a script sends it:
-
-   ```python
-   qaboard.inputs.add([
-       {"database": item.database, "path": item.path, "metadata": {"tags": ["flare"], "pedestrians": 12}}
-       for item in collection
-   ])
-   ```
-
-   The **Inputs** page then filters by these keys, and `qaboard.inputs.find(only={"pedestrians": ">=10"})` finds
-   them. Remember that metadata is shared by the projects that use an input, and that runs' `metadata()` replaces it.
+Links don't protect the files: someone who can write to your data can edit it through the link. Read-only data is
+a matter of permissions on the folders the data is in. If your team needs collections as a folder that is always
+there, tell us.
 
 ## Import labels {/* #import-labels */}
 Labels you already have become a set of [annotations](/docs/user-guide/annotations): the ground truth under your detector's boxes.
@@ -250,23 +219,72 @@ left it: `saved.kept_annotations` lists them, to correct your file too. Files yo
 Annotations that aren't valid, e.g. a box outside its image, are listed, and the others are saved. Only boxes come from a COCO file, not masks nor keypoints: `qa` says how many have a mask. It stops when none of the images are
 in the folder; if only the server can see them, add `--allow-missing`.
 
-## Get a collection as a folder {/* #folders */}
-Some tools want a folder. Make one when you need it, with links to the files:
+## Read annotations {/* #regions */}
+`qaboard.annotations.find()` gives the regions of one or more sets of [annotations](/docs/user-guide/annotations), as items you can save as a collection,
+crop to train on, or compare with what your code finds:
 
 ```python
-from pathlib import Path
 import qaboard
+from PIL import Image, ImageOps
 
-folder = Path("hard-cases")
-for item in qaboard.collections.get("night/hard-cases@2"):
-    link = folder / item.path
-    link.parent.mkdir(parents=True, exist_ok=True)
-    link.symlink_to(item.absolute_path)     # on Windows without the right to make links: shutil.copy
+cyclists = list(qaboard.annotations.find("review/missed", labels="cyclist"))
+qaboard.collections.create("street/cyclists", cyclists)
+
+for item in cyclists:
+    x, y, w, h = (item.region[key] for key in "xywh")    # in the pixels of the photo as shown: turn it upright first
+    crop = ImageOps.exif_transpose(Image.open(item.absolute_path)).crop((x, y, x + w, y + h))
+    print(crop.size, item.annotation["labels"], item.annotation.get("description"))
 ```
 
-Links don't protect the files: someone who can write to your data can edit it through the link. Read-only data is
-a matter of permissions on the folders the data is in. If your team needs collections as a folder that is always
-there, tell us.
+- **Several sets**: names or patterns, `find(["labels/road-users", "noise/*"])`. Without any, `find()` gives those of every set you see, but the archived.
+- **As they were**: `find("labels/road-users@2027-09-01")` gives the regions as they were at the end of that day ([dates](/docs/annotations-in-batches#annotation-dates)), e.g. to train again on the same labels.
+- **Several labels**: `labels=["cyclist", "pedestrian"]` gives the regions that have one of them.
+- **Some files**: `inputs=paths` gives the regions of these files only, e.g. the ground truth of a run's input:
+  `qaboard.annotations.find("labels/road-users", inputs=[context.input_path])`. Ask for all your files at once in a script: thousands take one request.
+  To have QA-Board know what a script's score depends on, give them to the run: `qaboard.start_run(path, annotations=truth)`. When someone corrects one, comparisons
+  then say so instead of showing a regression. In a batch, let `qa` do it: with [`annotations`](/docs/annotations-in-batches), `run()` finds them in `context.annotations`.
+
+Regions of [sounds and videos](/docs/user-guide/annotations#time) have a `start` and an `end`, in seconds, and no box unless it was drawn in a video:
+`{"type": "interval", "start": 12.4, "end": 15.0}`.
+
+## Annotate with other tools {/* #annotation-tools */}
+QA-Board has [regions with labels and descriptions](/docs/user-guide/annotations), for reviews. To label a training set, or for polygons, masks and tracks,
+use the tool your team likes (CVAT, Label Studio, FiftyOne...), on the same files.
+
+1. **Give the tool the collection's files.** They stay where they are: point the tool at the paths.
+
+   ```python
+   import fiftyone as fo, qaboard
+
+   collection = qaboard.collections.get("night/hard-cases@2")
+   dataset = fo.Dataset.from_images([str(item.absolute_path) for item in collection], name="night-hard-cases-2")
+   ```
+
+   For tools that take a list of files, write `item.absolute_path` one per line. Keep `item.id` or the path with
+   each image: it is how results find their input again.
+2. **Annotate there.** The tool keeps the annotations: it is their source of truth.
+3. **Bring back the boxes** worth seeing in reviews: [import them](#import-labels) as a set of annotations.
+4. **Bring back what filters need** as metadata: your entrypoint's `metadata()` reads the tool's export (a file next to the input, or
+   one file for the dataset), or a script sends it:
+
+   ```python
+   qaboard.inputs.add([
+       {"database": item.database, "path": item.path, "metadata": {"tags": ["flare"], "pedestrians": 12}}
+       for item in collection
+   ])
+   ```
+
+   The **Inputs** page then filters by these keys, and `qaboard.inputs.find(only={"pedestrians": ">=10"})` finds
+   them. Remember that metadata is shared by the projects that use an input, and that runs' `metadata()` replaces it.
+
+## When files change or go {/* #retire */}
+- **Files change or move**: QA-Board doesn't watch your storage. A collection's version keeps listing the same
+  paths: if a file was replaced, runs read the new content; if it was moved, runs fail to find it. Treat
+  registered data as read-only, and add new files instead of editing.
+- **Collections** are archived, not deleted: hidden from lists, still working in the batches that use them.
+- **Inputs whose runs were all deleted** are hidden from the **Inputs** page by default.
+- **Deleting your files** is yours to do. QA-Board never deletes or moves inputs; it only deletes
+  [runs' outputs](/docs/storage/deleting-old-data).
 
 ## What QA-Board doesn't do {/* #boundary */}
 - **It doesn't store your inputs.** No upload, no copy, no second place to keep in sync.

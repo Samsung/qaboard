@@ -547,8 +547,7 @@ Programs in any language can write the same files: the media in the run's folder
 ```
 
 ### Boxes from `run()` {/* #media-from-run */}
-When QA-Board starts your code with `qa run` or `qa batch`, write that file in the run's folder, and list it in `outputs.visualizations`
-as above:
+When QA-Board starts your code with `qa run` or `qa batch`, write that file in the run's folder:
 
 ```python title="qa/main.py"
 import json
@@ -564,6 +563,18 @@ def run(context):
     (context.output_dir / "media.jsonl").write_text(json.dumps(line) + "\n")
     return {"detections": len(boxes)}
 ```
+
+And list it in *qaboard.yaml*. Without `type: media`, it shows as text:
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+    - name: Detections
+      path: media.jsonl
+      type: media
+```
+
+In a batch [with `annotations`](/docs/annotations-in-batches#compare), the image opens with them, under your boxes.
 
 <details>
 <summary>The fields of each kind</summary>

@@ -1,0 +1,31 @@
+# A small project whose batches use annotations, what people mark on the inputs: see README.md.
+project:
+  name: examples/annotations
+  description: A toy detector and a toy denoiser, tested on what people marked on the photos.
+  entrypoint: qa/main.py
+  reference_branch: main
+
+inputs:
+  database:
+    linux: photos
+    windows: photos
+  globs: ['*.jpg']
+  batches: qa/batches.yaml
+
+outputs:
+  metrics: qa/metrics.yaml
+  visualizations:
+  - name: Detections
+    path: media.jsonl
+    type: media   # the photo with the detector's boxes: log_boxes() in qa/main.py
+  - name: Denoised region
+    path: denoised.png
+
+# What QA-Board needs to run the tests from the web app
+artifacts:
+  code:
+    glob:
+    - qaboard.yaml
+    - qa/*.py
+    - qa/*.yaml
+    - photos/street/*.jpg

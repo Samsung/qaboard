@@ -1,0 +1,82 @@
+{
+ "images": [
+  {
+   "id": 1,
+   "file_name": "street/crossing.jpg",
+   "width": 640,
+   "height": 400
+  },
+  {
+   "id": 2,
+   "file_name": "street/alley.jpg",
+   "width": 640,
+   "height": 400
+  },
+  {
+   "id": 3,
+   "file_name": "street/park.jpg",
+   "width": 640,
+   "height": 400
+  }
+ ],
+ "categories": [
+  {
+   "id": 1,
+   "name": "road"
+  },
+  {
+   "id": 2,
+   "name": "sky"
+  },
+  {
+   "id": 3,
+   "name": "wall"
+  }
+ ],
+ "annotations": [
+  {
+   "id": 1,
+   "image_id": 1,
+   "category_id": 1,
+   "bbox": [
+    380,
+    320,
+    160,
+    60
+   ]
+  },
+  {
+   "id": 2,
+   "image_id": 1,
+   "category_id": 2,
+   "bbox": [
+    40,
+    30,
+    200,
+    80
+   ]
+  },
+  {
+   "id": 3,
+   "image_id": 2,
+   "category_id": 3,
+   "bbox": [
+    380,
+    170,
+    180,
+    90
+   ]
+  },
+  {
+   "id": 4,
+   "image_id": 3,
+   "category_id": 2,
+   "bbox": [
+    300,
+    20,
+    220,
+    90
+   ]
+  }
+ ]
+}

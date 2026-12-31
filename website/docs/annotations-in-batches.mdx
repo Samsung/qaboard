@@ -28,6 +28,8 @@ noise:
 
 No annotations yet? [Draw some](/docs/user-guide/annotations#draw), or [import the labels you have](/docs/data-lifecycle#import-labels). You need a `qa` newer than 2.2.0.
 
+To start from something that runs, copy [`examples/annotations`](https://github.com/Samsung/qaboard/tree/master/examples/annotations): 3 photos, their labels, and both kinds of batches.
+
 ## A run per input, scored against its annotations {/* #per-input */}
 1. **Name the set** in the batch. **Data → Annotations**, in the web app, lists them, and has these lines to copy:
 
@@ -54,7 +56,7 @@ No annotations yet? [Draw some](/docs/user-guide/annotations#draw), or [import t
    ```
 3. **Run it**: `qa batch street`. Every input runs, also those with nothing marked: `context.annotations` is then an empty list.
 
-To see the boxes on the images, and not only count them, [log them](#compare).
+To see the boxes on the images, and not only count them, [save them](#compare).
 
 ## A run per annotation {/* #per-annotation */}
 1. **Add `one_run_per: annotation`** to the batch:
@@ -206,17 +208,32 @@ street:
 </details>
 
 ## Show what your code found over the annotations {/* #compare */}
-Log your detector's boxes with the image: the viewer shows them with the reference run's boxes, over the ground truth.
+A run's images open with the annotations it was scored against. Add your detector's boxes, and people see the misses, next to the reference run's boxes:
 
 <Shot
   id="commit/image-layers"
   caption="Solid: the new model's boxes. Dashed: the release's. Dotted: the labels. The new model has no box on the second cyclist, nor on the two people waiting."
 />
 
-This script runs a detector on each image of a [collection](/docs/user-guide/inputs-and-collections#save-a-collection). If QA-Board starts your code with `qa run`,
-[write the boxes in a file](/docs/viewers#media-from-run) instead. Boxes are in the image's pixels, from its top left corner:
+1. **Save the image and its boxes** in the run's folder. Boxes are in the image's pixels, from its top left corner:
 
-```python title="evaluate.py" {10-12}
+   <RepoFile path="examples/annotations/qa/main.py" title="qa/main.py" lines="60-65" />
+2. **Show that file** on the runs' cards:
+
+   ```yaml title="qaboard.yaml" {5}
+   outputs:
+     visualizations:
+     - name: Detections
+       path: media.jsonl
+       type: media
+   ```
+
+<details>
+<summary>In a script that calls qaboard.start_run() instead of qa batch</summary>
+
+`run.log()` writes the file for you, and `view` says which set to show. This one runs a detector on each image of a [collection](/docs/user-guide/inputs-and-collections#save-a-collection):
+
+```python title="evaluate.py" {5,10}
 import qaboard
 from my_detector import detect   # yours. It gives, for example:
 # [{"x": 187, "y": 308, "w": 103, "h": 191, "label": "person", "score": 0.93}]
@@ -226,38 +243,28 @@ show = {"view": {"images": {"annotations": ["labels/road-users"]}}}
 for item in qaboard.collections.get("street/release"):
     with qaboard.start_run(item, configs=["int8", show], label="street") as run:
         boxes = detect(item.absolute_path)
-        run.log({
-            "detections": qaboard.Image(item.absolute_path, boxes=boxes),
-        })
+        run.log({"detections": qaboard.Image(item.absolute_path, boxes=boxes)})
 ```
 
-- **`view`** opens the images with that set turned on, for everyone, until they choose ([every option](/docs/visualizations#per-test-views)). People can also turn it on
-  [in **Layers**](/docs/user-guide/annotations#layers).
 - **If your collection has regions**, crop each image to `run.region` before you call `detect`.
-- `start_run()` is explained in [log from your code](/docs/log-from-code).
+- **To score each image**, get the annotations of all of them once, before the loop:
+
+  ```python
+  truth = {}
+  for item in qaboard.annotations.find("labels/road-users"):
+      truth.setdefault(item.path, []).append(item.annotation)
+  ```
+- `start_run()` is explained in [log from your code](/docs/log-from-code), and `view` in [Visualizations](/docs/visualizations#per-test-views).
+
+</details>
 
 ### Point at the misses and the false alarms {/* #misses */}
-In a crowded image, nobody finds the dotted box that has no solid one. Give each box a `group`: every group is a layer, so people can keep only what's wrong. With `iou()`
+In a crowded image, nobody finds the label that has no box. Give each box a `group`: every group is a layer, so people can keep only what's wrong. With `iou()`
 [from above](#per-input):
 
-```python title="evaluate.py"
-truth = {}
-for item in qaboard.annotations.find("labels/road-users"):
-    truth.setdefault(item.path, []).append(item.annotation)
+<RepoFile path="examples/annotations/qa/main.py" title="qa/main.py" lines="68-80" />
 
-def with_groups(boxes, truth):
-    for box in boxes:
-        found = any(iou(box, t["region"]) > 0.5 for t in truth)
-        box["group"] = "found" if found else "false alarm"
-    for t in truth:
-        if not any(iou(box, t["region"]) > 0.5 for box in boxes if box["group"] != "missed"):
-            box = {key: t["region"][key] for key in "xywh"}
-            boxes.append({**box, "label": ", ".join(t["labels"]), "group": "missed"})
-    return boxes
-
-# in the loop above
-boxes = with_groups(detect(item.absolute_path), truth.get(item.path, []))
-```
+Call it before you save the boxes: `log_boxes(context, image, with_groups(found, context.annotations))`.
 
 Any box that overlaps the truth counts as found here, whatever its label: adapt it to your rules. QA-Board doesn't score detections. For mAP, use
 [`coco_metrics`](/docs/scoring#coco) on COCO files.
@@ -266,11 +273,20 @@ Any box that overlaps the truth counts as found here, whatever its label: adapt 
 Give a run its annotations yourself, or the path of a JSON file that has them:
 
 ```bash
-qa --annotations '[{"labels": ["car"], "region": {"type": "bbox", "x": 8, "y": 8, "w": 64, "h": 64}}]' \
-  run --input street/crossing.jpg
+qa --annotations '[
+  {"labels": ["car"], "region": {"type": "bbox", "x": 60, "y": 210, "w": 170, "h": 80}}
+]' run --input street/crossing.jpg
 ```
 
-They're in `context.annotations`.
+They're in `context.annotations`. For a run about one region, that `context.annotation` gives:
+
+```bash
+qa --annotations '{"annotation":
+  {"labels": ["road"], "region": {"type": "bbox", "x": 380, "y": 320, "w": 160, "h": 60}}
+}' run --input street/crossing.jpg
+```
+
+Add `--offline` before `--annotations` to send nothing to QA-Board.
 
 ## If something is off {/* #problems */}
 | You see | Why |
