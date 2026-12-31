@@ -4,7 +4,7 @@
  */
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
-import { BlockList } from '../BlockList';
+import { BlockList, column_of, cut_middle } from '../BlockList';
 
 const at = (path, more) => ({ path, id: path.join('/'), name: path.at(-1), enabled: true, inputs: [{ name: 'main' }], outputs: [{ name: 'main' }], bypass: `${path.at(-1)}.bypass`, ...more });
 const blocks = [at(['sensor']), at(['FE', 'denoise']), at(['FE', 'sharpen']), at(['color'])];
@@ -74,13 +74,13 @@ it('keeps the columns as wide when a sub-chain closes', () => {
   expect(widths()).toBe(open);
 });
 
-// where names are measured: 60px each
+// where names are measured: 57px each, and 3 between two
 describe('many streams', () => {
   const observers = [];
   beforeEach(() => {
     vi.stubGlobal('ResizeObserver', class {
       constructor(callback) { observers.push(callback); }
-      observe(target) { queueMicrotask(() => observers.at(-1)([{ target: { dataset: target.dataset, offsetWidth: 60 } }])); }
+      observe(target) { queueMicrotask(() => observers.at(-1)([{ target: { dataset: target.dataset, offsetWidth: 400, children: [...target.children].map(({ textContent }) => Object.defineProperty(Object.assign(document.createElement('span'), { textContent }), 'offsetWidth', { value: textContent.length > 20 ? 150 : 57 })) } }])); }
       unobserve() {}
       disconnect() {}
     });
@@ -96,5 +96,27 @@ describe('many streams', () => {
     expect(onNeed).toHaveBeenLastCalledWith(72 + 203);
     const table = screen.getByRole('table', { name: 'Blocks' });
     expect(parseFloat(table.style.getPropertyValue('--in-part'))).toBeCloseTo(100 * 72 / 275);
+  });
+
+  it('gives a long name a line of its own, without wider columns', async () => {
+    const outputs = ['rgb', 'temporal_noise_motion_vectors', 'luma'].map(name => ({ name }));
+    render(<BlockList blocks={[{ id: 'a', path: ['a'], name: 'a', enabled: true, inputs: [], outputs }]} has_streams selected={-1} onSelect={() => {}} edited_blocks={new Set()}/>);
+    await act(async () => {});
+    expect(screen.getByRole('table', { name: 'Blocks' }).style.getPropertyValue('--out')).toBe('60px');
+    expect(button('temporal_noise_motion_vectors')).toHaveAttribute('data-long');
+    expect(button('luma')).not.toHaveAttribute('data-long');
+  });
+
+  it('keeps one column when all the names are long', () => {
+    expect(column_of({ a: 60, b: 150 })).toEqual({ column: 60, line: 150 });
+    expect(column_of({ a: 130, b: 500 })).toEqual({ column: 500, line: 220 });
+    expect(column_of({})).toEqual({ column: 0, line: 0 });
+  });
+
+  it('cuts names in their middle: their end tells them apart', () => {
+    const measure = text => text.length;
+    expect(cut_middle('luma', 4, measure)).toBe('luma');
+    expect(cut_middle('chroma_subsampled_level_1', 16, measure)).toBe('chroma_s…level_1');
+    expect(cut_middle('chroma_u', 7, measure)).toBe('chro…_u');
   });
 });

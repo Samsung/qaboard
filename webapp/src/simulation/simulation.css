@@ -252,7 +252,7 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 .qa-sim-blocks .qa-sim-widths td { height: 0; padding-block: 0; border-block: 0; line-height: 0; visibility: hidden; }
 .qa-sim-widths td > div { height: 0; overflow: hidden; }
 /* (as wide as the longest name) */
-.qa-sim-blocks .qa-sim-widths .qa-sim-longest { position: absolute; display: grid; width: max-content; }
+.qa-sim-blocks .qa-sim-widths .qa-sim-longest { position: absolute; display: grid; justify-items: start; width: max-content; }
 /* what people changed has a star: in the list, one under the other at the column's end */
 .qa-sim-star { flex: none; display: flex; align-items: center; width: 11px; color: var(--sim-edited); }
 .qa-sim-star > span { display: flex; }
@@ -261,17 +261,22 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 .qa-sim-blocks .qa-sim-in { width: var(--in-part); }
 .qa-sim-blocks .qa-sim-out { width: calc(100% - var(--in-part)); }
 /* the streams of a cell, in columns that line up from row to row, without lines */
-.qa-sim-streams { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--in), 100%), 1fr)); justify-items: start; row-gap: 1px; padding: 3px 0; }
+.qa-sim-streams { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--in), 100%), 1fr)); row-gap: 4px; padding: 3px 0; }
 [data-side="outputs"] > .qa-sim-streams { grid-template-columns: repeat(auto-fill, minmax(min(var(--out), 100%), 1fr)); }
-.qa-sim-streams > .qa-sim-stream { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.qa-sim-stream { display: inline-block; padding: 0 3px; margin-right: 3px; font: var(--sim-size)/15px var(--sim-font); color: inherit; border: 1px solid transparent; }
-.qa-sim-blocks .qa-sim-stream { position: relative; background: none; border-radius: var(--sim-round-mark); cursor: pointer; }
+.qa-sim-streams > .qa-sim-stream { min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.qa-sim-blocks[data-tight] tbody .qa-sim-stream { padding: 0 3px; }
+/* a long name has the whole line */
+.qa-sim-streams > .qa-sim-stream[data-long] { grid-column: 1 / -1; }
+/* each stream has a light round frame, a shade of its row's text */
+.qa-sim-stream { display: inline-block; padding: 0 6px; margin-right: 3px; font: var(--sim-size)/15px var(--sim-font); color: inherit; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+.qa-sim-blocks tr[data-selected] .qa-sim-stream { border-color: color-mix(in srgb, currentColor 45%, transparent); }
+.qa-sim-blocks .qa-sim-stream { position: relative; background: none; border-radius: calc(2 * var(--sim-round)); cursor: pointer; }
 /* The block selected: outputs are full, inputs framed, in the palette's color, or white on its row. "from": where its
    input comes from, "to": where the output under the pointer goes */
-.qa-sim-blocks .qa-sim-stream[data-link="from"] { color: var(--sim-select-text); background: var(--sim-select); }
+.qa-sim-blocks .qa-sim-stream[data-link="from"] { color: var(--sim-select-text); background: var(--sim-select); border-color: transparent; background-clip: border-box; }
 .qa-sim-blocks .qa-sim-stream[data-link="to"] { color: var(--sim-select); border-color: currentColor; }
 .qa-sim-blocks tr[data-selected] .qa-sim-stream[data-link="to"] { color: var(--sim-select); background: var(--sim-select-text); }
-.qa-sim-blocks .qa-sim-stream[data-link="input"] { border-color: currentColor; }
+.qa-sim-blocks tr[data-selected] .qa-sim-stream[data-link="input"] { border-color: currentColor; }
 /* a stream of another block */
 .qa-sim-blocks .qa-sim-stream[data-link="hover"] { border: 1px dashed var(--sim-select); }
 .qa-sim-blocks tr[data-selected] .qa-sim-stream[data-link="hover"] { border-color: currentColor; }
