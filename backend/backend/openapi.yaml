@@ -2781,7 +2781,7 @@ paths:
                   type: array
                   maxItems: 200
                   items: {type: string}
-                  description: "Names, public ids, or patterns like `noise/*`. A renamed set also answers to its names of before. By default all the sets you see, but the archived: those only answer to their exact name or id."
+                  description: "Names, public ids, or patterns like `noise/*`. A renamed set also answers to its names of before. By default all the sets you see, but the archived: those only answer to their exact name or id. With a date, `labels/cars@2027-09-01`, the annotations as they were at the end of that day (UTC), or at a time, `labels/cars@2027-09-01T14:05Z`: patterns then leave out the sets made since, and keep those archived since. `400` (`invalid_date`) when the day isn't over, or when the set didn't exist yet."
                 labels: {type: array, maxItems: 200, items: {type: string}, description: "Only the annotations with at least one of these labels."}
                 personal_sets:
                   type: string
@@ -2825,7 +2825,7 @@ paths:
                         metadata: {type: [object, "null"], additionalProperties: true}
                   missing: {type: array, items: {type: string}, description: "Those of `sets` that you see no set for, from this project."}
                   renamed: {type: object, additionalProperties: {type: string}, description: "Those of `sets` that are the name a set had, with its name now."}
-                  at: {type: string, format: date-time, description: "The server's time: when these annotations were so."}
+                  at: {type: string, format: date-time, description: "The server's time: when these annotations were so, unless `sets` have dates. `<set>@<at>` gives them again."}
                   next: {type: [string, integer, "null"], description: "Send it as `after` to get the next page. Null: it was the last."}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -10486,7 +10486,7 @@ components:
                   out. Absent when they got the same, or both none. Usually someone changed them between the two: `added`, `removed` and `changed`
                   count how, and are absent when there are too many to compare.
                 properties:
-                  asked: {type: boolean, description: "`true` when their batches ask for other sets or labels: running the reference again changes nothing."}
+                  asked: {type: boolean, description: "`true` when their batches ask for other sets, dates or labels: running the reference again changes nothing."}
                   only: {type: string, enum: [run, reference], description: "Only this one got annotations."}
                   added: {type: integer}
                   removed: {type: integer}

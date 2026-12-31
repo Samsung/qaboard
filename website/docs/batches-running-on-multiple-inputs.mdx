@@ -198,7 +198,23 @@ It's the same when the batches ask for other `sets` or `labels`, or when only on
 
 With a run per annotation, those about an annotation that was deleted or moved stay on the commit, and count: `qa batch` says which. It says too when you changed `sets` or `labels`, as
 the runs that had the old ones also stay. Use another [`--label`](/docs/using-the-qa-cli) to start afresh.
-For a test set that never moves by itself, save the regions as a [collection](#collections) instead, and pin its version.
+
+### Keep the annotations of a date {/* #annotation-dates */}
+By default, a batch uses the annotations of now. Add a date to use those of then, whatever people change later:
+
+```yaml title="qa/batches.yaml"
+street:
+  inputs: [street/*.jpg]
+  annotations: {sets: labels/road-users@2027-09-01}
+```
+
+- **A date is all of that day**, in UTC. It has to be over: until then, its annotations can still change. For now, or between two changes, write a time: `labels/road-users@2027-09-01T14:05Z`.
+- **Each set has its own date**: `sets: [labels/road-users@2027-09-01, review/missed]`. A set named without a date is as it is now, even when a pattern next to it has one.
+- **A pattern leaves out the sets made since**: `noise/*@2027-09-01`. It keeps those renamed or archived since. But who sees a set is always as now: one that was made personal since is left out.
+- **To move to newer annotations**, change the date, and run the reference with it too: until then, their numbers aren't compared.
+- **To run old results again**, use their time: each run has it in `data.annotations_used.at`, in [the API](/docs/http-api).
+
+Dates suit a ground truth that people keep correcting: the gate doesn't move when they do, and you choose when it follows. To choose the regions that run one by one, save them as a [collection](#collections) instead, and pin its version.
 
 To try your code without a server, give the annotations yourself:
 `qa --annotations '[{"labels": ["car"], "region": {"type": "bbox", "x": 8, "y": 8, "w": 64, "h": 64}}]' run --input street/a.jpg` (or the path of a JSON file).

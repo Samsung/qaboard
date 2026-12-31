@@ -13,6 +13,9 @@ Annotations from Python: the regions people marked on inputs, in sets (docs/desi
     # the ground truth of some images, from several sets
     truth = qaboard.annotations.find(["labels/*", "dana/missed"], inputs=["/mnt/data/street/0001.png", "/mnt/data/street/0002.png"])
 
+    # as they were on a day (UTC), or at a time: "labels/cars@2027-09-01T14:05Z"
+    truth = qaboard.annotations.find("labels/cars@2027-09-01")
+
     # the labels of a dataset, again each time they change: people's corrections in QA-Board stay
     qaboard.annotations.save("labels/road-users", {"/mnt/data/street/0001.png": [{"id": 17, "label": "car", "x": 10, "y": 20, "w": 64, "h": 48}]})
     qaboard.annotations.save("labels/road-users", qaboard.annotations.from_coco("labels.json", images="/mnt/data/street"))
@@ -49,12 +52,15 @@ def find(sets: Names = None, *, labels: Names = None, inputs: "Optional[Iterable
   {type: 'bbox', x, y, w, h} in the input's pixels, or {type: 'interval', start, end} in seconds of a sound or a video (with x, y, w, h
   when it's also a box in the picture), and its `annotation`: {id, set, set_id, labels, description, color, attributes, version, region}, like context.annotations in run(),
   and `external_id`, what the file it was imported from calls it. A newer server can have other types of regions: look at `region["type"]`.
-  - `sets`: a set's name, its id, a pattern like "noise/*", or a list of them. A renamed set also answers to its names of before. By default every set that you see from the project, but the archived.
+  - `sets`: a set's name, its id, a pattern like "noise/*", or a list of them. A renamed set also answers to its names of before.
+    With a date, "labels/cars@2027-09-01", its annotations as they were at the end of that day (UTC), or at a time, "labels/cars@2027-09-01T14:05Z": what changed since doesn't count,
+    and "noise/*@2027-09-01" leaves out the sets made since. By default every set that you see from the project, but the archived.
   - `labels`: only the regions that have this label, or one of these.
   - `inputs`: only those of these files: paths, absolute or in `database`, (database, path) pairs, or items of qaboard.inputs.find()
     and collections. By default all the inputs of the project.
   - `project`: by default the project of the current directory's qaboard.yaml.
-  A generator, with a request per 5,000 regions (and per 5,000 `inputs`). Raises CollectionNotFound when the project sees no set with one of the names.
+  A generator, with a request per 5,000 regions (and per 5,000 `inputs`). Raises CollectionNotFound when the project sees no set with one of the names,
+  and a CollectionError for a date that isn't over yet, or before the set was made.
   """
   project = project or current_project()
   if not project:

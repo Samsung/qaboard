@@ -30,10 +30,14 @@ import styles from "./AnnotationSetsPage.module.css";
 
 const import_command = (project, name) => `qa annotations import ${name} labels.json --images /mnt/data/street --project ${project}`;
 
+// a day that's over, in UTC, as the server reads it
+const yesterday = () => new Date(Date.now() - 24 * 3600 * 1000).toISOString().slice(0, 10);
+
 const batch_snippet = name => [
   `${batch_name(name)}:`,
   '  inputs: [street/*.jpg]',
   '  annotations:',
+  `    # to keep those of a day: ${name}@${yesterday()}`,
   `    sets: ${name}`,
 ].join('\n');
 

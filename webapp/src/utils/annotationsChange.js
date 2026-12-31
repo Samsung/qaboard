@@ -5,7 +5,7 @@
 import { INPUT_ANNOTATIONS, INPUT_REGION, is_region, regions_overlap } from "./runArea";
 import { is_object } from "./types";
 
-// added, removed, changed: how many, when people changed them, or when their batches ask for other sets or labels (asked). only: the other one
+// added, removed, changed: how many, when people changed them, or when their batches ask for other sets, dates or labels (asked). only: the other one
 // got none. {} when they differ but one had more than what the server keeps
 /** @typedef {{ added?: number, removed?: number, changed?: number, asked?: boolean, only?: "run" | "reference" }} AnnotationsChange */
 /** @typedef {Partial<Pick<Run, "data" | "extra_parameters" | "is_pending">>} AnnotatedRun */
@@ -99,7 +99,7 @@ export const compared_run = (run, reference) =>
 export const change_words = change => {
   if (change.only) return change.only === 'run' ? 'the reference has none' : 'only the reference has some';
   const counts = /** @type {const} */ (['added', 'removed', 'changed']).filter(key => change[key]).map(key => `${change[key]} ${key}`).join(', ');
-  return change.asked ? ['other sets or labels', counts].filter(Boolean).join(': ') : counts || 'they differ';
+  return change.asked ? ['other sets, dates or labels', counts].filter(Boolean).join(': ') : counts || 'they differ';
 };
 
 // A tag's words, why their numbers aren't compared, and what to do

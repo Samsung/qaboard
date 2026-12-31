@@ -9,7 +9,7 @@ API does.
 """
 import json
 import datetime
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from . import catalog
 from .annotations import SNAPSHOT, scope_of
@@ -43,17 +43,18 @@ SET_FROM = """
 """
 
 
-def sets_of(projects: Sequence[str], scope: Sequence[str], user_id: Optional[int] = None, archived: bool = False) -> List[dict]:
+def sets_of(projects: Sequence[str], scope: Sequence[str], user_id: Optional[int] = None, archived: bool = False, emptied: bool = False) -> List[dict]:
   """
   The sets to list in a project (`projects`: it and its ancestors), by name: the user's own, those restricted to the
   project, and of those seen from everywhere, only the ones with annotations about its inputs (`scope`: it and its
   subprojects). Not the rest of the server's. Without their counts (an input's are sets_on_input's).
+  `emptied`: also those whose annotations there were all deleted
   """
   return catalog.rows_of(f"""
     SELECT {SET_COLUMNS} {SET_FROM}
     WHERE {VISIBLE} {'' if archived else 'AND aset.archived_at IS NULL'}
       AND (aset.created_by = :user_id OR aset.project_id IS NOT NULL OR aset.id IN (
-        SELECT a.set_id FROM annotations a JOIN input_projects ip ON ip.test_input_id = a.input_id AND ip.project_id = ANY(:scope) WHERE a.deleted_at IS NULL
+        SELECT a.set_id FROM annotations a JOIN input_projects ip ON ip.test_input_id = a.input_id AND ip.project_id = ANY(:scope) {'' if emptied else 'WHERE a.deleted_at IS NULL'}
       ))
     ORDER BY aset.name, aset.id
   """, {**looking_from(projects, user_id), "scope": list(scope)})
@@ -146,12 +147,23 @@ def names_of_before(names: Sequence[str], scope: str) -> Dict[str, int]:
   """, {"names": list(names), "scope": scope})}
 
 
+def names_ever(set_ids: Sequence[int], names: Sequence[str], scope: str) -> List[dict]:
+  """The names that these sets have and had, and who has and had these `names`, whoever sees them: [{id, set_id, scope, name, since, until}]"""
+  return catalog.rows_of("""
+    SELECT n.id, n.set_id, n.scope, n.name, n.since, n.until FROM annotation_set_names n
+    WHERE n.set_id = ANY(CAST(:set_ids AS integer[])) OR (n.scope IN ('', :scope) AND n.name = ANY(CAST(:names AS text[]))) ORDER BY n.id
+  """, {"set_ids": list(set_ids), "names": list(names), "scope": scope})
+
+
 def give_name(set_id: int, scope: str, name: str, now: datetime.datetime):
-  """The name leads to this set from now on: one of its own of before, a new one, or one that another set doesn't have anymore"""
+  """
+  The name is this set's from now on: one it had before, a new one, or one that another set doesn't have anymore. Each name it takes is a row, with `since`:
+  names_ever() says what it was called at a time
+  """
   params = {"id": set_id, "scope": scope, "name": name, "now": now}
   catalog.execute("""
     UPDATE annotation_set_names n SET until = :now FROM annotation_sets aset
-    WHERE aset.id = n.set_id AND n.scope = :scope AND n.name = :name AND n.until IS NULL AND n.set_id <> :id AND aset.name <> n.name
+    WHERE aset.id = n.set_id AND n.scope = :scope AND n.name = :name AND n.until IS NULL AND aset.name <> n.name
   """, params)
   # a name that another set has is refused by the index
   catalog.execute("""
@@ -259,24 +271,26 @@ def inputs_seen(input_ids: Sequence[int], scope: Sequence[str], projects: Sequen
   """, {"ids": list(input_ids), "scope": list(scope), "projects": list(projects), "user_id": user_id})]
 
 
-def sets_on_inputs(input_ids: Sequence[int], projects: Sequence[str], user_id: Optional[int] = None) -> List[dict]:
-  """The sets with annotations of these inputs that the user sees from `projects`, archived ones too, by name"""
+def sets_on_inputs(input_ids: Sequence[int], projects: Sequence[str], user_id: Optional[int] = None, emptied: bool = False) -> List[dict]:
+  """The sets with annotations of these inputs that the user sees from `projects`, archived ones too, by name. `emptied`: also those that had some"""
   if not input_ids:
     return []
   return catalog.rows_of(f"""
     SELECT {SET_COLUMNS} {SET_FROM}
-    WHERE {VISIBLE} AND aset.id IN (SELECT a.set_id FROM annotations a WHERE a.input_id = ANY(CAST(:input_ids AS integer[])) AND a.deleted_at IS NULL)
+    WHERE {VISIBLE} AND aset.id IN (SELECT a.set_id FROM annotations a WHERE a.input_id = ANY(CAST(:input_ids AS integer[])) {'' if emptied else 'AND a.deleted_at IS NULL'})
     ORDER BY aset.name, aset.id
   """, {**looking_from(projects, user_id), "input_ids": list(input_ids)})
 
 
 def find_annotations(set_ids: Sequence[int], scope: Sequence[str], projects: Sequence[str], user_id: Optional[int] = None, input_ids: Optional[Sequence[int]] = None,
-               labels: Optional[Sequence[str]] = None, after: Optional[int] = None, limit: int = 5000) -> Optional[List[dict]]:
+               labels: Optional[Sequence[str]] = None, after: Optional[int] = None, limit: int = 5000,
+               at: Optional[Mapping[int, datetime.datetime]] = None) -> Optional[List[dict]]:
   """
   The annotations of the sets, not deleted, with one of the `labels` if there are some: on these inputs, or without `input_ids` on all
   those the project sees (seen_sql). By input (its full path), then as they were made: the same order on every server. Each comes
   with its input's `input_database`, `input_path` and `input_metadata`. `after`: the id of the last annotation of the page before, else
   None is returned: where another annotation is would say where inputs the user doesn't see are.
+  `at`: {set id: time}, the sets whose annotations are wanted as they were then, from their history
   """
   if not set_ids or (input_ids is not None and not input_ids):
     return []
@@ -284,6 +298,7 @@ def find_annotations(set_ids: Sequence[int], scope: Sequence[str], projects: Seq
     AND {"a.input_id = ANY(CAST(:input_ids AS integer[]))" if input_ids is not None else seen_sql("a.input_id")}"""
   params = {"set_ids": list(set_ids), "scope": list(scope), "projects": list(projects), "user_id": user_id, "input_ids": list(input_ids or []),
             "labels": list(labels or []), "limit": limit}
+  catalog.no_jit()
   next_page = ""
   if after is not None:
     # deleted since: it still says where the page ended
@@ -292,6 +307,8 @@ def find_annotations(set_ids: Sequence[int], scope: Sequence[str], projects: Seq
       return None
     params.update(after=after, after_path=last['full_path'], after_input=last['input_id'])
     next_page = 'AND (ti.full_path COLLATE "C", a.input_id, a.id) > (:after_path, :after_input, :after)'
+  if at:
+    return annotations_then(asked, params, next_page, at)
   with_label = "AND a.labels && CAST(:labels AS text[])" if labels else ""
   return catalog.rows_of(f"""
     SELECT {ANNOTATION_COLUMNS}, ti.database AS input_database, ti.path AS input_path, ti.meta AS input_metadata {ANNOTATION_FROM}
@@ -303,6 +320,41 @@ def find_annotations(set_ids: Sequence[int], scope: Sequence[str], projects: Seq
     ))
     ORDER BY ti.full_path COLLATE "C", a.input_id, a.id
   """, params)
+
+
+def annotations_then(asked: str, params: dict, next_page: str, at: Mapping[int, datetime.datetime]) -> List[dict]:
+  """
+  find_annotations() when sets are wanted as they were (`at`), maybe with others as they are. An annotation that didn't change since is read as it is; the others
+  say what their last change of then says: `annotation_changes` has all that an annotation said after each
+  """
+  labelled = lambda labels: f"AND {labels} && CAST(:labels AS text[])" if params['labels'] else ""  # noqa: E731
+  rows = catalog.rows_of(f"""
+    WITH page AS (
+      SELECT a.id, was.version, was.changed_at, was.changed_by, was.after, ti.full_path, a.input_id
+      FROM annotations a
+      JOIN test_inputs ti ON ti.id = a.input_id
+      LEFT JOIN unnest(CAST(:dated AS integer[]), CAST(:ats AS timestamp[])) AS d(set_id, at) ON d.set_id = a.set_id
+      LEFT JOIN LATERAL (
+        SELECT c.version, c.action, c.changed_at, c.changed_by, c.after FROM annotation_changes c
+        WHERE a.updated_at > d.at AND c.annotation_id = a.id AND c.changed_at <= d.at ORDER BY c.version DESC LIMIT 1
+      ) was ON true
+      WHERE {asked} {next_page} AND CASE WHEN d.at IS NULL OR a.updated_at <= d.at
+        THEN a.deleted_at IS NULL {labelled('a.labels')}
+        ELSE was.action <> 'delete' {labelled("ARRAY(SELECT jsonb_array_elements_text(was.after -> 'labels'))")} END
+      ORDER BY ti.full_path COLLATE "C", a.input_id, a.id LIMIT :limit
+    )
+    SELECT {ANNOTATION_COLUMNS}, ti.database AS input_database, ti.path AS input_path, ti.meta AS input_metadata,
+      page.version AS then_version, page.changed_at AS then_updated_at, page.after AS then_says,
+      tu.id AS then_updated_by_id, tu.public_id AS then_updated_by_public_id, tu.user_name AS then_updated_by_user_name, tu.full_name AS then_updated_by_full_name
+    {ANNOTATION_FROM} JOIN page ON page.id = a.id LEFT JOIN users tu ON tu.id = page.changed_by
+    ORDER BY page.full_path COLLATE "C", page.input_id, page.id
+  """, {**params, "dated": list(at), "ats": list(at.values())})
+  for row in rows:
+    then = {key[len('then_'):]: row.pop(key) for key in [key for key in row if key.startswith('then_')]}
+    says = then.pop('says')
+    if then['version'] is not None:
+      row.update(then, deleted_at=None, **{key: says.get(key) for key in SNAPSHOT})
+  return rows
 
 
 def annotation_counts(input_ids: Sequence[int], set_ids: Sequence[int]) -> Dict[int, int]:

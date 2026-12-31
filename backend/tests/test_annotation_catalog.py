@@ -569,3 +569,76 @@ def test_what_a_project_learns_of_a_set(db, inputs, sets):
   assert annotations.is_used_by(shared, ['a'])
   assert [row['label'] for row in annotations.labels_of_set(shared, scope=['a'])] == ['flat'] and len(annotations.labels_of_set(shared)) == 2
   assert [row['created_by_id'] for row in annotations.annotators(shared, ['a'])] == [1] and len(annotations.annotators(shared)) == 2
+
+
+def test_annotations_as_they_were(db, inputs, sets):
+  """find_annotations(at=...): what the history says each annotation was"""
+  day = lambda n: NOW + datetime.timedelta(days=n)
+  moved, relabelled, deleted, untouched = [annotations.create_annotation(sets.cars, inputs.street, labelled(label), 1, day(0)) for label in ('car', 'bus', 'van', 'car')]
+  late = annotations.create_annotation(sets.cars, inputs.rain1, labelled('car'), 1, day(3))
+  other = annotations.create_annotation(sets.night, inputs.street, labelled('car'), 1, day(0))
+  change = lambda id, action, values, n: annotations.change_annotation(annotations.annotation_by_id(id), action, values, 2, day(n))
+  change(moved, 'update', {'region': {'x': 1, 'y': 1, 'w': 5, 'h': 5}}, 1)
+  change(moved, 'update', {'region': {'x': 2, 'y': 2, 'w': 5, 'h': 5}, 'description': 'here'}, 2)
+  change(relabelled, 'update', {'labels': ['truck', 'red'], 'attributes': {'score': 1}}, 2)
+  change(deleted, 'delete', {}, 1)
+  change(deleted, 'restore', {}, 3)
+  change(other, 'update', {'labels': ['bus']}, 2)
+  def then(n, sets_=(sets.cars,), **kwargs):
+    rows = annotations.find_annotations(sets_, ['a'], ['a'], at={sets.cars: day(n)}, **kwargs)
+    return {r['id']: (r['region']['x'], r['labels'], r['version']) for r in rows}
+  assert then(-1) == {}
+  assert then(0) == {moved: (10, ['car'], 1), relabelled: (10, ['bus'], 1), deleted: (10, ['van'], 1), untouched: (10, ['car'], 1)}
+  # one that was deleted then; at the time of a change, it's done
+  assert then(1.5) == then(1) == {moved: (1, ['car'], 2), relabelled: (10, ['bus'], 1), untouched: (10, ['car'], 1)}
+  # as they are now
+  assert then(9) == then(3) == {r['id']: (r['region']['x'], r['labels'], r['version']) for r in annotations.find_annotations([sets.cars], ['a'], ['a'])}
+  assert set(then(3)) == {moved, relabelled, deleted, untouched, late}
+  # the labels of then
+  assert set(then(1, labels=['bus'])) == {relabelled} and then(2, labels=['bus']) == {} and set(then(2, labels=['red', 'van'])) == {relabelled}
+  # next to a set as it is, and on some inputs
+  assert then(0, [sets.cars, sets.night])[other] == (10, ['bus'], 2) and then(0, [sets.night])[other] == (10, ['bus'], 2)
+  assert set(then(3, input_ids=[inputs.rain1])) == {late} and then(0, input_ids=[inputs.rain1]) == {}
+  # all that it said, and who said it
+  was, = [r for r in annotations.find_annotations([sets.cars], ['a'], ['a'], at={sets.cars: day(1)}) if r['id'] == moved]
+  assert (was['description'], was['updated_at'], was['updated_by_id'], was['deleted_at'], was['created_by_id'], was['input_path']) == ('', day(1), 2, None, 1, 'night/street.png')
+  was, = [r for r in annotations.find_annotations([sets.cars], ['a'], ['a'], at={sets.cars: day(0)}) if r['id'] == relabelled]
+  assert (was['attributes'], was['method'], was['color']) == (None, 'manual', None)
+  # page by page, also those deleted since
+  pages, after = [], None
+  while page := annotations.find_annotations([sets.cars, sets.night], ['a'], ['a'], after=after, limit=2, at={sets.cars: day(0)}):
+    pages, after = [*pages, *(r['id'] for r in page)], page[-1]['id']
+  assert pages == [moved, relabelled, deleted, untouched, other]
+
+
+def test_imports_as_they_were(db, inputs, sets):
+  day = lambda n: NOW + datetime.timedelta(days=n)
+  item = lambda id, x: {'input_id': inputs.street, 'external_id': id, 'region': {'x': x, 'y': 0, 'w': 5, 'h': 5}, 'labels': ['car'], 'description': '', 'color': None, 'attributes': None}
+  annotations.add_imported(sets.cars, [item('1', 1), item('2', 2)], 'import', 1, day(0))
+  first, second = sorted(annotations.imported_annotations(sets.cars, [inputs.street]), key=lambda r: r['external_id'])
+  annotations.change_imported('update', [(first, {**item('1', 9)})], 'import', 1, day(1))
+  annotations.change_imported('delete', [(second, {})], 'import', 1, day(1))
+  then = lambda n: [r['region']['x'] for r in annotations.find_annotations([sets.cars], ['a'], ['a'], at={sets.cars: day(n)})]
+  assert (then(0), then(1)) == ([1, 2], [9])
+
+
+def test_sets_whose_annotations_were_deleted(db, inputs, annotated):
+  found = lambda **kwargs: [r['id'] for r in annotations.sets_on_inputs([inputs.rain2], ['a'], **kwargs)]
+  assert found() == [] and found(emptied=True) != []
+  annotations.create_annotation(annotated.cars, inputs.rain1, labelled('car'), 1, NOW)
+  assert set(names(annotations.sets_of(['a'], ['a']))) <= set(names(annotations.sets_of(['a'], ['a'], emptied=True)))
+
+
+def test_names_ever(db, inputs, sets):
+  """Each name a set takes, also one it takes back, says since when"""
+  from backend.inputs.annotations import name_then
+  day = lambda n: NOW + datetime.timedelta(days=n)
+  for n, name in ((1, 'cars'), (2, 'isp/cars')):
+    annotations.update_set(sets.cars, {'name': name}, day(n))
+  rows = annotations.names_ever([sets.cars], [], '')
+  row = annotations.set_by_id(sets.cars)
+  assert [name_then(row, day(n), rows) for n in (0, 0.5, 1, 1.5, 2, 3)] == ['isp/cars', 'isp/cars', 'cars', 'cars', 'isp/cars', 'isp/cars']
+  # both still lead to it
+  assert [annotations.set_named(name, '')['id'] for name in ('cars', 'isp/cars')] == [sets.cars] * 2
+  # who had a name, whoever sees them
+  assert {r['set_id'] for r in annotations.names_ever([], ['cars', 'sandbox'], '')} == {sets.cars, sets.bobs}

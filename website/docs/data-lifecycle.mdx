@@ -118,6 +118,7 @@ for item in cyclists:
 ```
 
 - **Several sets**: names or patterns, `find(["labels/road-users", "noise/*"])`. Without any, `find()` gives those of every set you see, but the archived.
+- **As they were**: `find("labels/road-users@2027-09-01")` gives the regions as they were at the end of that day ([dates](/docs/batches-running-on-multiple-inputs#annotation-dates)), e.g. to train again on the same labels.
 - **Several labels**: `labels=["cyclist", "pedestrian"]` gives the regions that have one of them.
 - **Some files**: `inputs=paths` gives the regions of these files only, e.g. the ground truth of a run's input:
   `qaboard.annotations.find("labels/road-users", inputs=[context.input_path])`. Ask for all your files at once in a script: thousands take one request.
