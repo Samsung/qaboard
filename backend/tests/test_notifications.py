@@ -217,9 +217,9 @@ def test_a_failed_run_that_misses_targets_is_only_failed():
 
 
 def test_render_with_another_app_name():
-  _, html, text = render_batch_email(summarize([run(1, psnr=31)], metrics_config), {**info, 'app_name': 'QA Marks'})
+  _, html, text = render_batch_email(summarize([run(1, psnr=31)], metrics_config), {**info, 'app_name': 'Acme QA'})
   assert 'QA-Board' not in html and 'QA-Board' not in text
-  assert 'you started this batch from QA Marks' in text and 'Open in QA Marks' in html
+  assert 'you started this batch from Acme QA' in text and 'Open in Acme QA' in html
 
 
 def test_render_success_and_failure():
@@ -253,11 +253,11 @@ def test_render_out_of_disk_space():
 
 def test_no_agent_email():
   failure = {'reason': 'no_agent', 'error': "No agent of acme/app asked for work in 2 hours: start one (`qa agent run`) and start the batch again."}
-  subject, html, text = render_batch_email(summarize([], metrics_config), {**info, 'failure': failure, 'app_name': 'QA Marks'})
+  subject, html, text = render_batch_email(summarize([], metrics_config), {**info, 'failure': failure, 'app_name': 'Acme QA'})
   assert 'never started, no agent took it' in subject
   assert 'Never started' in html and 'disk space (or' not in html + text
   assert 'and start the batch again.\n' in text and 'again..' not in text
-  assert 'QA Marks stopped waiting' in text
+  assert 'Acme QA stopped waiting' in text
   assert 'Runs: 0' not in text and 'Error:' not in text
 
 
@@ -305,7 +305,7 @@ def test_email_settings():
   assert settings.enabled and settings.port == 587 and settings.domain == 'example.com'
   assert settings.sender == 'QA-Board <qaboard@example.com>'
   # a server with another name sends as it
-  assert email_settings({'QABOARD_SMTP_HOST': 'smtp', 'QABOARD_EMAIL_DOMAIN': 'example.com', 'QABOARD_APP_NAME': 'QA Marks'}).sender == 'QA Marks <qaboard@example.com>'
+  assert email_settings({'QABOARD_SMTP_HOST': 'smtp', 'QABOARD_EMAIL_DOMAIN': 'example.com', 'QABOARD_APP_NAME': 'Acme QA'}).sender == 'Acme QA <qaboard@example.com>'
   assert email_settings({'QABOARD_SMTP_HOST': 'smtp', 'QABOARD_SMTP_SECURITY': 'ssl'}).port == 465
   assert email_settings({'QABOARD_SMTP_HOST': 'smtp'}).port == 25
   assert email_settings({'QABOARD_SMTP_HOST': 'smtp', 'QABOARD_SMTP_SECURITY': 'bad'}).security == 'none'

@@ -63,7 +63,7 @@ describe('other pages', () => {
     expect(app_title('QA-Board', undefined, 'Admin')).toBe('Admin · QA-Board');
     expect(app_title('QA-Board')).toBe('QA-Board');
     // servers with another name (web.app_name)
-    expect(app_title('QA Marks', 'Home')).toBe('Home · QA Marks');
+    expect(app_title('Acme QA', 'Home')).toBe('Home · Acme QA');
   });
 });
 

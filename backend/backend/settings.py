@@ -849,7 +849,7 @@ DEFINITIONS = {
   # ---- Web app
   'web.app_name': Definition(
     "What users see this server called: the navigation bar, the tabs' titles, the sign-in page and the emails. The docs still say QA-Board.",
-    DEFAULT_APP_NAME, str, env='QABOARD_APP_NAME', label="Name", group='web_app', placeholder="QA Marks", check=_check_app_name,
+    DEFAULT_APP_NAME, str, env='QABOARD_APP_NAME', label="Name", group='web_app', placeholder="Acme QA", check=_check_app_name,
     docs="/docs/backend-admin/branding",
   ),
   'web.logo_url': Definition(

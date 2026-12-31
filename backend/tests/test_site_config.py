@@ -145,11 +145,11 @@ def test_cli_requirements(dummy_app, reload_config, monkeypatch):
 
 def test_app_name_and_footer(dummy_app, reload_config, monkeypatch):
   api = reload_config({})
-  monkeypatch.setattr(api, 'app_name', lambda: 'QA Marks')
+  monkeypatch.setattr(api, 'app_name', lambda: 'Acme QA')
   monkeypatch.setattr(api, 'setting', lambda key: '© Acme' if key == 'web.footer' else None)
   with dummy_app.test_request_context('/api/v1/config'):
     config = api.get_site_config().get_json()
-  assert config['app_name'] == 'QA Marks' and config['footer'] == '© Acme' and config['logo_url'] is None
+  assert config['app_name'] == 'Acme QA' and config['footer'] == '© Acme' and config['logo_url'] is None
 
 
 def test_welcome_and_featured_projects(dummy_app, reload_config, monkeypatch):

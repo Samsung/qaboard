@@ -94,8 +94,8 @@ def test_app_name_and_footer(no_database, monkeypatch):
   # the open-source project's name and credits
   assert settings.app_name() == 'QA-Board' and settings.setting('web.footer') == settings.CREDITS
   # another name: the footer doesn't speak for the project, unless admins write one
-  no_database['web.app_name'] = 'QA Marks'
-  assert settings.app_name() == 'QA Marks' and settings.setting('web.footer') is None
+  no_database['web.app_name'] = 'Acme QA'
+  assert settings.app_name() == 'Acme QA' and settings.setting('web.footer') is None
   no_database['web.footer'] = '© Acme · [Terms](https://acme.example/terms)'
   assert settings.setting('web.footer') == '© Acme · [Terms](https://acme.example/terms)'
   monkeypatch.setenv('QABOARD_APP_NAME', 'Env Marks')
