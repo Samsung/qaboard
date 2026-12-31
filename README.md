@@ -23,9 +23,10 @@
   <a href="https://github.com/Samsung/qaboard/blob/master/CONTRIBUTING.md">Contributing</a>
 </p>
 
-Every change runs on your test set, whether a person or a coding agent wrote it. QA-Board puts its outputs and metrics
-next to the reference's (images, videos, point clouds, plots, flame graphs, test reports and logs) so everyone sees
-what changed, agrees it's better, and ships it. For camera and imaging pipelines, ML models, robotics, embedded code,
+Your code turns inputs into results: images, detections, maps, timings, answers. Each time it changes, whether a person
+or a coding agent wrote the change, run it on the same inputs. QA-Board shows every result next to the one from the
+version you trust, in viewers made for images, videos, robots' recordings, plots, flame graphs, test reports and LLM
+conversations, so everyone sees what got better, what got worse, and where. For camera and imaging pipelines, ML models, robotics, embedded code,
 performance, test suites and LLM agents: anything whose quality you measure.
 
 <p align="center">

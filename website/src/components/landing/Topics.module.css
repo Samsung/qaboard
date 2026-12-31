@@ -1,0 +1,133 @@
+/* Wide screens: the names in the first column, the open topic in the second, over all their rows */
+.topics {
+  display: grid;
+  grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
+  grid-template-rows: repeat(var(--qb-topics), auto) 1fr;
+  column-gap: 2.5rem;
+}
+
+.heading {
+  grid-column: 1;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.topic {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.7rem 0.9rem;
+  border: 0;
+  border-left: 3px solid var(--ifm-color-emphasis-300);
+  background: transparent;
+  color: var(--ifm-font-color-base);
+  font: inherit;
+  font-size: 1.02rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.topic svg {
+  flex: none;
+  opacity: 0.35;
+}
+.topic:hover {
+  background: var(--ifm-color-emphasis-200);
+}
+.topic:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+
+.selected,
+.selected:hover {
+  border-left-color: var(--ifm-color-primary);
+  background: var(--ifm-background-surface-color);
+  color: var(--ifm-color-primary);
+}
+.selected svg {
+  opacity: 1;
+}
+
+.panel {
+  grid-column: 2;
+  grid-row: 1 / -1;
+  --qb-fit-justify: flex-start;
+  min-width: 0;
+}
+.panel[hidden] {
+  display: none;
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.5rem;
+  color: var(--ifm-heading-color);
+  font-size: 1.4rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.text {
+  max-width: 46rem;
+  margin-bottom: 0.75rem;
+  font-size: 1.03rem;
+  line-height: 1.55;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.5rem;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+.links li:first-child {
+  font-weight: 600;
+}
+
+/* Phones and tablets: each topic opens under its name */
+@media (max-width: 996px) {
+  .topics {
+    display: block;
+    border-top: 1px solid var(--ifm-color-emphasis-300);
+  }
+  .heading {
+    border-bottom: 1px solid var(--ifm-color-emphasis-300);
+  }
+  .topic {
+    padding: 0.95rem 0.25rem;
+    border-left: 0;
+    font-size: 1.08rem;
+  }
+  .topic svg {
+    opacity: 0.6;
+    transform: rotate(90deg);
+    transition: transform 150ms ease;
+  }
+  .selected,
+  .selected:hover {
+    background: transparent;
+  }
+  .selected svg {
+    transform: rotate(-90deg);
+  }
+  .panel {
+    padding: 1rem 0.25rem 1.75rem;
+    border-bottom: 1px solid var(--ifm-color-emphasis-300);
+  }
+  .title {
+    font-size: 1.25rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .topic svg {
+    transition: none;
+  }
+}
