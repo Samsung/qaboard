@@ -1,5 +1,7 @@
-// The sidebar's icons while the simulation is open, by day: objects of old computers, in pixels, black with a little
-// of the palette's color.
+import { useIsDark } from "../design/theme";
+
+// The sidebar's icons while the simulation is open: objects of old computers, in pixels, black (white at
+// night) with a little of the palette's color.
 // They take the place of the Blueprint icons of the same name (hidden). One character per pixel: `ink`.
 const size = 24;
 
@@ -9,8 +11,14 @@ export const ink = {
   pink: { d: '#1a1a1a', s: '#d1498e', m: '#e483b4', c: '#ffdbec', o: '#fff1f7', w: '#ffffff', g: '#cfcfcc' },
 };
 
+const night_ink = {
+  blue: { d: '#ffffff', s: '#8abbff', m: '#2a5f99', c: '#3f86d6', o: '#24466b', w: '#22272e', g: '#59636f' },
+  pink: { d: '#ffffff', s: '#ff8fc4', m: '#8f2f63', c: '#d9488f', o: '#5a2742', w: '#2a2427', g: '#6f6169' },
+};
+
 // the clean look: outlines only
 const outline = { d: '#1a1a1a', s: '#1a1a1a', m: '#ffffff', c: '#ffffff', o: '#ffffff', w: '#ffffff', g: '#ffffff' };
+const night_outline = { d: '#ffffff', s: '#ffffff', m: 'none', c: 'none', o: 'none', w: 'none', g: 'none' };
 
 export const pixel_icons = {
   // back: a key of a keyboard
@@ -1046,7 +1054,7 @@ export const Cell = ({ name }) => <svg width="11" height="7" viewBox="0 0 11 7" 
   <path fill="currentColor" d={`M0 0h1v7h-1zM10 0h1v7h-1z${cells[name]}`}/>
 </svg>;
 
-const menu = 'html[data-sim-palette]:not(.bp6-dark) #qa-sider';
+const menu = 'html[data-sim-palette] #qa-sider';
 const image = (rows, colors) => `background-image: url("data:image/svg+xml,${encodeURIComponent(icon_svg(rows, colors))}")`;
 const rules = (icon, look) => `${icon} { ${look} }\n${icon} > svg { visibility: hidden; }`;
 const css = colors => [
@@ -1057,4 +1065,8 @@ const css = colors => [
     rules(`${menu} .bp6-icon-${name}`, `${image(rows, colors)}; background-repeat: no-repeat; background-position: center; background-size: ${2 * rows[0].length}px ${2 * rows.length}px;${rows[0].length > 8 ? ' width: 18px; height: 18px;' : ''}`)),
 ].join('\n');
 
-export const PixelIcons = ({ palette, look }) => <style>{css(look === 'clean' ? outline : ink[palette])}</style>;
+export const PixelIcons = ({ palette, look }) => {
+  const night = useIsDark();
+  const [lines, painted] = night ? [night_outline, night_ink] : [outline, ink];
+  return <style>{css(look === 'clean' ? lines : painted[palette])}</style>;
+};

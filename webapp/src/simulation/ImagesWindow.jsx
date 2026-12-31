@@ -16,6 +16,7 @@ import { useSimulationView } from "./imagesWindow";
 import "./simulation.css";
 import "./chrome.css";
 import "./clean.css";
+import "./night.css";
 
 export const ImagesWindow = ({ id, project, commit, config, palette, look }) => {
   const [view, change] = useSimulationView(id);

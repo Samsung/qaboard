@@ -37,6 +37,7 @@ import { useFullScreen } from "./useFullScreen";
 import "./simulation.css";
 import "./chrome.css";
 import "./clean.css";
+import "./night.css";
 
 const no_edits = {};
 const no_files = {};

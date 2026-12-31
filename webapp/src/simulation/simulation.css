@@ -20,7 +20,8 @@ html[data-sim-palette] {
   --sim-select-text: #ffffff;
   --sim-error: #c40000;
   --sim-error-field: #ffd9d6;
-  --sim-edited: var(--sim-select);
+  --sim-accent: var(--sim-select);   /* the palette's color, for text and signs */
+  --sim-edited: var(--sim-accent);
   --sim-tint: #c0e8ff;        /* the palette's light tone, in both looks */
   --sim-worse: #c2186f;       /* metrics that got worse: the other palette's color */
   /* captions end dithered, one pixel out of two */
@@ -52,64 +53,6 @@ html[data-sim-palette="pink"] {
   --sim-tint: #ffdbec;
   --sim-worse: #1b86cc;
 }
-/* At night: an old terminal. One glowing color on black, thin lines, a pixel font, and what's selected inverted.
-   `--night`: the text, `--night-strong`: lines and filled areas, `--night-dim`: the quiet lines */
-html.bp6-dark[data-sim-palette] {
-  --night: #a3adff;
-  --night-strong: #3346ff;
-  --night-dim: #1d2590;
-  --night-fill-text: #ffffff;
-  --night-black: #020208;
-  --sim-desk: var(--night-black);
-  --sim-face: var(--night-black);
-  --sim-field: var(--night-black);
-  --sim-text: var(--night);
-  --sim-muted: color-mix(in srgb, var(--night) 72%, var(--night-black));
-  --sim-line: var(--night-dim);
-  --sim-shaded: color-mix(in srgb, var(--night) 45%, var(--night-black));
-  --sim-light: transparent;
-  --sim-shade: var(--night-strong);
-  --sim-edge: var(--night-strong);
-  --sim-caption-end: var(--night-dim);
-  --sim-caption-fill: var(--night-black);
-  --sim-select: var(--night-strong);
-  --sim-select-text: var(--night-fill-text);
-  --sim-error: #ff6b61;
-  --sim-error-field: #3a0b0b;
-  --sim-edited: #ffffff;
-  --sim-tint: var(--night-dim);
-  --sim-worse: var(--sim-text);
-  --sim-font: VT323, "Lucida Console", Consolas, monospace;
-  --sim-size: 17px;
-  --sim-round-window: 0;
-  --sim-round-caption: 0;
-  --sim-caption-gap: 0;
-  --sim-round: 0;
-  --sim-round-mark: 0;
-  --sim-raised: 0 0 transparent;
-  --sim-sunken: 0 0 transparent;
-  --sim-glow: 0 0 7px color-mix(in srgb, var(--night-strong) 85%, transparent);
-  /* the font has one weight: a bold made by the browser would blur its pixels */
-  font-synthesis: none;
-}
-html.bp6-dark[data-sim-palette="pink"] {
-  --night: #ff9fe0;
-  --night-strong: #f25cbd;
-  --night-dim: #6b2453;
-  --night-fill-text: #1a0212;
-  --night-black: #070005;
-}
-html.bp6-dark[data-sim-palette] .qa-sim { text-shadow: var(--sim-glow); }
-/* filled: what's open, the main button, and the row selected */
-html.bp6-dark[data-sim-palette] :is(.qa-sim-bar .bp6-button.bp6-intent-primary, .qa-sim-blocks tr[data-selected]) { color: var(--sim-select-text); background: var(--sim-select); text-shadow: none; }
-html.bp6-dark[data-sim-palette] :is(.qa-sim-bar:first-child, .qa-sim-panel > h3) { border-bottom: 1px solid var(--sim-edge); }
-html.bp6-dark[data-sim-palette] .qa-sim-bar .bp6-button.bp6-intent-primary .bp6-icon { color: inherit; }
-html.bp6-dark[data-sim-palette] .qa-sim-panel { border-color: var(--sim-edge); }
-html.bp6-dark[data-sim-palette] .qa-sim-status { border: 1px solid var(--sim-edge); }
-html.bp6-dark[data-sim-palette] .qa-sim :is(.bp6-control, .qa-sim-param .bp6-button, .bp6-button .bp6-icon) { color: inherit; }
-html.bp6-dark[data-sim-palette] .qa-sim .bp6-tag { font-size: 15px; }
-/* the images keep their own colors: no glow over them */
-html.bp6-dark[data-sim-palette] .qa-sim .output-card { text-shadow: none; }
 .qa-sim { display: flex; flex-direction: column; font: var(--sim-size)/1.35 var(--sim-font); color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); box-shadow: var(--sim-raised); padding: 2px; border-radius: calc(var(--sim-round-window) + 2px); }
 .qa-sim .bp6-text-muted { color: var(--sim-muted); }
 /* it fills the window: the page doesn't scroll, its panels do. Unless the window is too short, or a message is above */
@@ -149,11 +92,10 @@ html.bp6-dark[data-sim-palette] .qa-sim .output-card { text-shadow: none; }
 .qa-sim :is(.qa-sim-bar, .qa-sim-status) .bp6-button:is(:active, .bp6-active, [aria-expanded="true"]):not(:disabled) { box-shadow: var(--sim-sunken); }
 .qa-sim :is(.qa-sim-bar, .qa-sim-status) .bp6-button:disabled { color: var(--sim-muted); opacity: 0.65; }
 .qa-sim .qa-sim-bar .bp6-button.bp6-intent-primary { font-weight: 700; outline: 1px solid var(--sim-edge); }
-.qa-sim .qa-sim-bar .bp6-button.bp6-intent-primary .bp6-icon { color: var(--sim-select); }
+.qa-sim .qa-sim-bar .bp6-button.bp6-intent-primary .bp6-icon { color: var(--sim-accent); }
 /* the menus of the header and the history: the light tone while open, without a frame */
 html[data-sim-palette] .qa-comparison-header .bp6-button:hover:not(:disabled) { background: var(--sim-caption-end); }
 html[data-sim-palette] :is(.qa-comparison-header .bp6-button, .qa-sim .qa-sim-bar .qa-sim-history)[aria-expanded="true"] { background: var(--sim-tint) !important; border-color: transparent !important; box-shadow: none !important; }
-html.bp6-dark[data-sim-palette] :is(.qa-comparison-header, .qa-sim .qa-sim-bar) .bp6-button[aria-expanded="true"] :is(*, .bp6-text-muted) { color: var(--sim-text) !important; }
 /* the window's button, at the end of its caption */
 .qa-sim .qa-sim-bar .bp6-button.qa-sim-full-screen { min-width: 24px; padding: 1px 3px; }
 /* the colors: pairs on a strip, with a button that slides under the one in use */
@@ -161,7 +103,6 @@ html.bp6-dark[data-sim-palette] :is(.qa-comparison-header, .qa-sim .qa-sim-bar) 
 .qa-sim-pair { position: relative; box-sizing: border-box; display: flex; width: 46px; height: 22px; background: var(--sim-desk); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); }
 .qa-sim-pair::before { content: ""; position: absolute; top: -1px; bottom: -1px; left: -1px; width: 24px; box-sizing: border-box; background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); transition: left 0.15s; }
 .qa-sim-pair:has(> :last-child[aria-pressed="true"])::before { left: 21px; }
-html.bp6-dark[data-sim-palette] .qa-sim-pair::before { background: var(--sim-tint); }
 .qa-sim-pair button { position: relative; flex: 1; display: grid; place-items: center; padding: 0; color: var(--sim-text); background: none; border: 0; border-radius: var(--sim-round); cursor: pointer; }
 .qa-sim-pair [data-paint]::before { content: ""; box-sizing: border-box; width: 12px; height: 12px; border: 1px solid var(--sim-edge); border-radius: calc(var(--sim-round) / 2); }
 .qa-sim-pair [data-paint="aged"]::before { background: #bdbdba; }
@@ -241,7 +182,7 @@ tr:not([data-depth="0"]) > .qa-sim-block .qa-sim-number { border-left: 1px solid
 .qa-sim-sign { height: 16px; }
 td .qa-sim-sign { z-index: 0; height: 23px; }
 .qa-sim-blocks tr[data-selected] .qa-sim-sign { --sign-fill: transparent; color: inherit; }
-[data-sign="stop"] { color: var(--sim-select); }
+[data-sign="stop"] { color: var(--sim-accent); }
 .qa-sim-switch { opacity: 0; cursor: pointer; }
 .qa-sim-blocks tr:hover .qa-sim-switch { opacity: 0.35; }
 .qa-sim-blocks tr:is([data-block], [data-group]) .qa-sim-switch:is([aria-pressed="true"], :hover, :focus-visible) { opacity: 1; }
@@ -405,7 +346,6 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 
 /* the menus of the history and of the header, on top of the page */
 .qa-sim-menu.bp6-popover { border-radius: var(--sim-round); box-shadow: 3px 3px rgb(0 0 0 / 25%); }
-html.bp6-dark .qa-sim-menu .bp6-popover-content.bp6-popover-content { background: var(--sim-face); }
 /* plain windows, not speech bubbles */
 .qa-sim-menu .bp6-popover-arrow { display: none; }
 .qa-sim-menu .bp6-popover-content { border-radius: var(--sim-round); background: var(--sim-face); border: 1px solid var(--sim-edge); box-shadow: var(--sim-raised); }
@@ -445,10 +385,10 @@ html[data-sim-images] :is(#qa-sider, .qa-comparison-header, button:has(> .qa-fee
 .qa-sim .qiv-tool-group > div .qiv-intent { color: var(--sim-text); }
 .qa-sim .qiv-tool-group > div .qiv-button:hover:not(:disabled) { --sign-fill: var(--sim-tint); }
 .qa-sim .qiv-tool-group > div .qiv-button:is(.qiv-active, [aria-expanded="true"]) { --sign-fill: var(--sim-field); color: var(--sim-text); background: var(--sim-tint); border-color: var(--sim-edge); box-shadow: var(--sim-sunken); }
-html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim .qiv-tool-group > div .qiv-button:is(.qiv-active, [aria-expanded="true"]) { border-color: transparent; }
+html[data-sim-look="clean"] .qa-sim .qiv-tool-group > div .qiv-button:is(.qiv-active, [aria-expanded="true"]) { border-color: transparent; }
 /* in grey, what's on is pressed in, without a color */
-html:not([data-sim-look="clean"], .bp6-dark) .qa-sim .qiv.qiv-outside { --qiv-pressed: var(--sim-pressed); --qiv-hover: var(--sim-line); }
-html:not([data-sim-look="clean"], .bp6-dark) .qa-sim :is(.qiv-tool-group > div .qiv-button:is(.qiv-active, [aria-expanded="true"]), :is(.qiv-outside-analysis, .qiv-sensor-box) .qiv-button.qiv-active) { background: var(--sim-pressed); border-color: var(--sim-edge); box-shadow: inset 2px 2px 2px -1px var(--sim-edge), inset -1px -1px var(--sim-light); }
+html:not([data-sim-look="clean"]) .qa-sim .qiv.qiv-outside { --qiv-pressed: var(--sim-pressed); --qiv-hover: var(--sim-line); }
+html:not([data-sim-look="clean"]) .qa-sim :is(.qiv-tool-group > div .qiv-button:is(.qiv-active, [aria-expanded="true"]), :is(.qiv-outside-analysis, .qiv-sensor-box) .qiv-button.qiv-active) { background: var(--sim-pressed); border-color: var(--sim-edge); box-shadow: inset 2px 2px 2px -1px var(--sim-edge), inset -1px -1px var(--sim-light); }
 /* what the tools open is a window of the simulation, as round as the others, and what's in it a little less */
 .qa-sim :is(.qiv-tool-group, .qiv-sensor-tool) .qiv-popover { padding: 6px; font-size: var(--sim-size); border-color: var(--sim-edge); border-radius: var(--sim-round-window); }
 .qa-sim .qiv-popover :is(.qiv-compare-item, .qiv-compare-search, .qiv-menu-item) { border-radius: var(--sim-round); }
@@ -479,8 +419,6 @@ html:not([data-sim-look="clean"], .bp6-dark) .qa-sim :is(.qiv-tool-group > div .
    them. The page the tools work on has its line in the palette's color, and a darker title */
 .qa-sim .qa-sim-frame { --sheet: var(--sim-face); --line: var(--sim-edge); --around: 18px; --names: 24px; display: flex; flex-direction: column; background: none; border: 0; border-radius: 0; box-shadow: none; overflow: visible; }
 .qa-sim .qa-sim-frames > .qa-sim-frame[data-selected] { --line: var(--sim-select); }
-/* (at night all lines have the color: the other page's are dim) */
-html.bp6-dark .qa-sim .qa-sim-frames > .qa-sim-frame:not([data-selected]) { --line: var(--night-dim); }
 .qa-sim .qa-sim-frame:not([data-selected]) > h3 > strong { color: var(--sim-muted); }
 html[data-sim-palette] .qa-sim .qa-sim-frames > .qa-sim-frame > h3 { position: relative; z-index: 1; align-items: flex-end; gap: 0; min-height: 26px; margin: 0 0 -1px; padding: 0 10px; background: none; border-radius: 0; box-shadow: none; }
 .qa-sim-frame > h3 > strong { align-self: center; margin-right: 10px; }
@@ -496,7 +434,6 @@ html[data-sim-palette] .qa-sim .qa-sim-frames > .qa-sim-frame > h3 { position: r
 .qa-sim-room > * { position: relative; min-width: 0; }
 html[data-sim-palette] { --sim-page: color-mix(in srgb, var(--sim-face) 92%, #000000); --sim-page-input: color-mix(in srgb, var(--sim-tint) 80%, #ffffff); --sim-tab: color-mix(in srgb, var(--sim-face) 90%, #000000); }
 html[data-sim-look="clean"][data-sim-palette] { --sim-page: color-mix(in srgb, var(--sim-face) 94%, #000000); --sim-tab: #ffffff; }
-html.bp6-dark[data-sim-palette] { --sim-page: var(--night-black); --sim-page-input: var(--night-black); --sim-tab: var(--night-black); }
 .qa-sim-room .qa-sim-note { color: var(--sim-text); }
 .qa-sim-room .output-card { box-shadow: none; background: none; border-radius: 0; margin: 0; padding: 0; }
 .qa-sim-room .qiv.qaboard-image-viewer { --qiv-stage: var(--sheet); margin: 0; }
@@ -531,7 +468,7 @@ html[data-sim-palette] .qa-sim .qa-sim-room :is(.qiv-image-note, .qiv-notes) .bp
 .qa-sim .qiv-diff-tools .qiv-select .qiv-icon { right: 9px; }
 .qa-sim .qiv-diff-tools :is(.qiv-button, .qiv-select select):hover:not(:disabled) { background: var(--sim-caption-end); }
 .qa-sim .qiv-diff-tools .qiv-button.qiv-active { background: var(--sim-tint); box-shadow: var(--sim-sunken); }
-html:not([data-sim-look="clean"], .bp6-dark) .qa-sim .qiv-diff-tools .qiv-button.qiv-active { background: var(--sim-pressed); }
+html:not([data-sim-look="clean"]) .qa-sim .qiv-diff-tools .qiv-button.qiv-active { background: var(--sim-pressed); }
 
 /* their histogram, profiles and statistics: tabs of one white page, always as high, that has all their settings */
 .qa-sim .qa-sim-analysis { flex: none; height: clamp(170px, 30vh, 252px); max-height: none; padding: 0 6px 6px; background: none; border: 0; border-radius: 0; box-shadow: none; }
@@ -606,7 +543,7 @@ html[data-sim-palette] .qa-sim .qiv.qiv-outside-analysis :is(.qiv-analysis-picke
 .qa-sim .qiv-fields dd { min-width: 78px; }
 .qa-sim .qiv-fields > div:first-child dd { min-width: 96px; }
 .qa-sim .qiv-fields dd { padding: 0 5px; font: 400 var(--sim-size)/19px var(--sim-font); font-variant-numeric: tabular-nums; background: var(--sim-field); border: 1px solid var(--sim-edge); border-right-color: var(--sim-line); border-bottom-color: var(--sim-line); border-radius: var(--sim-round); box-shadow: inset 1px 1px var(--sim-shade); }
-html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim .qiv-fields dd { border-right-color: var(--sim-edge); border-bottom-color: var(--sim-edge); box-shadow: none; }
+html[data-sim-look="clean"] .qa-sim .qiv-fields dd { border-right-color: var(--sim-edge); border-bottom-color: var(--sim-edge); box-shadow: none; }
 /* the button that takes them there, at the end of their caption, and what stays in their place */
 .qa-sim-take-outs { display: flex; gap: 4px; align-self: center; margin: -2px 0 -2px auto; }
 .qa-sim-take-out { display: flex; padding: 3px 6px; color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); cursor: pointer; }
@@ -647,7 +584,7 @@ html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim .qiv-fields dd { border-right
 html[data-sim-palette] .qa-sim.qa-sim-side .qiv-sensor-tool > .qiv-button { width: calc(var(--tool) + 6px); height: calc(var(--tool) + 6px); border-radius: var(--sim-round); }
 /* adjusted: its sign is in the palette's color */
 .qa-sim-side .qiv-dot::after { display: none; }
-.qa-sim.qa-sim-side .qiv-tool-group > div .qiv-dot { color: var(--sim-select); }
+.qa-sim.qa-sim-side .qiv-tool-group > div .qiv-dot { color: var(--sim-accent); }
 /* the name of a tool shows beside it, when the mouse or the keyboard is on it */
 .qa-sim-side .qiv-tool-groups .qiv-button:not(.qiv-popover *) > span { position: absolute; right: calc(100% - 2px); z-index: 2; padding: 3px 9px; font: var(--sim-size)/16px var(--sim-font); color: var(--sim-text); white-space: nowrap; background: var(--sim-tint); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); opacity: 0; pointer-events: none; }
 .qa-sim-side .qiv-tool-groups .qiv-button:is(:hover, :focus-visible):not(.qiv-popover *, [aria-expanded="true"]) > span { opacity: 1; }

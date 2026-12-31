@@ -2,8 +2,6 @@
 // sidebar and header while the simulation is open (chrome.css), through an attribute of the page.
 import { useEffect } from "react";
 
-import "@fontsource/vt323/latin.css";
-
 import { usePrefsStore } from "../stores/prefs";
 import { useIsDark } from "../design/theme";
 import { PixelSign } from "./PixelIcons";
@@ -56,10 +54,9 @@ export const PalettePicker = ({ palette, look }) => {
   // the app's dark theme: it stays when people leave the simulation
   const night = useIsDark();
   return <span className="qa-sim-palette" role="group" aria-label="Colors">
-    {/* the night has one look */}
-    {!night && <Pair name="Look" value={look} onChange={setLook} options={[
-      ['aged', 'Grey look', 'The old grey look'], ['clean', 'Clean look', 'Clean look: white, with thin lines'],
-    ]}/>}
+    <Pair name="Look" value={look} onChange={setLook} options={[
+      ['aged', 'Grey look', 'The old grey look'], ['clean', 'Clean look', `Clean look: ${night ? 'black' : 'white'}, with thin lines`],
+    ]}/>
     <Pair name="Color" value={palette} onChange={setPalette} options={palettes.map(([id, name]) => [id, name, `${name} colors`])}/>
     <Pair name="Theme" value={night ? 'dark' : 'light'} onChange={setTheme} options={[
       ['light', 'Day', 'Day: the light theme', <PixelSign key="sun" name="sun"/>], ['dark', 'Night', 'Night: the dark theme', <PixelSign key="moon" name="moon"/>],
