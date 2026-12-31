@@ -48,6 +48,29 @@ from backend.config import qaboard_data_dir
 # another host may remove a file we read, which kills a process that maps it.
 image_cache_dir = Path(os.environ.get('QABOARD_IMAGE_CACHE_DIR', qaboard_data_dir / 'cache' / 'images'))
 image_cache_dir.mkdir(exist_ok=True, parents=True)
+
+NETWORK_FILESYSTEMS = {'nfs', 'nfs4', 'cifs', 'smb3', 'smbfs', 'lustre', 'ceph', 'glusterfs', 'fuse.glusterfs', 'fuse.sshfs', 'afs', '9p'}
+
+def network_filesystem(path, mounts=Path('/proc/mounts')):
+  """The type of the network filesystem a folder is on, e.g. nfs4, or None: a local disk, or we don't know"""
+  try:
+    folder = os.path.realpath(path)
+    entries = [line.split() for line in mounts.read_text().splitlines()]
+  except OSError: # not on Linux
+    return None
+  found = ('', '')
+  for _, mount, kind, *_ in entries:
+    mount = mount.replace('\\040', ' ')
+    # the closest mount, the last of those at the same place
+    if (folder == mount or folder.startswith(mount.rstrip('/') + '/')) and len(mount) >= len(found[0]):
+      found = (mount, kind)
+  return found[1] if found[1] in NETWORK_FILESYSTEMS else None
+
+if (_network := network_filesystem(image_cache_dir)) is not None:
+  logger.warning("The cache of decoded images, %s, is on network storage (%s): each tile users see is read from there. "
+                 "Set QABOARD_IMAGE_CACHE_DIR to a folder of a local disk", image_cache_dir, _network)
+
+
 # The disk space they can use: we remove the least recently used
 def image_cache_bytes() -> float:
   """The size of the cache: storage.image_cache_gb (QABOARD_IMAGE_CACHE_GB)"""

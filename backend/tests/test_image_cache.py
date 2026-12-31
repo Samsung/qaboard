@@ -292,6 +292,16 @@ def test_browsers_keep_analyses_but_ask(cache, tmp_path, ask, handler, query, mo
   assert ask(handler, path, headers=known, **query)[0] == 404
 
 
+def test_a_cache_on_network_storage_is_told(tmp_path):
+  mounts = tmp_path / 'mounts'
+  mounts.write_text("overlay / overlay rw 0 0\nnas:/data /mnt/data nfs4 rw 0 0\n/dev/sdb /mnt/data/local ext4 rw 0 0\nnas:/x /mnt/with\\040space nfs rw 0 0\n")
+  kind = lambda path: image_api.network_filesystem(path, mounts)
+  assert kind('/mnt/data/cache/images') == kind('/mnt/data') == 'nfs4'
+  assert kind('/mnt/with space/images') == 'nfs'
+  assert kind('/mnt/data/local/images') is kind('/mnt/database') is kind('/var/qaboard') is None
+  assert image_api.network_filesystem('/', tmp_path / 'missing') is None
+
+
 def test_what_the_cache_says_of_images(cache, tmp_path):
   path = tmp_path / 'image.png'
   Image.fromarray(VALUES).save(path)
