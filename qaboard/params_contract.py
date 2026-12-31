@@ -48,7 +48,7 @@ OPTIONAL: dict[str, Callable[[Any], bool]] = {
   'shape': lambda v: isinstance(v, list) and all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in v),
   'default': lambda v: True,
   'description': lambda v: isinstance(v, str),
-  'group': lambda v: isinstance(v, str) or isinstance(v, list) and all(isinstance(p, str) for p in v),
+  'path': lambda v: isinstance(v, str) or isinstance(v, list) and all(isinstance(p, str) for p in v),
   'source': lambda v: isinstance(v, dict) and all(isinstance(v.get(k, ''), str) for k in ('path', 'comment')),
   'structural': lambda v: isinstance(v, bool),
   'readonly': lambda v: isinstance(v, bool),
@@ -158,7 +158,7 @@ def _check_streams(streams: Any) -> list[dict] | None:
 def check_blocks(blocks: Any) -> tuple[list[dict], list[str]]:
   """
   The optional `blocks` of a hook's answer: the pipeline's blocks, in the order they run, with the streams they read
-  and write. `path` is the block's groups then its name; a parameter whose `group` starts with it is the block's.
+  and write. `path` is the block's groups then its name; a parameter whose `path` starts with it is the block's.
   A stream's `file` is where a run saves it, relative to its output folder. `bypass` is the key of the Bool parameter
   that makes runs skip the block.
   """

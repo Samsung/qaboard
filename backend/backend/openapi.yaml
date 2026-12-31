@@ -1878,7 +1878,7 @@ paths:
                             type: object
                             required: [path]
                             properties:
-                              path: {type: array, items: {type: string}, description: "The block's groups, then its name. A parameter whose `group` starts with it is the block's."}
+                              path: {type: array, items: {type: string}, description: "The block's groups, then its name. A parameter whose `path` starts with it is the block's."}
                               inputs: {type: array, items: {$ref: "#/components/schemas/BlockStream"}}
                               outputs: {type: array, items: {$ref: "#/components/schemas/BlockStream"}}
                               enabled: {type: boolean}
@@ -1900,7 +1900,7 @@ paths:
                               description: {type: string}
                               step: {type: number, description: "A hint: values between two steps are accepted."}
                               unit: {type: string}
-                              group: {description: "Where it belongs, e.g. its block: a name, or a list of names for nested groups."}
+                              path: {description: "Where it belongs among the parameters: a name, or a list of names, e.g. `[frontend, denoise]`. Not a file's path."}
                               label: {type: string, description: "The name to show in the simulation of a run."}
                               flag: {type: boolean, description: "A `Bool` shown next to the simulation's Run button."}
                               stop: {type: boolean, description: "The `String` that says after which block a run stops: its path joined with `/`, or empty to run them all."}

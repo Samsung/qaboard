@@ -75,7 +75,7 @@ def params(context):
 ```
 
 - `key` (what `run()` reads in `context.params`), `type` (`Integer`, `Real`, `Bool`, `String` or `Categorical`) and `value` are
-  required. Optional: `min`, `max`, `categories`, `shape` (a matrix's), `description`, `unit`, `step`, `default`, `group`, `source`,
+  required. Optional: `min`, `max`, `categories`, `shape` (a matrix's), `description`, `unit`, `step`, `default`, `path`, `source`,
   `readonly`, `structural` (changing it changes which parameters exist).
 - No `context.output_dir` there. Define it in the entrypoint, or import it by name, not with `*`.
 - Check it with `qa batch <batch> --list-params`, which warns about what looks wrong. Format and limits:

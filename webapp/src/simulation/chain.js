@@ -5,8 +5,8 @@
 const starts_with = (path, prefix) => prefix.length <= path.length && prefix.every((part, i) => path[i] === part);
 
 // Where a parameter belongs: what the project says, else its key's parts: "denoise.strength" => ["denoise"]
-// (`group`: a name, or a list of them)
-const path_of = param => param.group?.length ? [param.group].flat() : param.key.split('.').slice(0, -1);
+// (`path`: a name, or a list of them)
+const path_of = param => param.path?.length ? [param.path].flat() : param.key.split('.').slice(0, -1);
 const id_of = path => path.join('/');
 
 /** The name to show: the project's, else the key without its block: "denoise.strength" => "strength" */

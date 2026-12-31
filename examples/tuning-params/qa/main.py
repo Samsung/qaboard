@@ -92,7 +92,7 @@ def params(context):
       described.append({"key": key, "type": "Categorical", "value": values[key][0],
                         "categories": ['Custom', *spec['versions']], "structural": True,
                         "description": f"Version of the {block} block: it decides which parameters exist",
-                        "group": [block], "source": values[key][1]})
+                        "path": [block], "source": values[key][1]})
     version = str(values.get(f'{block}.__Version__', ('1.1.0',))[0])
     params_ = {**spec['params'], **((spec.get('version_params') or {}).get(version) or {})}
     for name, p in params_.items():
@@ -101,12 +101,12 @@ def params(context):
       described.append({
         "key": key, "type": p['type'], "value": value,
         **{k: p[k] for k in ('min', 'max', 'categories', 'shape', 'default', 'description', 'readonly') if k in p},
-        "group": [block], "source": source,
+        "path": [block], "source": source,
       })
   for key, (label, description) in FLAGS.items():
     described.append({"key": key, "type": "Bool", "value": values[key][0], "label": label, "flag": True, "description": description})
   for block, key in BYPASS.items():
-    described.append({"key": key, "type": "Bool", "value": values[key][0], "group": [block], "description": f"Skip the {block} block"})
+    described.append({"key": key, "type": "Bool", "value": values[key][0], "path": [block], "description": f"Skip the {block} block"})
   described.append({"key": STOP, "type": "String", "value": values[STOP][0], "stop": True, "description": "The last block to run, all of them if empty"})
   blocks = [{
     "path": [block],

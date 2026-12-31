@@ -27,7 +27,7 @@ def context(configurations, extra_parameters=None):
 class TestCheckAnswer(unittest.TestCase):
   def test_keeps_what_follows_the_contract(self):
     answer = {"version": 1, "params": [
-      {"key": "A.gain", "type": "Real", "value": 1.0, "min": 0, "max": 16, "description": "gain", "group": ["A"], "unit": "dB", "step": 0.5,
+      {"key": "A.gain", "type": "Real", "value": 1.0, "min": 0, "max": 16, "description": "gain", "path": ["A"], "unit": "dB", "step": 0.5,
        "source": {"path": "configs/base.cfg"}},
       {"key": "A.Mat", "type": "Integer", "shape": [1, 3], "value": [[0, 0, 0]]},
       {"key": "A.__Version__", "type": "Categorical", "value": "1.1.0", "categories": ["1.0.0", "1.1.0"], "structural": True},
@@ -52,7 +52,7 @@ class TestCheckAnswer(unittest.TestCase):
 
   def test_drops_optional_fields_of_the_wrong_kind(self):
     params, warnings = check_answer({"version": 1, "params": [
-      {"key": "a", "type": "Real", "value": 1, "min": "low", "max": "high", "step": 0, "group": 1, "readonly": "yes"},
+      {"key": "a", "type": "Real", "value": 1, "min": "low", "max": "high", "step": 0, "path": 1, "readonly": "yes"},
     ]})
     self.assertEqual(params, [{"key": "a", "type": "Real", "value": 1}])
     self.assertEqual(len(warnings), 5)
@@ -61,7 +61,7 @@ class TestCheckAnswer(unittest.TestCase):
     # Projects that write the same keys in each entry send null for what they have none of.
     params, warnings = check_answer({"version": 1, "params": [
       {"key": "a", "type": "Real", "value": 1, "min": None, "max": None, "categories": None, "shape": None,
-       "description": None, "default": None, "group": None, "source": None, "structural": None,
+       "description": None, "default": None, "path": None, "source": None, "structural": None,
        "readonly": None},
     ]})
     self.assertEqual(params, [{"key": "a", "type": "Real", "value": 1}])

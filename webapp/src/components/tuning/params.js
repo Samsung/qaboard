@@ -42,7 +42,7 @@ const widest = (a, b) => ({
 
 /**
  * The answer, merged by key: {available, total_tests, configurations: [{label, tests, configs, error, blocks}], warnings, errors,
- * params: Map(key => {key, type, min, max, categories, shape, default, description, group, readonly, structural,
+ * params: Map(key => {key, type, min, max, categories, shape, default, description, path, readonly, structural,
  *   values: [{value, tests, configs: [label], sources: [source]}], tests, partial: [labels] | null})}.
  * A parameter some configurations don't have is `partial`: the form says so, since the other tests get its values too.
  */

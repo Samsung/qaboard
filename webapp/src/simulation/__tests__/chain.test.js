@@ -13,7 +13,7 @@ const described = [
 const params = [
   { key: 'run.hw', type: 'Bool', flag: true, label: 'Run HW' },
   { key: 'FE.denoise.strength', type: 'Real' },
-  { key: 'sigma', type: 'Real', group: ['FE', 'denoise', 'chroma'] },
+  { key: 'sigma', type: 'Real', path: ['FE', 'denoise', 'chroma'] },
   { key: 'awb.gain', type: 'Real' },
 ];
 
