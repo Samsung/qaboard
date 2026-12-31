@@ -1,0 +1,104 @@
+{
+ "images": [
+  {
+   "id": 1,
+   "file_name": "street/crossing.jpg",
+   "width": 640,
+   "height": 400
+  },
+  {
+   "id": 2,
+   "file_name": "street/alley.jpg",
+   "width": 640,
+   "height": 400
+  },
+  {
+   "id": 3,
+   "file_name": "street/park.jpg",
+   "width": 640,
+   "height": 400
+  }
+ ],
+ "categories": [
+  {
+   "id": 1,
+   "name": "car"
+  },
+  {
+   "id": 2,
+   "name": "cyclist"
+  },
+  {
+   "id": 3,
+   "name": "person"
+  }
+ ],
+ "annotations": [
+  {
+   "id": 1,
+   "image_id": 1,
+   "category_id": 1,
+   "bbox": [
+    60,
+    210,
+    170,
+    80
+   ]
+  },
+  {
+   "id": 2,
+   "image_id": 1,
+   "category_id": 2,
+   "bbox": [
+    300,
+    180,
+    60,
+    110
+   ]
+  },
+  {
+   "id": 3,
+   "image_id": 1,
+   "category_id": 3,
+   "bbox": [
+    470,
+    170,
+    36,
+    110
+   ]
+  },
+  {
+   "id": 4,
+   "image_id": 2,
+   "category_id": 3,
+   "bbox": [
+    220,
+    160,
+    44,
+    130
+   ]
+  },
+  {
+   "id": 5,
+   "image_id": 3,
+   "category_id": 2,
+   "bbox": [
+    120,
+    190,
+    64,
+    104
+   ]
+  },
+  {
+   "id": 6,
+   "image_id": 3,
+   "category_id": 1,
+   "bbox": [
+    400,
+    215,
+    160,
+    76
+   ]
+  }
+ ]
+}

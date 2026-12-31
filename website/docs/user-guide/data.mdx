@@ -2,34 +2,114 @@
 id: data
 title: Work with your data
 sidebar_label: Work with your data
-description: "From a folder of images to a test set that catches the next regression: find inputs, mark what matters on them, run on those regions, see what your code found next to the annotations, and keep the hard cases."
+description: "Mark what matters on your images, sounds and videos, run your tests on it, and score your algorithm against it: where to start if you annotate, if you test and tune, or if you write the algorithm."
 ---
 import DataLoop from '@site/static/img/concepts/data-loop.svg';
 
-Your algorithm fails on some images, and you'd like to find them, say what's wrong, and test exactly that on every change.
-In QA-Board, it's a loop. It starts under **Data** in your project's sidebar, or from an image of your results:
+Your algorithm fails on some images, and you'd like to find them, say what's wrong, and test exactly that on every change. In QA-Board, one person
+marks a region, another adds two lines to a batch file, and every commit is tested on it. There is nothing to set up: an input shows under **Data** in your project's sidebar as soon as a
+run uses it, and your files stay where they are.
+
+<Cards>
+  <Card title="I look at images and mark them" to="#annotate" eyebrow="Annotate">In the browser: draw, label, done. No code, no file.</Card>
+  <Card title="I run tests and tune" to="#test" eyebrow="Test">A few lines of YAML say what runs, and on which regions.</Card>
+  <Card title="I write the algorithm" to="#develop" eyebrow="Develop">A few lines of Python read what people marked.</Card>
+</Cards>
+
+## I look at images and mark them {/* #annotate */}
+No code and no file to write: you need a browser, and to be signed in.
+
+1. Open **Data → Inputs**, and double-click an image, a sound or a video.
+2. Press <kbd>R</kbd>, drag around what matters, and type a label. It's saved, and everyone who can open the input sees it.
+3. Tell whoever runs the tests the name of your set, e.g. `review/missed`. It's in the panel, under **Draw into**.
+
+| I want to... | See |
+|---|---|
+| Mark many images fast, with the keyboard | [Mark many, fast](/docs/user-guide/annotations#fast) |
+| Mark when something happens, in sounds and videos | [Mark sounds and videos](/docs/user-guide/annotations#time) |
+| Choose who sees and edits what I mark | [Share it, or keep it to your project](/docs/user-guide/annotations#sets) |
+| See what other teams marked on my images | On the Inputs page, nothing to do. On results, [tick their sets in **Layers**](/docs/user-guide/annotations#layers) |
+| Bring in the labels I have | [Import a COCO file](/docs/data-lifecycle#import-labels), in one command |
+
+## I run tests and tune {/* #test */}
+You choose what runs in a batch file, *qa/batches.yaml*, or in the web app's [**Test lists**](/docs/user-guide/available-tests). There are three ways to use your team's data:
+
+```yaml title="qa/batches.yaml"
+hard-cases:                                  # inputs that someone chose
+  collections: [night/hard-cases@2]
+
+street:                                      # inputs, scored against what's marked on them
+  inputs: [street/*.jpg]
+  annotations: {sets: labels/road-users}
+
+noise:                                       # a run per region that's marked
+  inputs: [street/*.jpg]
+  annotations: {sets: noise/flat-areas}
+  one_run_per: annotation
+```
+
+```bash
+qa batch noise --list-inputs    # what will run: a line per run
+qa batch noise
+```
+
+To tune on them, choose the same batch in [**Run tests / tuning**](/docs/user-guide/tuning#try): the form counts a test per region. `collections` work with any code. The two others need the project's code to use annotations, [a few
+lines, once](#develop).
+
+| I want to... | See |
+|---|---|
+| See the images my team tests on | The **Inputs** page: [find inputs](/docs/user-guide/inputs-and-collections#find-inputs) |
+| Run on the same images as my colleagues, every time | [Save a collection](/docs/user-guide/inputs-and-collections#save-a-collection) |
+| Test only the parts that matter | [A run per annotation](/docs/annotations-in-batches#per-annotation) |
+| Keep my tests as they are while people draw | [Add a date](/docs/annotations-in-batches#annotation-dates), or pin a collection's version |
+| Turn runs' files into data, e.g. a simulator's ground truth | [Export them as a collection](/docs/user-guide/sharing#export-to-collection) |
+
+## I write the algorithm {/* #develop */}
+`run()` finds the annotations in its context. This one runs on the region it's about, and on whole inputs in the other batches:
+
+```python title="qa/main.py" {5-7}
+from PIL import Image
+
+def run(context):
+    image = Image.open(context.input_path)
+    if context.annotation:    # with one_run_per: annotation
+        x, y, w, h = (context.annotation["region"][key] for key in "xywh")
+        image = image.crop((x, y, x + w, y + h))
+    return measure(denoise(image))    # yours. It gives metrics, like {"noise": 1.2}
+```
+
+To score against all that's marked on the input, read the list `context.annotations`. In a training or a notebook, ask for the regions:
+
+```python
+import qaboard
+
+for item in qaboard.annotations.find("labels/road-users", labels="cyclist"):
+    print(item.absolute_path, item.region)    # {"type": "bbox", "x": 352, "y": 196, "w": 160, "h": 206}
+```
+
+| I want to... | See |
+|---|---|
+| Score my results against the ground truth | [A run per input, scored against its annotations](/docs/annotations-in-batches#per-input) |
+| See what my detector missed, on the images | [Its boxes over the ground truth](/docs/annotations-in-batches#compare) |
+| Train on a collection, or on what people marked | [Data from scripts](/docs/data-lifecycle) |
+| Look at new images before running anything | [`qa inputs add`](/docs/user-guide/inputs-and-collections#add-inputs) |
+| Filter inputs by scene, sensor, ISO... | [Input metadata](/docs/metadata-integration-external-databases) |
+
+## The words {/* #words */}
+| Word | What it is | Example |
+|---|---|---|
+| **Input** | A file or a folder your code runs on | `street/crossing.jpg` |
+| **Annotation** | A region that someone marked on an input, with a label and why | a box, *cyclist*, "barely found" |
+| **Set** of annotations | Where annotations are kept, under a name. It changes as people draw | `labels/road-users` |
+| **Collection** | A list of inputs, or of regions of them, that you chose. It has versions, that never change | `night/hard-cases@2` |
+
+## Follow one case {/* #a-case */}
+Together, these steps make a loop. You can start at any of them, and skip those you don't need:
 
 <figure className="qb-diagram qb-diagram--scroll">
   <DataLoop role="img" />
 </figure>
 
-You can start at any step, and skip those you don't need. Nothing to set up: an input shows as soon as a run uses it, and your
-files stay where they are.
-
-| I want to... | Use |
-|---|---|
-| See the images my team tests on | The **Inputs** page: [find inputs](/docs/user-guide/inputs-and-collections#find-inputs) |
-| Look at new images before running anything | [`qa inputs add`](/docs/user-guide/inputs-and-collections#add-inputs) |
-| Say *look here, and why* on an image | [A region, with a description](/docs/user-guide/annotations#draw) |
-| See what other teams marked on my images | On the Inputs page, nothing to do. On results, [tick their sets in **Layers**](/docs/user-guide/annotations#layers) |
-| See what my detector missed | [Its boxes over the ground truth](/docs/user-guide/annotations#compare) |
-| Bring in the labels I have | [Import a COCO file](/docs/data-lifecycle#import-labels) |
-| Run on the same images as my colleagues, every time | [A collection](/docs/user-guide/inputs-and-collections#save-a-collection) |
-| Test only the parts that matter | [A collection of regions](/docs/user-guide/annotations#crops) |
-| Turn runs' files into data, e.g. a simulator's ground truth | [Export them as a collection](/docs/user-guide/sharing#export-to-collection) |
-| Do it from a script | [Data from scripts](/docs/data-lifecycle) |
-
-## Follow one case {/* #a-case */}
 The demo detector finds people and vehicles in photos. Its first int8 model is out, and it misses people at a crossing. Here is
 how its team makes a test of that.
 
@@ -53,8 +133,8 @@ already marked flat areas to measure noise, in the same photo. See [annotations]
 />
 
 ### 3. Make a test set {/* #collect */}
-Tick the regions, on as many images as you want, then **Save as collection**: `street/missed`. A collection is a named list with versions.
-It holds whole inputs, or only regions of them. Only you see it at first: share it with the project for others, and your CI, to use it. See [save a collection](/docs/user-guide/inputs-and-collections#save-a-collection).
+Tick the regions, on as many images as you want, then **Save as collection**: `street/missed`. Only you see it at first: share it with the project for others, and your CI, to use it. See
+[save a collection](/docs/user-guide/inputs-and-collections#save-a-collection).
 
 <Shot
   id="inputs/collection-of-regions"
@@ -66,12 +146,19 @@ Name the collection in a batch file, and start it with `qa batch street-regions`
 
 ```yaml title="qa/batches.yaml"
 street-regions:
-  collections:
-    - street/missed@1
+  collections: [street/missed@1]
 ```
 
-**Your code must cut the region**, [three lines in `run()`](/docs/user-guide/annotations#run-on-regions): it gets the whole image, and which region it's about.
-Else the results are the whole image's, and QA-Board warns you.
+You can also skip step 3, and run on all the regions of the set, whatever people add to it:
+
+```yaml title="qa/batches.yaml"
+street-regions:
+  inputs: [street/*.jpg]
+  annotations: {sets: review/missed}
+  one_run_per: annotation
+```
+
+Either way, **your code must [cut the region](/docs/annotations-in-batches#cut)**: it gets the whole image, and which region it's about.
 
 **To run it on every commit**, add the same command to your [CI job](/docs/ci-integration#running-qa-board-in-your-ci). Ask whoever integrated your
 project if you don't write its batch files or its code.
@@ -116,6 +203,7 @@ Studio, FiftyOne...) on the same files, then [bring its boxes back](/docs/data-l
 ## Where next {/* #where-next */}
 <Cards>
   <Card title="Inputs and collections" to="/docs/user-guide/inputs-and-collections">Find inputs, open them, save the ones everyone runs on.</Card>
-  <Card title="Annotations" to="/docs/user-guide/annotations">Draw and share regions, compare a detector with the ground truth, test on regions.</Card>
+  <Card title="Annotations" to="/docs/user-guide/annotations">Draw and share regions, and see several sets at once.</Card>
+  <Card title="Test on annotations" to="/docs/annotations-in-batches" eyebrow="Project integration">The batch file and the code: a score per input, or a run per region.</Card>
   <Card title="Data from scripts" to="/docs/data-lifecycle" eyebrow="Project integration">Register, sample and save inputs from Python, and use other labeling tools.</Card>
 </Cards>

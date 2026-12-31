@@ -63,7 +63,7 @@ To copy a commit's branch or its id, click the branch icon, or the id, in its ro
 - **What changed, at a glance**: a sentence or two on what got worse or better, where, and whether the average hides it, with
   the run to open first. **Details** has a few more. It's written by rules from the metrics. Filter runs, and it's about those shown:
   a folder of inputs, or one parameter set of a tuning. A project without [key metrics](/docs/computing-quantitative-metrics) doesn't have it. When most runs have settings
-  the reference didn't run, like in a [tuning](/docs/user-guide/tuning), it stays silent: compare them in **Tuning analysis**. Changes within a metric's [tolerance](/docs/computing-quantitative-metrics#tolerance) don't count. Runs scored against other [annotations](/docs/batches-running-on-multiple-inputs#annotations) than the reference's are left out: it says how many. It doesn't say whether the change is good enough: that's for you, and for the [quality gate](/docs/user-guide/project-gate).
+  the reference didn't run, like in a [tuning](/docs/user-guide/tuning), it stays silent: compare them in **Tuning analysis**. Changes within a metric's [tolerance](/docs/computing-quantitative-metrics#tolerance) don't count. Runs scored against other [annotations](/docs/annotations-in-batches) than the reference's are left out: it says how many. It doesn't say whether the change is good enough: that's for you, and for the [quality gate](/docs/user-guide/project-gate).
 - **N failed**: whether they worked in the reference, and the rest of what changed. Click a run's name to open its log.
 - **N runs without all their files**: they [send their files](/docs/storage/uploads) to the server, and some didn't arrive.
   Their cards say how many. Send them with [`qa sync`](/docs/log-from-code#send-later), or run them again.
@@ -107,7 +107,7 @@ Runs that need a look come first, in sections you can fold:
 4. **Changed**: a metric changed, and the project doesn't say which way is better.
 5. **Improved**, or fixed: the reference's run failed.
 6. **Without a reference run**, or with no metric in common. Runs about a [region redrawn](/docs/user-guide/annotations#redrawn) since the
-   reference are apart, in **Not the same area**, and those scored against other [annotations](/docs/batches-running-on-multiple-inputs#annotations), in **Not the same annotations**.
+   reference are apart, in **Not the same area**, and those scored against other [annotations](/docs/annotations-in-batches), in **Not the same annotations**.
 7. **Small changes** (within the metric's [tolerance](/docs/computing-quantitative-metrics#tolerance), else 0.2% or less) and
    **Same metrics** start folded, with their count. Their files may still differ:
    each card says whether its images are the same.

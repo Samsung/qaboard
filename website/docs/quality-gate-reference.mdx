@@ -141,7 +141,7 @@ Limits on values, like `max`, don't fail when a run lost its value: they say it.
   worked, and when every test of the reference on this input ran. Otherwise it may be one of them, renamed: it stays paired. The **Metrics diff** still
   compares new tests with the closest run.
 - **`min`, `max` and the other limits on values** are over all the commit's runs, with or without a reference run.
-- **Runs that didn't get the same [annotations](/docs/batches-running-on-multiple-inputs#annotations) as their reference run**, or whose region was redrawn since, aren't compared with it: the gate
+- **Runs that didn't get the same [annotations](/docs/annotations-in-batches) as their reference run**, or whose region was redrawn since, aren't compared with it: the gate
   names them, says why and what to run. When none is left to compare, the rule is `unknown`. `max_missed_runs` and `require_bit_accuracy` still count them, with a note: the
   annotations can be why, rather than the code.
 - **Failed runs** don't count in medians and other aggregates: `max_failed_runs` is about them. The project's owners can

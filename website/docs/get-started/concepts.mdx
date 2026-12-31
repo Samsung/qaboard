@@ -24,6 +24,11 @@ page that says more.
   `kitefin/camera-isp`. See [Project setup](/docs/project-init).
 - **Input**: what a run works on, such as an image, a video, a recording, a load profile or a folder. An input is
   named by its path in the folder your inputs live in, like `photos/facade.png`. See [Inputs](/docs/inputs).
+- **Annotation**: a region that someone marked on an input, with a label. Annotations are kept in **sets**, like
+  `labels/road-users`, that batches name to score runs against them or to run on each region. See
+  [Work with your data](/docs/user-guide/data).
+- **Collection**: a list of inputs, or of regions of them, saved in the web app with versions, like `night/hard-cases@2`.
+  See [Inputs and collections](/docs/user-guide/inputs-and-collections).
 - **`database`**: the key of *qaboard.yaml* that names the folder your inputs live in (`inputs.database`). Input
   paths start from it. It's a folder of files, not a database you query. See
   [Set where your inputs are](/docs/inputs#the-database).

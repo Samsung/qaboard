@@ -4,7 +4,7 @@ What's left of this set of features, in one place to resume from. The sections: 
 inputs and collections in general are in [inputs.md](inputs.md).
 
 **Start here**
-- What it does: the user guide's *Work with your data* and *Annotations* (`website/docs/user-guide/`).
+- What it does: the user guide's *Work with your data* and *Annotations* (`website/docs/user-guide/`), and *Test on annotations* (`website/docs/annotations-in-batches.mdx`).
 - Why it's like this: `docs/design/annotations.md`, `docs/design/annotations-user-stories.md`, `docs/rfcs/input-annotations.md` (sets, typed regions),
   `docs/design/export-to-collection.md`.
 - Where it is: `backend/backend/inputs/annotations.py` and `annotation_catalog.py` (rules, SQL), `backend/backend/api/input_annotations.py`; `webapp/src/inputs/` (drawing, sets, collections),

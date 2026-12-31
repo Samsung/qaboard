@@ -1,0 +1,17 @@
+available_metrics:
+  missed:
+    label: Missed objects
+    short_label: Missed
+    smaller_is_better: true
+    target: 0
+  false_alarms:
+    label: False alarms
+    short_label: False al.
+    smaller_is_better: true
+    target: 0
+  noise:
+    label: Noise of the region
+    short_label: Noise
+    smaller_is_better: true
+default_metric: missed
+summary_metrics: [missed, false_alarms, noise]

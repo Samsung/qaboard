@@ -1,0 +1,3 @@
+# qa/main.py's dependencies, besides the qaboard CLI
+numpy
+pillow

@@ -76,8 +76,8 @@ const sidebars: SidebarsConfig = {
       ],
     },
     {
-      // Data in the project's sidebar: what's possible, from images to a test set, then a page per tool. The scripts' page
-      // is in Project integration
+      // Data in the project's sidebar: where to start by role (who marks, who tests, who codes), then a page per tool.
+      // The batch files' and the scripts' pages are in Project integration
       type: 'category',
       label: 'Data',
       collapsed: false,
@@ -85,6 +85,7 @@ const sidebars: SidebarsConfig = {
         'user-guide/data',
         'user-guide/inputs-and-collections',
         'user-guide/annotations',
+        {type: 'link', label: 'Test on annotations', href: '/docs/annotations-in-batches'},
         {type: 'link', label: 'Data from scripts', href: '/docs/data-lifecycle'},
       ],
     },
@@ -162,10 +163,23 @@ const sidebars: SidebarsConfig = {
           type: 'category',
           label: 'Inputs',
           link: {type: 'doc', id: 'inputs'},
-          items: ['inputs-in-buckets', 'metadata-integration-external-databases', 'data-lifecycle'],
+          items: ['inputs-in-buckets'],
         },
         'running-your-code',
         'specifying-configurations',
+      ],
+    },
+    {
+      // What's known about the inputs, once they run: optional, unlike Inputs above. What people do with it in the web
+      // app is the user guide's Data
+      type: 'category',
+      label: 'Data and annotations',
+      collapsed: false,
+      items: [
+        {type: 'link', label: 'Work with your data (user guide)', href: '/docs/user-guide/data'},
+        'annotations-in-batches',
+        'metadata-integration-external-databases',
+        'data-lifecycle',
       ],
     },
     {

@@ -1906,7 +1906,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
   from .config import config, subproject, default_input_type, uploads_files
   from .runners import runners, Job, JobGroup
   if 'annotations' in ctx.meta:
-    raise click.UsageError("--annotations is for `qa run`. A batch chooses its own, with `annotations: {sets: labels/cars}` in its definition: https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs#annotations")
+    raise click.UsageError("--annotations is for `qa run`. A batch chooses its own, with `annotations: {sets: labels/cars}` in its definition: https://samsung.github.io/qaboard/docs/annotations-in-batches")
   if on_commit is not None:
     if save_runs:
       raise click.UsageError("--save-runs can't be used with --commit: QA-Board starts the batch, the runs aren't known here.")

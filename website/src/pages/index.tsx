@@ -691,7 +691,8 @@ function YourInputs() {
         <SectionHeader eyebrow="Your data" title="Every input your runs used, ready to explore">
           Nothing to register first: run on your files, and they show up with the runs that used them. Filter them by
           their metadata, find images by what they show, open audio, text and folders in their viewers, and save the
-          ones that matter as a versioned collection your whole team runs on.
+          ones that matter as a versioned collection your whole team runs on. Mark regions on them, and two lines in a
+          batch file test every commit on just those.
         </SectionHeader>
         <div className={clsx(styles.evidence, styles.evidenceOne)}>
           <Shot id="inputs/metadata-filters" caption="The camera ISP’s photos, test charts left out: values to tick or leave out, the scenes’ lux on a log scale." />
