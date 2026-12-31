@@ -225,7 +225,7 @@ def check_bucket_input_access(path: str, missing=None):
   return jsonify({"error": "Only the people who read the projects this bucket of inputs is connected for can see these files.", "reason": "forbidden"}), 403
 
 
-def readable_file(url, *parts):
+def readable_file(url, *parts, explain=True):
   """
   For the API endpoints that read files the client names, like the image and video viewers': (path, None) if the
   current user can read the file `url` (/s/some/folder, then the `parts` under it: names, not encoded like URLs), else
@@ -233,6 +233,7 @@ def readable_file(url, *parts):
   Like the file browser: only files in the storage ($QABOARD_STORAGE_ROOTS, the storage locations) or in the data
   folders admins added (files.is_readable), not the server's own, and with the
   access rules of QABOARD_LOGIN_RESTRICTED_YAML. Paths are normalized first: ".." can't leave the storage.
+  `explain=False`: for those that only want the path, of many files. Finding why the server doesn't read one takes most of the time.
   """
   if not url or not isinstance(url, str) or not all(isinstance(part, str) and part for part in parts):
     return None, (jsonify({"error": "Which file? Its URL is missing"}), 400)
@@ -240,7 +241,7 @@ def readable_file(url, *parts):
   if path is None:
     return None, (jsonify({"error": "File URLs start with /s/"}), 400)
   if not is_readable(path):
-    return None, (jsonify(not_readable(path)), 403)
+    return None, (jsonify(not_readable(path) if explain else {"error": "The server doesn't read this file", "reason": "not-listable"}), 403)
   denied = check_read_access(path)
   if denied:
     return None, denied

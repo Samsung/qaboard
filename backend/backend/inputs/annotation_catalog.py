@@ -9,7 +9,7 @@ API does.
 """
 import json
 import datetime
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from . import catalog
 from .annotations import SNAPSHOT, scope_of
@@ -50,14 +50,57 @@ def sets_of(projects: Sequence[str], scope: Sequence[str], user_id: Optional[int
   subprojects). Not the rest of the server's. Without their counts (an input's are sets_on_input's).
   `emptied`: also those whose annotations there were all deleted
   """
-  return catalog.rows_of(f"""
+  rows = catalog.rows_of(f"""
     SELECT {SET_COLUMNS} {SET_FROM}
     WHERE {VISIBLE} {'' if archived else 'AND aset.archived_at IS NULL'}
-      AND (aset.created_by = :user_id OR aset.project_id IS NOT NULL OR aset.id IN (
-        SELECT a.set_id FROM annotations a JOIN input_projects ip ON ip.test_input_id = a.input_id AND ip.project_id = ANY(:scope) {'' if emptied else 'WHERE a.deleted_at IS NULL'}
-      ))
     ORDER BY aset.name, aset.id
-  """, {**looking_from(projects, user_id), "scope": list(scope)})
+  """, looking_from(projects, user_id))
+  listed = {row['id'] for row in rows if row['project_id'] is not None or (user_id is not None and row['created_by_id'] == user_id)}
+  listed |= used_sets([row['id'] for row in rows if row['id'] not in listed], scope, emptied)
+  return [row for row in rows if row['id'] in listed]
+
+
+# annotations looked at from each end of a set, before all of them
+SET_SAMPLE = 10
+
+
+def used_sets(set_ids: Sequence[int], scope: Sequence[str], emptied: bool = False) -> Set[int]:
+  """
+  Which of the sets have annotations about the inputs of `scope` (a project and its subprojects). `emptied`: deleted ones count.
+  A few of each set's say it for most: a set is often about one project's inputs, or small. Reading every annotation of the
+  project's inputs to know which sets they're in took ~0.3 s for 200k; it's only done for the sets the few don't decide
+  """
+  if not set_ids:
+    return set()
+  live = "" if emptied else "AND a.deleted_at IS NULL"
+  params = {"set_ids": list(set_ids), "scope": list(scope), "sample": SET_SAMPLE}
+  catalog.no_jit()
+  used, undecided = set(), []
+  for row in catalog.rows_of(f"""
+    SELECT s.id, count(*) FILTER (WHERE few.lowest) AS lowest,
+           coalesce(bool_or(EXISTS (SELECT 1 FROM input_projects ip WHERE ip.test_input_id = few.input_id AND ip.project_id = ANY(:scope))), false) AS used
+    FROM unnest(CAST(:set_ids AS integer[])) AS s(id) CROSS JOIN LATERAL (
+      -- both ends: inputs added later have higher ids, and a project's are often added together
+      (SELECT a.input_id, true AS lowest FROM annotations a WHERE a.set_id = s.id {live} ORDER BY a.input_id LIMIT :sample)
+      UNION ALL
+      (SELECT a.input_id, false FROM annotations a WHERE a.set_id = s.id {live} ORDER BY a.input_id DESC LIMIT :sample)
+    ) few
+    GROUP BY s.id
+  """, params):
+    if row['used']:
+      used.add(row['id'])
+    elif row['lowest'] == SET_SAMPLE:
+      undecided.append(row['id'])
+  if undecided:
+    # from the index alone, then whether they're deleted for those of the project only
+    not_deleted = "" if emptied else "WHERE EXISTS (SELECT 1 FROM annotations a WHERE a.set_id = here.set_id AND a.input_id = here.input_id AND a.deleted_at IS NULL)"
+    used.update(row['set_id'] for row in catalog.rows_of(f"""
+      SELECT DISTINCT here.set_id FROM (
+        SELECT DISTINCT a.set_id, a.input_id FROM annotations a JOIN input_projects ip ON ip.test_input_id = a.input_id AND ip.project_id = ANY(:scope)
+        WHERE a.set_id = ANY(CAST(:set_ids AS integer[])) OFFSET 0
+      ) here {not_deleted}
+    """, {**params, "set_ids": undecided}))
+  return used
 
 
 def sets_on_input(input_id: int, projects: Sequence[str], user_id: Optional[int] = None) -> List[dict]:
@@ -71,21 +114,23 @@ def sets_on_input(input_id: int, projects: Sequence[str], user_id: Optional[int]
 
 def annotated_inputs(projects: Sequence[str], scope: Sequence[str], user_id: Optional[int], limit: int) -> List[str]:
   """The public ids of the inputs of `scope` with annotations the user sees from `projects`, at most `limit`"""
+  # their ids first: PostgreSQL then knows how many annotations they have, and starts from them or from the inputs
+  set_ids = [row['id'] for row in catalog.rows_of(f"SELECT aset.id FROM annotation_sets aset WHERE {VISIBLE}", looking_from(projects, user_id))]
+  if not set_ids:
+    return []
+  catalog.no_jit()
+  # one lookup per input until there are `limit`, not every annotation of every input
   return [row['public_id'] for row in catalog.rows_of(f"""
-    SELECT DISTINCT ti.public_id FROM annotations a
-    JOIN annotation_sets aset ON aset.id = a.set_id
-    JOIN input_projects ip ON ip.test_input_id = a.input_id AND ip.project_id = ANY(:scope)
-    JOIN test_inputs ti ON ti.id = a.input_id
-    WHERE a.deleted_at IS NULL AND ti.public_id IS NOT NULL AND {VISIBLE} LIMIT :limit
-  """, {**looking_from(projects, user_id), "scope": list(scope), "limit": limit})]
+    SELECT ti.public_id FROM ({catalog.scope_ids_sql(scope)}) s JOIN test_inputs ti ON ti.id = s.test_input_id
+    WHERE ti.public_id IS NOT NULL AND EXISTS (
+      SELECT 1 FROM annotations a WHERE a.input_id = s.test_input_id AND a.deleted_at IS NULL AND a.set_id = ANY(CAST(:set_ids AS integer[]))
+    ) LIMIT :limit
+  """, {**catalog.projects_params(scope), "set_ids": set_ids, "limit": limit})]
 
 
 def is_used_by(set_id: int, scope: Sequence[str]) -> bool:
   """Whether the set has annotations about the inputs of `scope` (a project and its subprojects)"""
-  return catalog.one_of("""
-    SELECT 1 AS found FROM annotations a JOIN input_projects ip ON ip.test_input_id = a.input_id AND ip.project_id = ANY(:scope)
-    WHERE a.set_id = :id AND a.deleted_at IS NULL LIMIT 1
-  """, {"id": set_id, "scope": list(scope)}) is not None
+  return bool(used_sets([set_id], scope))
 
 
 # on the inputs of :scope only
@@ -125,6 +170,13 @@ def set_by_id(set_id: int, for_update: bool = False) -> Optional[dict]:
   if for_update:
     catalog.execute("SELECT id FROM annotation_sets WHERE id = :id FOR UPDATE", {"id": set_id})
   return catalog.one_of(f"SELECT {SET_COLUMNS} {SET_FROM} WHERE aset.id = :id", {"id": set_id})
+
+
+def sets_by_ids(set_ids: Sequence[int]) -> Dict[int, dict]:
+  """{id: set}: set_by_id() of several, in one query"""
+  if not set_ids:
+    return {}
+  return {row['id']: row for row in catalog.rows_of(f"SELECT {SET_COLUMNS} {SET_FROM} WHERE aset.id = ANY(CAST(:ids AS integer[]))", {"ids": list(set_ids)})}
 
 
 def set_named(name: str, scope: str, except_id: Optional[int] = None) -> Optional[dict]:
@@ -301,8 +353,8 @@ def find_annotations(set_ids: Sequence[int], scope: Sequence[str], projects: Seq
   """
   if not set_ids or (input_ids is not None and not input_ids):
     return []
-  asked = f"""a.set_id = ANY(CAST(:set_ids AS integer[]))
-    AND {"a.input_id = ANY(CAST(:input_ids AS integer[]))" if input_ids is not None else seen_sql("a.input_id")}"""
+  seen = lambda input_id: f"{input_id} = ANY(CAST(:input_ids AS integer[]))" if input_ids is not None else seen_sql(input_id)  # noqa: E731
+  asked = f"a.set_id = ANY(CAST(:set_ids AS integer[])) AND {seen('a.input_id')}"
   params = {"set_ids": list(set_ids), "scope": list(scope), "projects": list(projects), "user_id": user_id, "input_ids": list(input_ids or []),
             "labels": list(labels or []), "limit": limit}
   catalog.no_jit()
@@ -317,13 +369,27 @@ def find_annotations(set_ids: Sequence[int], scope: Sequence[str], projects: Seq
   if at:
     return annotations_then(asked, params, next_page, at)
   with_label = "AND a.labels && CAST(:labels AS text[])" if labels else ""
+  from_page = 'AND (ti.full_path COLLATE "C", ti.id) >= (:after_path, :after_input)' if after is not None else ""
+  after_last = "AND (i.path, i.id, f.id) > (:after_path, :after_input, :after)" if after is not None else ""
+  # asked for some inputs: only those are sorted
+  among = f"AND {seen('ti.id')}" if input_ids is not None else ""
   return catalog.rows_of(f"""
     SELECT {ANNOTATION_COLUMNS}, ti.database AS input_database, ti.path AS input_path, ti.meta AS input_metadata {ANNOTATION_FROM}
     WHERE a.id = ANY(ARRAY(
-      -- the page first: with the joins below, PostgreSQL can choose to read all of the sets for each page
-      SELECT a.id FROM annotations a JOIN test_inputs ti ON ti.id = a.input_id
-      WHERE {asked} AND a.deleted_at IS NULL {with_label} {next_page}
-      ORDER BY ti.full_path COLLATE "C", a.input_id, a.id LIMIT :limit
+      -- the page first: with the joins below, PostgreSQL can choose to read all of the sets for each page. Inputs in their
+      -- order, then their annotations, until the page is full: sorting every annotation read them all for each page
+      SELECT f.id
+      FROM (
+        SELECT ti.id, ti.full_path COLLATE "C" AS path FROM test_inputs ti
+        WHERE ti.id IN (SELECT a.input_id FROM annotations a WHERE a.set_id = ANY(CAST(:set_ids AS integer[]))) {among} {from_page}
+        -- OFFSET 0: whether the project sees an input is only read for those of the page, not for all of them before they're sorted
+        ORDER BY ti.full_path COLLATE "C", ti.id OFFSET 0
+      ) i
+      CROSS JOIN LATERAL (
+        SELECT a.id FROM annotations a WHERE a.input_id = i.id AND a.set_id = ANY(CAST(:set_ids AS integer[])) AND a.deleted_at IS NULL {with_label}
+      ) f
+      WHERE {seen('i.id')} {after_last}
+      ORDER BY i.path, i.id, f.id LIMIT :limit
     ))
     ORDER BY ti.full_path COLLATE "C", a.input_id, a.id
   """, params)

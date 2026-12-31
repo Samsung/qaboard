@@ -143,9 +143,12 @@ def can_edit(owner_id: Optional[int], user_id: Optional[int], data: Optional[dic
   return not legacy_owners or user_name in legacy_owners
 
 
+NOT_IN_SLUGS = re.compile(r'[^\w]+')
+
+
 def slugify(label: str) -> str:
   """For links: /<project>/milestone/<number>-<slug>. Only the number matters: renaming a milestone keeps its links."""
-  slug = re.sub(r'[^\w]+', '-', label.lower(), flags=re.UNICODE).strip('-')
+  slug = NOT_IN_SLUGS.sub('-', label.lower()).strip('-')
   return slug[:60].strip('-')
 
 

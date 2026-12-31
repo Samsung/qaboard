@@ -61,6 +61,35 @@ def test_sets_listed_in_a_project(db, inputs, sets):
   assert annotations.set_by_id(999) is None
 
 
+def test_sets_whose_first_annotations_are_elsewhere(db, inputs, people, monkeypatch):
+  """A few annotations at each end of a set say who uses it; when they don't, the others are looked at"""
+  scope = ['a', 'a/b']
+  uses = lambda **kwargs: annotations.used_sets([shared, empty, small], scope, **kwargs)
+  before = [add_input(db.cursor, f'c/before{i}.png') for i in range(4)]
+  mine = add_input(db.cursor, 'c/mine.png')
+  after = [add_input(db.cursor, f'c/after{i}.png') for i in range(4)]
+  for input_id in (*before, *after):
+    add_run(db.cursor, 'c', input_id)
+  add_run(db.cursor, 'a/b', mine)
+  shared, empty, small = make_set('shared', user_id=2), make_set('empty', user_id=2), make_set('small', user_id=2)
+  for input_id in (*before, *after):
+    annotations.create_annotation(shared, input_id, box(), 2, NOW)
+  annotations.create_annotation(small, before[0], box(), 2, NOW)
+  for sample in (1, 2, 3, 100):
+    monkeypatch.setattr(annotations, 'SET_SAMPLE', sample)
+    assert uses() == uses(emptied=True) == set()
+  there = annotations.create_annotation(shared, mine, box(), 2, NOW)
+  for sample in (1, 2, 3, 100):
+    monkeypatch.setattr(annotations, 'SET_SAMPLE', sample)
+    assert uses() == uses(emptied=True) == {shared} and annotations.is_used_by(shared, scope)
+    assert names(annotations.sets_of(['a'], scope, user_id=1)) == ['shared'] and names(annotations.sets_of(['ab'], ['ab'], user_id=1)) == []
+  annotations.change_annotation(annotations.annotation_by_id(there), 'delete', {}, 2, NOW)
+  for sample in (1, 2, 3, 100):
+    monkeypatch.setattr(annotations, 'SET_SAMPLE', sample)
+    assert uses() == set() and uses(emptied=True) == {shared}
+  assert annotations.used_sets([], scope) == set()
+
+
 def test_who_sees_a_set_in_sql_and_in_python(db, inputs, people):
   """annotation_catalog.VISIBLE and annotations.sees are the same rule"""
   from backend.access.policy import prefixes
@@ -231,6 +260,11 @@ def test_deleting_inputs_sets_and_users(db, inputs, sets):
   assert annotations.sets_on_input(inputs.b_only, ['a/b', 'a'], 2) == []
 
 
+def test_sets_by_ids(db, sets):
+  found = annotations.sets_by_ids([sets.cars, sets.bobs, 999])
+  assert found == {id: annotations.set_by_id(id) for id in (sets.cars, sets.bobs)} and annotations.sets_by_ids([]) == {}
+
+
 def test_annotations_by_ref(db, inputs, sets):
   first = annotations.create_annotation(sets.cars, inputs.street, box(), 1, NOW)
   public_id = annotations.annotation_by_id(first)['public_id']
@@ -295,6 +329,29 @@ def test_find_annotations(db, inputs, annotated):
   assert found(after=hidden) is None and found(after=0) is None
   # unless it's asked for: the API checked who asks
   assert found(input_ids=[inputs.ab]) == [(inputs.ab, annotated.cars, 'car')]
+
+
+def test_find_annotations_page_by_page(db, inputs, sets):
+  """In the order of the inputs' paths (as bytes), whatever the pages' size: the same as sorting them all"""
+  paths_of = {}
+  for path in ('B/1.png', 'a/1.png', 'a/10.png', 'a/2.png', 'a-1.png', 'é.png'):
+    for database in ('/data', '/data/a'):
+      input_id = add_input(db.cursor, path, database)
+      add_run(db.cursor, 'a', input_id)
+      paths_of[input_id] = f'{database}/{path}'
+  made = []
+  for n in range(3):
+    for input_id in reversed(paths_of):
+      set_id = [sets.night, sets.cars][n % 2]
+      made.append((paths_of[input_id].encode(), input_id, annotations.create_annotation(set_id, input_id, labelled('even' if n % 2 else 'odd'), 1, NOW)))
+  shown = [sets.night, sets.cars]
+  for limit in (1, 2, 5, 7, 100):
+    for labels, expected in ((None, sorted(made)), (['even'], sorted(m for m in made if annotations.annotation_by_id(m[2])['labels'] == ['even']))):
+      found, after = [], None
+      while page := annotations.find_annotations(shown, ['a', 'a/b'], ['a'], labels=labels, after=after, limit=limit):
+        assert len(page) <= limit
+        found, after = [*found, *(row['id'] for row in page)], page[-1]['id']
+      assert found == [m[2] for m in expected], (limit, labels)
 
 
 def test_inputs_named_and_seen(db, inputs, annotated):
@@ -420,6 +477,7 @@ def test_regions_of_members(db, inputs, people):
   assert version['size'] == 3
   assert [(r['id'], r['region']) for r in catalog.member_refs(version['id'])] == [(inputs.street, left), (inputs.street, right), (inputs.rain1, None)]
   assert [r['region'] for r in catalog.member_refs(version['id'], with_metadata=True)] == [left, right, None]
+  assert catalog.member_refs(version['id'], regions=True) == catalog.member_refs(version['id'])[:2]
   page = catalog.members(version['id'], ['a'])
   assert [(r['id'], r['position'], r['region']) for r in page['inputs']] == [(inputs.street, 0, left), (inputs.street, 1, right), (inputs.rain1, 2, None)]
   assert page['total'] == 3 and catalog.member_ids(version['id']) == {inputs.street, inputs.rain1}

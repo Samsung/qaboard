@@ -190,14 +190,12 @@ def boxes_of(refs, project_id: str, user_id: Optional[int]) -> dict:
     return {}
   from ..inputs import annotation_catalog
   from ..inputs.annotations import sees
-  sets: dict = {}
+  annotations = annotation_catalog.annotations_by_ref(refs)
+  sets = {set_id: annotation_set for set_id, annotation_set in annotation_catalog.sets_by_ids(list({a['set_id'] for a in annotations})).items()
+          if sees(annotation_set, project_id, user_id)}
   found = {}
-  for annotation in annotation_catalog.annotations_by_ref(refs):
-    if annotation['set_id'] not in sets:
-      annotation_set = annotation_catalog.set_by_id(annotation['set_id'])
-      seen = annotation_set is not None and sees(annotation_set, project_id, user_id)
-      sets[annotation['set_id']] = annotation_set if seen else None
-    if annotation_set := sets[annotation['set_id']]:
+  for annotation in annotations:
+    if annotation_set := sets.get(annotation['set_id']):
       annotation = {**annotation, 'set': annotation_set}
       found[annotation['id']] = annotation
       if annotation.get('public_id'):
@@ -580,7 +578,7 @@ def changed_regions(collection_id):
   version, error = version_param(row)
   if error:
     return error
-  members = [m for m in catalog.member_refs(version['id']) if annotation_id(m.get('region')) is not None]
+  members = [m for m in catalog.member_refs(version['id'], regions=True) if annotation_id(m.get('region')) is not None]
   # like a new version: what the collection's project sees
   boxes = boxes_of([annotation_id(m['region']) for m in members], row['project_id'], current_user_info()[1])
   counts: dict = {}

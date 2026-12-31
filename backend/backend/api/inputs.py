@@ -526,11 +526,11 @@ def get_input(input_id):
     return input_not_found(project_id)
   if not in_scope:
     row = {**row, **catalog.input_stats(input_id, scope)}
-  runs = catalog.input_runs(input_id, scope)
+  runs, in_batches = catalog.runs_and_batches(input_id, scope)
   _, user_id = current_user_info()
   # what uses it, beyond the latest runs: the batches that ran on it, the collections that have it
   batches = [{"batch": b['batch'], "project": b['project'], "runs": int(b['runs']), "last_run_at": iso(b['last_run_at']),
-              "commit": b['commit'], "branch": b['branch']} for b in catalog.input_batches(input_id, scope)]
+              "commit": b['commit'], "branch": b['branch']} for b in in_batches]
   collections = [{"id": c['id'], "public_id": c.get('public_id'), "name": c['name'], "project": c['project'], "latest_version": c['latest_version'],
                   "versions": int(c['versions']), "in_latest": bool(c['in_latest'])}
                  for c in catalog.input_collections(input_id, prefixes(project_id), user_id)]
@@ -875,7 +875,7 @@ def check_files():
   rows = catalog.input_refs_after(readable_scope(project_id), filters, after, CHECK_CHUNK)
   # the file rules, as for thumbnails: we don't tell whether files the user can't read exist
   # (inputs in buckets are asked about where they are, never copied)
-  resolve = input_files.resolver(lambda absolute: readable_bucket_input(absolute)[0] if bucket_inputs.is_virtual(absolute) else readable_file(f"/s{quote(absolute)}")[0])
+  resolve = input_files.resolver(lambda absolute: readable_bucket_input(absolute)[0] if bucket_inputs.is_virtual(absolute) else readable_file(f"/s{quote(absolute)}", explain=False)[0])
   reach = input_files.Reachability()
   states: dict = {}
   last = after

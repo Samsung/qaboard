@@ -70,7 +70,7 @@ def apis(monkeypatch):
   # every SQL function is a mock, configured by the tests
   fake = SimpleNamespace()
   for name in ('scope_projects', 'project_exists', 'list_inputs', 'list_input_ids', 'input_by_id', 'input_in_scope', 'input_stats', 'in_collections_of',
-               'input_runs', 'input_batches', 'input_collections', 'inputs_outside', 'collections_of', 'collection_by_id', 'find_collection', 'name_taken',
+               'runs_and_batches', 'input_collections', 'inputs_outside', 'collections_of', 'collection_by_id', 'find_collection', 'name_taken',
                'create_collection', 'add_version', 'update_collection', 'versions_of', 'version_of', 'members', 'member_ids',
                'member_refs', 'favorite_ids', 'set_favorite', 'pins_of', 'region_counts', 'set_pin', 'group_ids_of', 'groups_of', 'group_exists', 'add_inputs', 'clear_pins', 'archived_count', 'metadata_values', 'inputs_at', 'version_changes', 'list_regions',
                'image_sizes_of', 'image_size_of', 'record_image_size', 'member_regions'):
@@ -81,6 +81,7 @@ def apis(monkeypatch):
   fake.favorite_ids.return_value = set()
   fake.pins_of.return_value = {}
   fake.region_counts.return_value = {}
+  fake.runs_and_batches.return_value = [], []
   fake.group_ids_of.return_value = []
   fake.groups_of.return_value = []
   fake.archived_count.return_value = 0
@@ -104,6 +105,8 @@ def apis(monkeypatch):
   fake.sets_of.return_value = []
   fake.annotation_counts.return_value = {}
   fake.annotations_by_ref.return_value = []
+  # sets are read together: each is set_by_id's
+  monkeypatch.setattr(annotation_catalog, 'sets_by_ids', lambda ids: {i: found for i in ids if (found := fake.set_by_id(i)) is not None})
   yield SimpleNamespace(inputs=inputs, collections=collections, sql=fake, permissions=permissions, user=user, db=db_session, audited=audited)
 
 
@@ -252,18 +255,18 @@ def test_add_inputs_checks(apis, dummy_app):
 
 def test_an_input_with_its_runs(apis, dummy_app):
   apis.sql.input_in_scope.return_value = {'id': 1, 'database': '/d', 'path': 'a.png', 'data': {}, 'runs': 1, 'first_run_at': DATE, 'last_run_at': DATE}
-  apis.sql.input_runs.return_value = [{
+  runs = [{
     'id': 9, 'project': 'a/b', 'batch': 'default', 'commit': 'abc', 'branch': 'main', 'user': 'bob', 'origin': 'ci', 'platform': 'linux',
     'configurations': ['base'], 'created_date': DATE, 'deleted': False, 'is_failed': True, 'is_pending': False, 'is_running': False,
     'missed': [{'reason': 'too dark'}], 'output_dir_override': '/storage/run', 'input_git': 'untracked',
   }]
-  apis.sql.input_batches.return_value = [{'batch': 'default', 'project': 'a/b', 'runs': 3, 'last_run_at': DATE, 'commit': 'abc', 'branch': 'main'}]
+  apis.sql.runs_and_batches.return_value = runs, [{'batch': 'default', 'project': 'a/b', 'runs': 3, 'last_run_at': DATE, 'commit': 'abc', 'branch': 'main'}]
   apis.sql.input_collections.return_value = [{'id': 4, 'name': 'night', 'project': 'a', 'latest_version': 2, 'versions': 1, 'in_latest': False}]
   data = call(dummy_app, apis.inputs.get_input, 1, url='/api/v1/inputs/1?project=a').get_json()
   # what uses it: the batches of the projects the user reads, the collections the project sees (the user's too)
   assert data['batches'] == [{'batch': 'default', 'project': 'a/b', 'runs': 3, 'last_run_at': "2026-11-20T10:30:00Z", 'commit': 'abc', 'branch': 'main'}]
   assert data['collections'] == [{'id': 4, 'public_id': None, 'name': 'night', 'project': 'a', 'latest_version': 2, 'versions': 1, 'in_latest': False}]
-  assert apis.sql.input_batches.call_args[0] == (1, ['a', 'a/b'])
+  assert apis.sql.runs_and_batches.call_args[0] == (1, ['a', 'a/b'])
   assert apis.sql.input_collections.call_args[0] == (1, ['a'], 2)
   # `runs` is the list of the latest: how many in all, and how many are listed at most
   assert (data['runs_count'], data['runs_limit']) == (1, 50)
@@ -274,7 +277,6 @@ def test_an_input_with_its_runs(apis, dummy_app):
     # its input is in the repository, and its commit doesn't have it: it can't be reproduced from it
     'input_git': 'untracked',
   }]
-  assert apis.sql.input_runs.call_args[0] == (1, ['a', 'a/b'])
 
 
 def test_inputs_by_their_path(apis, dummy_app):
@@ -288,8 +290,7 @@ def test_inputs_by_their_path(apis, dummy_app):
   assert apis.sql.inputs_at.call_args[0] == ('1', 's3://frames', ['a/b'], ['a/b', 'a'], 2)
   # an input says which others have its path
   apis.sql.input_in_scope.return_value = street
-  for name in ('input_runs', 'input_batches', 'input_collections'):
-    getattr(apis.sql, name).return_value = []
+  apis.sql.input_collections.return_value = []
   assert call(dummy_app, apis.inputs.get_input, 1, url='/api/v1/inputs/1?project=a').get_json()['same_path'] == [{'id': 2, 'public_id': None, 'database': 's3://frames'}]
   # none: like an unknown id
   apis.sql.inputs_at.return_value = []
@@ -308,7 +309,6 @@ def test_inputs_of_other_projects_are_not_found(apis, dummy_app):
   apis.sql.in_collections_of.return_value = True
   apis.sql.input_by_id.return_value = {'id': 1, 'database': '/d', 'path': 'a.png', 'data': {}}
   apis.sql.input_stats.return_value = {'runs': 0, 'first_run_at': None, 'last_run_at': None}
-  apis.sql.input_runs.return_value = []
   response = call(dummy_app, apis.inputs.get_input, 1, url='/api/v1/inputs/1?project=a/b')
   assert response.status_code == 200 and response.get_json()['runs'] == []
   # bob's personal collections count, not others'
@@ -350,7 +350,6 @@ def test_an_input_lists_its_sidecars(apis, image, dummy_app, monkeypatch):
     (image / name).write_text('{}')
   monkeypatch.setenv('QABOARD_INPUT_SIDECARS', '{".png": ["{stem}.imgprops", "{stem}/{stem}.cde"]}')
   apis.sql.input_in_scope.return_value = {'id': 1, 'database': str(image), 'path': 'red.png', 'data': {}, 'runs': 0, 'first_run_at': DATE, 'last_run_at': DATE}
-  apis.sql.input_runs.return_value = []
   data = call(dummy_app, apis.inputs.get_input, 1, url='/api/v1/inputs/1?project=a').get_json()
   assert [(f['name'], f['size']) for f in data['sidecars']] == [('red.metadata.yaml', 2), ('red.imgprops', 2), ('red/red.cde', 2)]
   assert data['sidecars'][2]['url'] == f"/s{image}/red/red.cde"
@@ -371,7 +370,6 @@ def test_where_viewers_read_inputs_that_arent_images(apis, image, dummy_app):
           7: {'id': 7, 'database': str(image), 'path': 'slice', 'data': {}, 'runs': 1, 'first_run_at': DATE, 'last_run_at': DATE},
           5: {'id': 5, 'database': '/etc', 'path': 'passwd', 'data': {}, 'runs': 1, 'first_run_at': DATE, 'last_run_at': DATE}}
   apis.sql.input_in_scope.side_effect = lambda input_id, scope: rows.get(input_id)
-  apis.sql.input_runs.return_value = []
   data = call(dummy_app, apis.inputs.get_input, 6, url='/api/v1/inputs/6?project=a').get_json()
   assert (data['file_url'], data['size']) == (f"/s{image}/clip.wav", 4) and 'files' not in data
   data = call(dummy_app, apis.inputs.get_input, 7, url='/api/v1/inputs/7?project=a').get_json()
@@ -416,7 +414,6 @@ def test_the_image_server_shows_only_upright_images(apis, image, dummy_app):
   end = png.index(b'IEND') - 4
   chunk = struct.pack('>I', len(tags)) + b'eXIf' + tags + struct.pack('>I', zlib.crc32(b'eXIf' + tags))
   (image / 'late.png').write_bytes(png[:end] + chunk + png[end:])
-  apis.sql.input_runs.return_value = []
   def tiles(name):
     apis.sql.input_in_scope.side_effect = None
     apis.sql.input_in_scope.return_value = {'id': 6, 'database': str(image), 'path': name, 'data': {}, 'runs': 1, 'first_run_at': DATE, 'last_run_at': DATE}
@@ -448,7 +445,6 @@ def test_the_image_server_shows_the_tiffs_it_reads(apis, image, dummy_app):
   for i in range(3):
     tifffile.imwrite(image / 'frames' / f'{i}.tif', gray.astype('uint16') + 1000 * i)
     tifffile.imwrite(image / 'depth' / f'{i}.tif', gray.astype('float32') + i)
-  apis.sql.input_runs.return_value = []
   def tiles(name):
     apis.sql.input_in_scope.side_effect = None
     apis.sql.input_in_scope.return_value = {'id': 6, 'database': str(image), 'path': name, 'data': {}, 'runs': 1, 'first_run_at': DATE, 'last_run_at': DATE}
@@ -1052,7 +1048,6 @@ def test_inputs_sizes_are_recorded(apis, image, dummy_app, monkeypatch):
   exif[0x0112] = 6
   photo.save(image / 'portrait.jpg', exif=exif)
   apis.sql.input_in_scope.side_effect = lambda input_id, scope: {'id': input_id, 'database': str(image), 'path': 'portrait.jpg' if input_id == 6 else 'red.png', 'data': {}, 'runs': 1}
-  apis.sql.input_runs.return_value = []
   # the input's page doesn't read the file (GET /inputs/<id>/annotations does, when there are sets: test_annotations_api.py)
   data = call(dummy_app, apis.inputs.get_input, 6, url='/api/v1/inputs/6?project=a').get_json()
   assert (data['image_width'], data['image_height']) == (None, None)
