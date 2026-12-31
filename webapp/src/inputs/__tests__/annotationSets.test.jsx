@@ -9,7 +9,9 @@ import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 import { RouteMatch, history } from '../../routing/router';
 import { route_paths } from '../../routing/route_paths';
 import { code, renderWithProviders } from '../../test-utils';
+import { usePrefsStore } from '../../stores/prefs';
 import { toaster } from '../../toaster';
+import { inputs_like } from '../api';
 import AnnotationSetsPage from '../AnnotationSetsPage';
 
 
@@ -82,6 +84,8 @@ test('search looks at names, descriptions and people', async () => {
   fireEvent.change(await screen.findByRole('searchbox', { name: 'Search sets' }), { target: { value: 'bob' } });
   expect(screen.getByRole('button', { name: 'review/missed' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'labels/road-users' })).not.toBeInTheDocument();
+  // links to the page keep it
+  await waitFor(() => expect(window.location.search).toBe('?q=bob'));
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search sets' }), { target: { value: 'nothing' } });
   expect(screen.getByText('No set matches')).toBeInTheDocument();
 });
@@ -136,4 +140,73 @@ test('without any set: how to draw some, or to import labels', async () => {
   expect(screen.getByText(code(/^qa annotations import labels\/road-users labels.json .* --project p$/))).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'New set…' }));
   expect(await screen.findByRole('dialog')).toBeInTheDocument();
+});
+
+test('a set just made is the one drawn into; so is an empty one, from the list', async () => {
+  usePrefsStore.setState({ annotationDrawInto: {} });
+  const made = set(9, { name: 'noise/flat', public_id: 'nnnnnnnnnnnnnnnn' });
+  let sets = [truth];
+  renderPage(answers({
+    'GET /api/v1/annotation-sets': () => [200, { sets, can_create: true }],
+    'POST /api/v1/annotation-sets': () => { sets = [truth, made]; return [201, made]; },
+  }));
+  const button = await screen.findByRole('button', { name: 'New set…' });
+  button.focus();
+  fireEvent.click(button);
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.change(within(dialog).getByRole('textbox', { name: /^Name/ }), { target: { value: 'noise/flat' } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Create set' }));
+  await waitFor(() => expect(last_toast()?.action?.text).toBe('Pick an input'));
+  expect(usePrefsStore.getState().annotationDrawInto.p).toBe('nnnnnnnnnnnnnnnn');
+  // the keyboard goes on from where it was
+  await waitFor(() => expect(button).toHaveFocus());
+  usePrefsStore.setState({ annotationDrawInto: {} });
+  const link = await screen.findByRole('link', { name: 'Draw in it' });
+  expect(link).toHaveAttribute('href', '/p/inputs');
+  fireEvent.click(link);
+  expect(usePrefsStore.getState().annotationDrawInto.p).toBe('nnnnnnnnnnnnnnnn');
+});
+
+test('sets that are only used elsewhere are folded, but not in a search', async () => {
+  renderPage(answers({ 'GET /api/v1/annotation-sets': { sets: [truth, set(3, { name: 'elsewhere/a', elsewhere: 12 }), set(4, { name: 'new/one' })], can_create: true } }));
+  const more = await screen.findByRole('button', { name: '1 set with annotations only in other projects' });
+  expect(screen.getByRole('button', { name: 'new/one' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'elsewhere/a' })).not.toBeInTheDocument();
+  fireEvent.click(more);
+  expect(screen.getByRole('button', { name: 'elsewhere/a' })).toBeInTheDocument();
+  fireEvent.click(more);
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search sets' }), { target: { value: 'elsewhere' } });
+  expect(screen.getByRole('button', { name: 'elsewhere/a' })).toBeInTheDocument();
+});
+
+test("an open set is in the address; its batch runs on inputs like the project's, and is copied", async () => {
+  const calls = renderPage(answers({
+    'GET /api/v1/inputs?': { inputs: [{ id: 5, path: 'night/dual cam/a.raw' }] },
+    'GET /api/v1/annotation-sets/1/labels': { labels: Array.from({ length: 45 }, (_, i) => ({ label: `l${i}`, count: 100 - i })) },
+  }));
+  fireEvent.click(await screen.findByRole('button', { name: 'labels/road-users' }));
+  expect(await screen.findByText(code(/inputs: \["night\/dual cam\/\*\.raw"\]/))).toBeInTheDocument();
+  expect(window.location.search).toBe('?open=1');
+  expect(screen.getByRole('button', { name: 'Copy: in a batch' })).toBeInTheDocument();
+  expect(calls.find(c => c.url.includes('/labels')).url).toContain('limit=200');
+  fireEvent.click(await screen.findByRole('button', { name: '+15 more' }));
+  expect(screen.getByRole('link', { name: /^l44/ })).toBeInTheDocument();
+});
+
+test('a double click archives once', async () => {
+  const calls = renderPage();
+  const archive = await screen.findByRole('button', { name: 'Archive labels/road-users' });
+  fireEvent.click(archive);
+  fireEvent.click(archive);
+  await waitFor(() => expect(last_toast()?.action?.text).toBe('Undo'));
+  expect(sent(calls, 'PATCH')).toHaveLength(1);
+});
+
+test('signed out: what to do to draw', async () => {
+  renderPage(answers({ 'GET /api/v1/annotation-sets': { sets: [of_bob], can_create: false } }), { is_logged: false });
+  expect(await screen.findByRole('button', { name: 'Sign in to make sets and draw' })).toBeInTheDocument();
+});
+
+test('globs of inputs like one', () => {
+  expect(['street/a.jpg', 'a.png', 'x/y/.hidden', 'rec/folder', 'a [1]/b.raw'].map(inputs_like)).toEqual(['street/*.jpg', '"*.png"', 'x/y/*', 'rec/*', '"a [[]1]/*.raw"']);
 });

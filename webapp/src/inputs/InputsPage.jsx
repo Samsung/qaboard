@@ -34,6 +34,7 @@ import {
   database_label, input_name, annotation_sets_path, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
   max_collection_inputs, selection_provenance, stringify_meta, describe_meta, is_smart, looks_like_path,
 } from "./api";
+import { annotationGroupsQuery } from "./annotations";
 import { Metadata } from "./Metadata";
 import { Dates } from "./Dates";
 import { date_kinds, describe_days } from "./dates";
@@ -526,7 +527,7 @@ const FacetRow = ({ name, count, pressed, onClick, icon, title }) => <li>
   </button>
 </li>;
 
-const AnnotationFacets = ({ project, filters, setFilters, sets, labels }) => {
+const AnnotationFacets = ({ project, filters, setFilters, sets, labels, set_name }) => {
   const active = !!(filters.annotation_set || filters.label || filters.has_annotations);
   if (!active && sets.length === 0 && labels.length === 0) return null;
   // sets by their public id (their integer id in older links)
@@ -553,7 +554,7 @@ const AnnotationFacets = ({ project, filters, setFilters, sets, labels }) => {
         pressed={is_filtered(s)}
         onClick={() => setFilters({ annotation_set: is_filtered(s) ? '' : key(s) })}
       />)}
-      {filters.annotation_set && !set_listed && <FacetRow icon="folder-close" name={`Set ${filters.annotation_set}`} pressed onClick={() => setFilters({ annotation_set: '' })}/>}
+      {filters.annotation_set && !set_listed && <FacetRow icon="folder-close" name={set_name} pressed onClick={() => setFilters({ annotation_set: '' })}/>}
     </ul>
     {(labels.length > 0 || filters.label) && <>
       <h3 className={`qa-facet-title ${Classes.TEXT_MUTED}`} style={{ marginTop: 8, fontSize: 11 }}>Labels</h3>
@@ -650,7 +651,12 @@ const InputsPage = () => {
   // the annotation facets come with the metadata's (facets=metadata)
   const annotation_sets = facets.data?.annotation_sets ?? [];
   const labels = facets.data?.labels ?? [];
-  const annotation_set_name = annotation_sets.find(s => String(s.id) === filters.annotation_set || s.public_id === filters.annotation_set)?.name;
+  const filtered_set = sets => sets?.find(s => String(s.id) === filters.annotation_set || s.public_id === filters.annotation_set)?.name;
+  // not in the facets when no input matches, or when it's archived
+  const facet_set_name = filtered_set(annotation_sets);
+  const { data: all_sets, isPending: naming_set } = useQuery({ ...annotationGroupsQuery(project, { archived: true }), enabled: !!project && !!filters.annotation_set && !facets.isPending && !facet_set_name });
+  const annotation_set_name = facet_set_name ?? filtered_set(all_sets?.groups);
+  const set_name = annotation_set_name ?? (naming_set ? 'a set' : "a set you don't see");
   const collections = useCollections(project);
 
   const [selection, setSelection] = useState(empty_selection);
@@ -796,7 +802,7 @@ const InputsPage = () => {
         <Folders project={project} filters={filters} setFilters={setFilters}/>
         <Dates dates={facets.data?.dates} filters={filters} setFilters={setFilters}/>
         <Metadata metadata={metadata} project={project} filters={filters} setFilters={setFilters} loading={facets.isPending} docs_root={docs_root}/>
-        <AnnotationFacets project={project} filters={filters} setFilters={setFilters} sets={annotation_sets} labels={labels}/>
+        <AnnotationFacets project={project} filters={filters} setFilters={setFilters} sets={annotation_sets} labels={labels} set_name={set_name}/>
       </aside>
 
       <div className="qa-inputs-main">
@@ -844,7 +850,7 @@ const InputsPage = () => {
           {smart && <SmartNote smart={counted?.smart}/>}
           {filters.folder && <Tag minimal icon="folder-close" onRemove={() => setFilters({ folder: '' })} title={`In ${filters.folder}`}>{middle(filters.folder, 40)}</Tag>}
           {filters.database && <Tag minimal icon="database" onRemove={() => setFilters({ database: '' })} title={filters.database}>{database_label(filters.database)}</Tag>}
-          {filters.annotation_set && <Tag minimal icon="draw" onRemove={() => setFilters({ annotation_set: '' })} title="Inputs with annotations in this set">{annotation_set_name ?? `set #${filters.annotation_set}`}</Tag>}
+          {filters.annotation_set && <Tag minimal icon="draw" onRemove={() => setFilters({ annotation_set: '' })} title="Inputs with annotations in this set">{set_name}</Tag>}
           {filters.label && <Tag minimal icon="tag" onRemove={() => setFilters({ label: '' })} title="Inputs with an annotation with this label">{filters.label}</Tag>}
           {filters.has_annotations && <Tag minimal icon="draw" onRemove={() => setFilters({ has_annotations: '' })} title="Inputs with annotations in the sets shown">with annotations</Tag>}
           {meta_filters.map(([key, filter]) => <Tag key={key} minimal icon="tag" onRemove={() => setFilters({ meta: stringify_meta({ ...filters.meta, [key]: [] }) })} title={describe_meta(key, filter)}>{describe_meta(key, filter)}</Tag>)}

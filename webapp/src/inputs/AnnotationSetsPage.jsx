@@ -2,25 +2,29 @@
 // many regions on how many of the project's inputs, who sees it and who edits it (changed right there), its name, its color, archiving it.
 // From here: its inputs, its labels, how to use it in a batch or a script. When there are none: how to make some.
 // The dialogs are the image viewer's (annotationSetDialogs.jsx); sets are "groups" in the code (annotations.js).
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Classes, HTMLTable, Icon, InputGroup, Intent, Switch, Tag } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { CodeBlock } from "../components/CodeBlock";
 import { Callout } from "../components/headings";
-import { ViewError, NonIdealState } from "../components/states";
+import { requestLogin } from "../components/authentication/login";
+import { LinkButton, ViewError, NonIdealState } from "../components/states";
 import { useUser } from "../hooks/server";
+import { useUrlText } from "../hooks/useUrlText";
 import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
-import { Link } from "../routing/router";
-import { useSelected } from "../routing/selection";
+import { Link, history } from "../routing/router";
+import { updateSelected, useSelected } from "../routing/selection";
+import { usePrefsStore } from "../stores/prefs";
 import { toaster } from "../toaster";
+import { copyWithToast } from "../utils/clipboard";
 import { plural_number } from "../utils/plural";
 import { match_query } from "../utils/runFilters";
 import { set_color } from "../viewers/images/regionProviders";
-import { GroupDialog, NarrowAlert, SharingMenu } from "./annotationSetDialogs";
-import { group_owner, groupLabelsQuery, SEEN_BY, sharing_summary, sharing_words } from "./annotations";
-import { batch_name, inputs_path } from "./api";
+import { GroupDialog, NarrowAlert, SharingMenu, useKeptDialog } from "./annotationSetDialogs";
+import { group_owner, groupLabelsQuery, max_labels_listed, SEEN_BY, sharing_summary, sharing_words } from "./annotations";
+import { batch_name, exampleInputQuery, inputs_like, inputs_path } from "./api";
 import { full_date, relative } from "./dates";
 import { annotations_icon } from "./icons";
 import { Page } from "./InputsPage";
@@ -33,9 +37,9 @@ const import_command = (project, name) => `qa annotations import ${name} labels.
 // a day that's over, in UTC, as the server reads it
 const yesterday = () => new Date(Date.now() - 24 * 3600 * 1000).toISOString().slice(0, 10);
 
-const batch_snippet = name => [
+const batch_snippet = (name, inputs) => [
   `${batch_name(name)}:`,
-  '  inputs: [street/*.jpg]',
+  `  inputs: [${inputs}]`,
   '  annotations:',
   `    # to keep those of a day: ${name}@${yesterday()}`,
   `    sets: ${name}`,
@@ -52,7 +56,7 @@ const find_snippet = (project, name) => [
   '    print(item.absolute_path, item.region)',
 ].join('\n');
 
-const Empty = ({ project, onNew }) => <div className={styles.empty}>
+const Empty = ({ project, onNew, signed_out }) => <div className={styles.empty}>
   <div style={{ textAlign: 'center' }}>
     <Icon icon={annotations_icon} size={40} className={Classes.TEXT_MUTED}/>
     <h1 className={Classes.HEADING} style={{ margin: '12px 0 8px' }}>No annotations on the inputs of {project} yet</h1>
@@ -65,8 +69,9 @@ const Empty = ({ project, onNew }) => <div className={styles.empty}>
     <h2 id="qa-draw-some">Draw some</h2>
     <p className={Classes.TEXT_MUTED}>Double-click an input to open it, press <strong>R</strong> and drag. Your first region makes a set of yours.</p>
     <div style={{ display: 'flex', gap: 8 }}>
-      <Link to={inputs_path(project)}><Button intent={Intent.PRIMARY} icon="media" text="Browse inputs"/></Link>
+      <LinkButton to={inputs_path(project)} role="link" intent={Intent.PRIMARY} icon="media" text="Browse inputs"/>
       {!!onNew && <Button icon="add" text="New set…" onClick={onNew}/>}
+      {signed_out && <Button icon="log-in" text="Sign in to draw" onClick={requestLogin}/>}
     </div>
   </section>
   <section aria-labelledby="qa-import-labels">
@@ -76,10 +81,24 @@ const Empty = ({ project, onNew }) => <div className={styles.empty}>
   </section>
 </div>;
 
+// Regions people draw next go in it
+const draw_into = (project, group) => usePrefsStore.getState().setAnnotationDrawInto(project, group.public_id ?? group.id);
+
+const Snippet = ({ title, code, language }) => <div>
+  <div className={styles.snippet_title}><h3>{title}</h3><Button size="small" variant="minimal" icon="duplicate" aria-label={`Copy: ${title.toLowerCase()}`} title="Copy" onClick={() => copyWithToast(code, { what: 'the snippet' })}/></div>
+  <CodeBlock language={language} code={code}/>
+</div>;
+
+// labels shown first: a set can have hundreds
+const some_labels = 30;
+
 // Under a set, when it's open: what it's for, its labels, how to use it
 const Details = ({ project, group }) => {
-  const { data: labels, isPending, error } = useQuery(groupLabelsQuery(group.id, '', project));
+  const { data: labels, isPending, error } = useQuery(groupLabelsQuery(group.id, '', project, { limit: max_labels_listed }));
+  const [all, setAll] = useState(false);
   const set = group.public_id ?? group.id;
+  const { data: example } = useQuery({ ...exampleInputQuery(project, group.count > 0 ? set : undefined), enabled: !group.archived });
+  const listed = all ? labels : labels?.slice(0, some_labels);
   return <div className={styles.details}>
     {!!group.description && <p className={styles.description}>{group.description}</p>}
     <div>
@@ -88,20 +107,22 @@ const Details = ({ project, group }) => {
         : error ? <p>Could not load its labels: {errorMessage(error)}</p>
         : labels.length === 0 ? <p className={Classes.TEXT_MUTED}>None of its regions has a label.</p>
         : <ul className={styles.labels} aria-label={`Labels of ${group.name}`}>
-            {labels.map(({ label, count }) => <li key={label}><Link to={inputs_path(project, { annotation_set: set, label })} title={`Inputs with a region labeled ${label}`}>
-              <Tag minimal interactive round><strong>{label}</strong> {count.toLocaleString('en')}</Tag>
+            {listed.map(({ label, count }) => <li key={label}><Link to={inputs_path(project, { annotation_set: set, label })} title={`Inputs with a region labeled ${label}`}>
+              <Tag minimal round className={styles.label}><strong>{label}</strong> {count.toLocaleString('en')}</Tag>
             </Link></li>)}
+            {labels.length > listed.length && <li><Button size="small" variant="minimal" text={`+${labels.length - listed.length} more`} onClick={() => setAll(true)}/></li>}
+            {all && labels.length >= max_labels_listed && <li className={Classes.TEXT_MUTED}>The {max_labels_listed} most used.</li>}
           </ul>}
     </div>
     {!group.archived && <div className={styles.snippets}>
-      <div><h3>In a batch</h3><CodeBlock language="yaml" code={batch_snippet(group.name)}/></div>
-      <div><h3>In a script</h3><CodeBlock language="python" code={find_snippet(project, group.name)}/></div>
+      <Snippet title="In a batch" language="yaml" code={batch_snippet(group.name, example ? inputs_like(example) : 'street/*.jpg')}/>
+      <Snippet title="In a script" language="python" code={find_snippet(project, group.name)}/>
     </div>}
   </div>;
 };
 
-const Row = ({ project, group, onShare, onEdit, onArchive }) => {
-  const [open, setOpen] = useState(false);
+const Row = ({ project, group, opened, onOpen, archiving, onShare, onEdit, onArchive }) => {
+  const open = opened.includes(ref(group));
   const { count = 0, inputs = 0, elsewhere = 0 } = group;
   const seen_icon = SEEN_BY.find(s => s.visibility === group.visibility)?.icon;
   const details_id = `qa-set-${group.id}`;
@@ -111,7 +132,7 @@ const Row = ({ project, group, onShare, onEdit, onArchive }) => {
         <div className={styles.name}>
           <span className={styles.swatch} style={{ background: set_color(group) }}/>
           <span style={{ minWidth: 0 }}>
-            <button type="button" className={styles.toggle} aria-expanded={open} aria-controls={open ? details_id : undefined} title={open ? undefined : 'Its labels, and how to use it'} onClick={() => setOpen(!open)}>
+            <button type="button" className={styles.toggle} aria-expanded={open} aria-controls={open ? details_id : undefined} title={open ? undefined : 'Its labels, and how to use it'} onClick={() => onOpen(ref(group), !open)}>
               {group.name}<Icon icon={open ? 'chevron-down' : 'chevron-right'} size={12} className={Classes.TEXT_MUTED}/>
             </button>
             {group.archived && <Tag minimal round style={{ marginLeft: 8 }}>archived</Tag>}
@@ -124,6 +145,7 @@ const Row = ({ project, group, onShare, onEdit, onArchive }) => {
         {count > 0
           ? <Link to={inputs_path(project, { annotation_set: group.public_id ?? group.id })} title={`Open the inputs annotated in ${group.name}, e.g. to save its regions as a collection`}>{count.toLocaleString('en')} on {plural_number(inputs, 'input')}</Link>
           : <span className={Classes.TEXT_MUTED}>{elsewhere > 0 ? 'None here' : 'None yet'}</span>}
+        {count === 0 && group.can_edit && !group.archived && <> <Link to={inputs_path(project)} onClick={() => draw_into(project, group)} title={`Open an input and press R: your next regions go in ${group.name}`}>Draw in it</Link></>}
         {elsewhere > 0 && <span className={`${styles.line} ${Classes.TEXT_MUTED}`} title={`On inputs that ${project} doesn't have`}>{elsewhere.toLocaleString('en')} in other projects</span>}
       </td>
       <td>
@@ -135,7 +157,7 @@ const Row = ({ project, group, onShare, onEdit, onArchive }) => {
       <td className={styles.actions}>
         {group.can_share && <>
           <Button size="small" variant="minimal" icon="edit" aria-label={`Edit ${group.name}`} title="Rename, describe, color" onClick={() => onEdit(group)}/>
-          <Button size="small" variant="minimal" icon={group.archived ? 'unarchive' : 'archive'} aria-label={`${group.archived ? 'Bring back' : 'Archive'} ${group.name}`}
+          <Button size="small" variant="minimal" icon={group.archived ? 'unarchive' : 'archive'} loading={archiving.includes(group.id)} aria-label={`${group.archived ? 'Bring back' : 'Archive'} ${group.name}`}
             title={group.archived ? 'Bring it back' : "Archive: hidden from the lists and the images, its annotations are kept"} onClick={() => onArchive(group, !group.archived)}/>
         </>}
       </td>
@@ -144,27 +166,47 @@ const Row = ({ project, group, onShare, onEdit, onArchive }) => {
   </>;
 };
 
-const Sets = ({ title, groups, ...props }) => groups.length > 0 && <section aria-label={title}>
-  <h2>{title} <span className={Classes.TEXT_MUTED}>{groups.length}</span></h2>
-  <div className={styles.scroll}>
+const ref = group => String(group.public_id ?? group.id);
+
+// `searching`: all those found show. Else the sets that only have annotations in other projects are folded
+const Sets = ({ title, groups: all, project, searching, opened, ...props }) => {
+  const [more, setMore] = useState(false);
+  const is_elsewhere = group => !group.count && group.elsewhere > 0 && !opened.includes(ref(group));
+  const folded = searching ? [] : all.filter(is_elsewhere);
+  const groups = more ? all : all.filter(group => !folded.includes(group));
+  if (all.length === 0) return null;
+  return <section aria-label={title}>
+  <h2>{title} <span className={Classes.TEXT_MUTED}>{all.length}</span></h2>
+  {groups.length > 0 && <div className={styles.scroll}>
     <HTMLTable compact className={styles.table}>
       <thead><tr><th>Set</th><th>Annotations</th><th>Who sees and edits it</th><th>Last change</th><th><span className={styles.hidden}>Actions</span></th></tr></thead>
-      <tbody>{groups.map(group => <Row key={group.id} group={group} {...props}/>)}</tbody>
+      <tbody>{groups.map(group => <Row key={group.id} group={group} project={project} opened={opened} {...props}/>)}</tbody>
     </HTMLTable>
-  </div>
-</section>;
+  </div>}
+  {folded.length > 0 && <Button size="small" variant="minimal" icon={more ? 'chevron-down' : 'chevron-right'} aria-expanded={more} text={`${plural_number(folded.length, 'set')} with annotations only in other projects`} onClick={() => setMore(!more)}/>}
+  </section>;
+};
 
 const AnnotationSetsPage = () => {
-  const { project } = useSelected();
+  const { project, query } = useSelected();
   const user = useUser();
   usePageTitle(join_title('Annotations', project_name(project)));
-  const [archived, setArchived] = useState(false);
-  const [search, setSearch] = useState('');
+  // in the address, for links and the back button: ?q=&archived=1&open=<public ids>
+  const set_address = changes => updateSelected(changes, { replace: true, defaults: { q: '', archived: '', open: '' } });
+  const archived = query.archived === '1';
+  const [search, setSearch] = useUrlText(query.q ?? '', q => set_address({ q }));
+  const opened = String(query.open ?? '').split(',').filter(Boolean);
+  const onOpen = (id, open) => set_address({ open: (open ? [...opened, id] : opened.filter(other => other !== id)).join(',') });
   // 'new', {edit: a set}, or {narrow: a set, fields}: people are asked before others don't see their regions anymore
   const [dialog, setDialog] = useState(null);
+  const kept = useKeptDialog(dialog);
+  // the sets being archived: a second click would bring them back
+  const in_progress = useRef(new Set());
+  const [archiving, setArchiving] = useState([]);
   const group_info = useAnnotationGroups(project, { archived, counts: true });
   const { groups, isPending, error, refetch, update } = group_info;
   const can_create = !!group_info.can_create && !!user?.is_logged;
+  const signed_out = !!user && !user.is_logged;
   if (error) return <Page><ViewError level={1} error={error} refetch={refetch} what="the sets of annotations"/></Page>;
   if (isPending) return <Page aria-busy="true"><h1 className={`${Classes.HEADING} ${Classes.SKELETON}`}>Annotations</h1><p className={Classes.SKELETON}>Loading the sets of annotations</p></Page>;
 
@@ -178,23 +220,38 @@ const AnnotationSetsPage = () => {
     await change(group, fields);
   };
   const archive = async (group, archived_now) => {
-    if (!await change(group, { archived: archived_now })) return;
+    if (in_progress.current.has(group.id)) return;
+    in_progress.current.add(group.id);
+    setArchiving([...in_progress.current]);
+    const saved = await change(group, { archived: archived_now });
+    in_progress.current.delete(group.id);
+    setArchiving([...in_progress.current]);
+    if (!saved) return;
     toaster.show({
       message: archived_now ? <>Archived <strong>{group.name}</strong>. Its annotations are kept.</> : <><strong>{group.name}</strong> is back.</>,
       icon: archived_now ? 'archive' : 'unarchive', action: { text: 'Undo', onClick: () => change(group, { archived: !archived_now }) },
     });
   };
-  const dialogs = dialog?.narrow
-    ? <NarrowAlert group={dialog.narrow} fields={dialog.fields} project={project} onClose={() => setDialog(null)} onConfirm={() => change(dialog.narrow, dialog.fields)}/>
-    : dialog && <GroupDialog
-        project={project} group_info={group_info} group={dialog.edit ? { ...dialog.edit, shown_color: set_color(dialog.edit) } : null} onClose={() => setDialog(null)}
-        onBringBack={taken => update(taken, { archived: false })}
+  // people make a set to draw in it
+  const created = group => {
+    draw_into(project, group);
+    toaster.show({
+      message: <>Created <strong>{group.name}</strong>. The regions you draw next go in it.</>, intent: Intent.SUCCESS, icon: 'draw', timeout: 10000,
+      action: { text: 'Pick an input', onClick: () => history.push(inputs_path(project)) },
+    });
+  };
+  const dialog_props = { isOpen: kept.isOpen, project, onClose: () => setDialog(null) };
+  const dialogs = kept.dialog?.narrow
+    ? <NarrowAlert key={kept.key} {...dialog_props} group={kept.dialog.narrow} fields={kept.dialog.fields} onConfirm={() => change(kept.dialog.narrow, kept.dialog.fields)}/>
+    : kept.dialog && <GroupDialog
+        key={kept.key} {...dialog_props} group_info={group_info} group={kept.dialog.edit ? { ...kept.dialog.edit, shown_color: set_color(kept.dialog.edit) } : null}
+        onCreated={created} onBringBack={taken => update(taken, { archived: false })}
       />;
-  if (groups.length === 0 && !archived) return <Page><Empty project={project} onNew={can_create ? () => setDialog('new') : undefined}/>{dialogs}</Page>;
+  if (groups.length === 0 && !archived) return <Page><Empty project={project} signed_out={signed_out} onNew={can_create ? () => setDialog('new') : undefined}/>{dialogs}</Page>;
 
   const matcher = match_query(search);
   const found = groups.filter(g => matcher([g.name, g.description, g.mine ? '' : group_owner(g)].filter(Boolean).join(' ')));
-  const props = { project, onShare: share, onEdit: edit => setDialog({ edit }), onArchive: archive };
+  const props = { project, searching: !!search.trim(), opened, onOpen, archiving, onShare: share, onEdit: edit => setDialog({ edit }), onArchive: archive };
   return <Page>
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
       <div style={{ marginRight: 'auto', maxWidth: 720 }}>
@@ -204,10 +261,11 @@ const AnnotationSetsPage = () => {
         </p>
       </div>
       {can_create && <Button icon="add" intent={Intent.PRIMARY} text="New set…" onClick={() => setDialog('new')}/>}
+      {signed_out && <Button icon="log-in" text="Sign in to make sets and draw" onClick={requestLogin}/>}
     </div>
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-      <InputGroup type="search" leftIcon="search" placeholder={`Search ${plural_number(groups.length, 'set')}`} aria-label="Search sets" value={search} onChange={e => setSearch(e.target.value)} style={{ minWidth: 280 }}/>
-      <Switch role="switch" aria-checked={archived} checked={archived} onChange={() => setArchived(!archived)} label="Show archived" style={{ margin: 0 }}/>
+      <InputGroup type="search" leftIcon="search" placeholder={`Search ${plural_number(groups.length, 'set')}`} aria-label="Search sets" value={search} onChange={setSearch} style={{ minWidth: 280 }}/>
+      <Switch role="switch" aria-checked={archived} checked={archived} onChange={() => set_address({ archived: archived ? '' : '1' })} label="Show archived" style={{ margin: 0 }}/>
     </div>
     <Sets title="Your sets" groups={found.filter(g => g.mine)} {...props}/>
     <Sets title="Others' sets" groups={found.filter(g => !g.mine)} {...props}/>

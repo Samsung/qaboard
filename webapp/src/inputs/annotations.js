@@ -78,6 +78,8 @@ export const annotationGroupsQuery = (project, { archived = false, counts = fals
   },
   enabled: !!project,
   staleTime: 60 * 1000,
+  // others share, archive and annotate meanwhile: people come back to the tab, and see it
+  refetchOnWindowFocus: true,
 });
 
 // A set, with `annotators`: [{user, count}], who annotated in it, the most first
@@ -126,6 +128,7 @@ export const inputAnnotationsQuery = (input_id, project) => queryOptions({
   },
   enabled: input_id !== undefined && input_id !== null && !!project,
   staleTime: 30 * 1000,
+  refetchOnWindowFocus: true,
 });
 
 // {changes: [{version, action, changed_by, changed_at, before, after}]}, the latest first, `before` and `after` as
@@ -141,10 +144,11 @@ export const annotationHistoryQuery = (id, version, project) => queryOptions({
   staleTime: 30 * 1000,
 });
 
-// [{label, count}]: the labels of a set, for the autocomplete
-export const groupLabelsQuery = (group_id, q = '', project) => queryOptions({
-  queryKey: ['annotation-labels', group_id, q.trim(), project ?? null],
-  queryFn: async ({ signal }) => (await http.get(`/api/v1/annotation-sets/${group_id}/labels`, { params: { q: q.trim() || undefined, project: project || undefined }, signal })).data?.labels ?? [],
+// [{label, count}]: the labels of a set, the most used first. `limit`: the server gives 20 by default, enough for the autocomplete, and 200 at most
+export const max_labels_listed = 200;
+export const groupLabelsQuery = (group_id, q = '', project, { limit } = {}) => queryOptions({
+  queryKey: ['annotation-labels', group_id, q.trim(), project ?? null, ...(limit ? [limit] : [])],
+  queryFn: async ({ signal }) => (await http.get(`/api/v1/annotation-sets/${group_id}/labels`, { params: { q: q.trim() || undefined, project: project || undefined, limit }, signal })).data?.labels ?? [],
   // not the set that the first region makes (OWN_GROUP)
   enabled: is_saved_id(group_id),
   staleTime: 60 * 1000,

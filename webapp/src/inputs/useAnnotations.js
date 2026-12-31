@@ -154,8 +154,8 @@ export const useUndos = () => {
 
 // `onSaved(temporary_id, saved, made)`: an annotation drawn was saved, with its id. `made`: the set the server made for it, if any.
 // `user`: who draws, shown until it's saved. `own_set_name`: the set it makes.
-// `set_of(annotation)`: its set, to say whose it is.
-export const useInputAnnotations = (project, input_id, { user, own_set_name, onSaved, set_of } = {}) => {
+// `set_of(annotation)`: its set, to say whose it is. `next_set(sets)`: among those, the one to draw into when a region was refused.
+export const useInputAnnotations = (project, input_id, { user, own_set_name, onSaved, set_of, next_set } = {}) => {
   const queryClient = useQueryClient();
   const undos = useUndos();
   const undo_action = entry => ({ text: 'Undo', icon: 'undo', onClick: () => undos.undo(entry) });
@@ -213,6 +213,34 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     refresh_inputs(queryClient);
   };
 
+  // The server's answer says that what we know of the sets, or of what people can do, is old
+  const ask_again = error => {
+    if (![403, 404, 409].includes(error?.response?.status)) return Promise.resolve();
+    queryClient.invalidateQueries({ queryKey: ['input-annotations'] });
+    return queryClient.invalidateQueries({ queryKey: ['annotation-sets'] });
+  };
+  // Regions that the server refused, e.g. their set was archived meanwhile: kept in the message, to save in a set that people can draw into
+  const refused = useRef([]);
+  const say_refused = async (error, fields) => {
+    const { groups = [] } = queryClient.getQueryData(annotationGroupsQuery(project).queryKey) ?? {};
+    const where = groups.find(group => group.id === fields.group)?.name;
+    refused.current.push({ fields, save: create });
+    await ask_again(error).catch(() => {});
+    const count = refused.current.length;
+    if (count === 0) return;
+    const next = [403, 404, 409].includes(error?.response?.status) ? next_set?.(queryClient.getQueryData(annotationGroupsQuery(project).queryKey)?.groups ?? []) : null;
+    toaster.show({
+      message: `Could not save ${count === 1 ? 'the region' : plural_number(count, 'region')}${where && !errorMessage(error).includes(where) ? ` in ${where}` : ''}: ${errorMessage(error)}`, intent: Intent.DANGER, icon: 'error',
+      // it's the only place that has them
+      timeout: next ? 0 : 8000, onDismiss: () => { refused.current = []; },
+      action: next ? { text: `Save in ${next.name}`, icon: 'floppy-disk', onClick: () => {
+        const again = refused.current;
+        refused.current = [];
+        for (const { fields: region, save } of again) save({ ...region, group: next.id });
+      } } : undefined,
+    }, 'annotation-refused');
+  };
+
   // A region drawn, or copied: `fields`, like pendingAnnotations.js' make. {id, saving}: `saving` resolves the saved annotation.
   // `quiet`: one of several, that are said together
   const create = (fields, { quiet = false } = {}) => {
@@ -234,7 +262,7 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
       return saved;
     }, error => {
       undos.forget(drawn);
-      warn(`Could not save the region: ${errorMessage(error)}`);
+      say_refused(error, fields);
       throw error;
     });
     // the toast says it: callers who don't wait for it don't get an unhandled rejection
@@ -259,7 +287,10 @@ export const useInputAnnotations = (project, input_id, { user, own_set_name, onS
     } catch (error) {
       forget();
       const current = stale_annotation(error);
-      if (current === undefined) warn(`Could not save ${describe_changes(changes)}: ${errorMessage(error)}`);
+      if (current === undefined) {
+        warn(`Could not save ${describe_changes(changes)}: ${errorMessage(error)}`);
+        ask_again(error);
+      }
       else {
         const by = person(current?.updated_by);
         warn(`${by ? `${by} changed` : 'Someone changed'} this region meanwhile: it's reloaded, ${describe_changes(changes)} wasn't saved. Make your change again on theirs.`, { intent: Intent.WARNING, icon: 'refresh', timeout: 10000 });

@@ -341,7 +341,7 @@ export const describe_filters = ({ q, folder, database, meta, recorded, modified
   database && `database ${database}`,
   ...Object.entries(clean_meta(meta)).map(([key, filter]) => describe_meta(key, filter)),
   ...date_kinds.map(({ kind, words }) => describe_days({ recorded, modified }[kind]) && `${words} ${describe_days({ recorded, modified }[kind])}`),
-  annotation_set && `annotations of ${annotation_set_name || `set ${annotation_set}`}`,
+  annotation_set && `annotations of ${annotation_set_name || 'a set'}`,
   label && `label "${label}"`,
   has_annotations && !annotation_set && !label && 'with annotations',
   live !== false && 'hiding inputs whose runs were deleted',
@@ -557,6 +557,22 @@ export const cut_snippet = [
 ].join('\n');
 
 // A batch name from a collection's: "night/hard-cases" => "hard-cases"
+// Globs for a batch's inputs that look like this one: street/a.jpg => street/*.jpg
+export const inputs_like = path => {
+  const parts = String(path ?? '').split('/');
+  const extension = /[^.](\.[A-Za-z0-9]+)$/.exec(parts.pop())?.[1] ?? '';
+  const glob = [...parts.map(part => part.replace(/[*?[]/g, '[$&]')), `*${extension}`].join('/');
+  // YAML: *.jpg would be an alias
+  return /^[A-Za-z0-9_][\w./*-]*$/.test(glob) ? glob : JSON.stringify(glob);
+};
+// The path of one of the project's inputs, with annotations of the set when there's one: for examples
+export const exampleInputQuery = (project, annotation_set) => queryOptions({
+  queryKey: ['inputs', project, 'example', annotation_set],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/inputs', { params: { ...inputs_params(project, { annotation_set }), facets: 0, limit: 1 }, signal })).data?.inputs?.[0]?.path ?? null,
+  enabled: !!project,
+  staleTime: 5 * 60 * 1000,
+});
+
 export const batch_name = name => (short_name(name) || 'collection').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'collection';
 
 // A batch that runs on it, for the collection's page: in a batch file, listed in qaboard.yaml's inputs.batches.

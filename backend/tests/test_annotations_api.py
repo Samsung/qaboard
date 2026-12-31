@@ -72,7 +72,7 @@ def apis(monkeypatch):
     monkeypatch.setattr(catalog, name, mock)
     setattr(fake, name, mock)
   annotations = SimpleNamespace()
-  for name in ('sets_of', 'set_by_id', 'set_named', 'create_set', 'update_set', 'annotations_of_input', 'sets_on_input', 'counts_of_sets', 'lock_set', 'imported_annotations', 'live_counts', 'add_imported', 'renumber_imported', 'names_of_before', 'is_used_by', 'change_imported', 'follow_source', 'annotators', 'annotated_inputs',
+  for name in ('sets_of', 'set_by_id', 'set_named', 'set_with_case', 'create_set', 'update_set', 'annotations_of_input', 'sets_on_input', 'counts_of_sets', 'lock_set', 'imported_annotations', 'live_counts', 'add_imported', 'renumber_imported', 'names_of_before', 'is_used_by', 'change_imported', 'follow_source', 'annotators', 'annotated_inputs',
                'annotation_counts', 'inputs_named', 'inputs_seen', 'sets_on_inputs', 'find_annotations', 'names_ever', 'count_live', 'annotation_by_id', 'create_annotation', 'change_annotation', 'history', 'labels_of_set'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(annotation_catalog, name, mock)
@@ -90,7 +90,7 @@ def apis(monkeypatch):
   annotations.sets_of.return_value = [set_row()]
   # alice's: others edit it
   annotations.set_by_id.return_value = set_row(editors='everyone')
-  annotations.set_named.return_value = None
+  annotations.set_named.return_value = annotations.set_with_case.return_value = None
   annotations.annotation_by_id.return_value = annotation_row()
   annotations.annotation_counts.return_value = {}
   annotations.sets_on_input.return_value = []

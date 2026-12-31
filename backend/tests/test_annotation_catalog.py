@@ -82,6 +82,7 @@ def test_rename_restrict_archive_and_names(db, sets):
   # names are unique, whoever sees the set
   assert annotations.set_named('night', '')['id'] == sets.night and annotations.set_named('night', '', except_id=sets.night) is None
   assert annotations.set_named('sandbox', '')['id'] == sets.bobs and annotations.set_named('other', '') is None
+  assert annotations.set_with_case('Night', '')['id'] == sets.night and annotations.set_with_case('night', '') is None and annotations.set_with_case('NIGHT', '', except_id=sets.night) is None
   # but where namespaces don't share their inputs: each has its names
   elsewhere = annotations.create_set('night', '', 'everyone', None, False, 1, NOW, scope='ns/z')
   assert annotations.set_named('night', 'ns/z')['id'] == elsewhere and annotations.set_named('night', '')['id'] == sets.night

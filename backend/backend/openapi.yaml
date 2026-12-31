@@ -2552,7 +2552,7 @@ paths:
         Anyone who reads the project makes them. By default everyone who can open an input sees its boxes, from any
         project, and only you edit them. Names are like paths (`noise/flat-areas`), and unique on the server, whoever sees the set (in your
         namespace, on servers whose namespaces don't share their inputs): who sees it can change, and a name is always the same set.
-        A renamed set keeps its names of before: they still lead to it, and only its creator can give them to another set. `409` (`name_taken`) has the `set` that has it, when it's yours, you may edit it, or it has annotations on the project's inputs: also an archived one, to bring back (`PATCH` it with `archived: false`).
+        A renamed set keeps its names of before: they still lead to it, and only its creator can give them to another set. A name that only differs by its capitals from another set's is taken too. `409` (`name_taken`) has the `set` that has it, when it's yours, you may edit it, or it has annotations on the project's inputs: also an archived one, to bring back (`PATCH` it with `archived: false`).
       requestBody:
         required: true
         content:

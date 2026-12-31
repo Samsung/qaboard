@@ -76,6 +76,7 @@ Built in December 2026: `qaboard/run_annotations.py`.
 - **What counts as a change** is what a score depends on: the annotations' regions, their labels, their attributes (`occluded`, a score: scoring code reads them). Not their descriptions, colors, the order of the labels nor the set's name. For a run
   about a region, only those that overlap it. `annotations_used` has a `version`, of what the digest reads.
   It also has `sets`, the ids of the sets these come from, and `at`, when the server gave them (about 100 bytes, no request more): they aren't in the digest. Nor are the annotations' ids: the same boxes imported in another set are no change.
+- **Names that only differ by their capitals are refused** for new sets and new names (`set_with_case`), whoever made the other. Checked by the API, not by an index: sets named so before it stay, and answer to their exact name.
 - **Dates** (`labels/cars@2027-09-01`): the annotations as they were, read from their history (`annotation_changes`), never copied. Collections have versions, that someone saves; annotations change one by one, so a time is
   their version. `name_and_date` and `choose_sets` in `backend/inputs/annotations.py`, `annotations_then` in `annotation_catalog.py`:
   - *Only the past*, and a day is all of that day (UTC): a date that isn't over would give other annotations tomorrow. A date before the set was made is refused rather than empty: a wrong year would score against nothing.

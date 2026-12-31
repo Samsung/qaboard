@@ -642,6 +642,27 @@ describe('the Annotations panel', () => {
   };
   const nothing_yet = { 'GET /api/v1/inputs/5/annotations': { annotations: [], sets: [] }, 'GET /api/v1/annotation-sets': { sets: [group(1, { name: 'isp/defects' })], can_create: true, own_set_name: 'alice/annotations' } };
 
+  test('a region refused is kept: saved in a set they can draw into, once we know which', async () => {
+    let shared = true;
+    const mine = group(2, { name: 'sandbox', visibility: 'personal', ...of_alice }), theirs = () => group(1, { name: 'isp/defects', ...(shared ? {} : closed) });
+    const { calls } = renderPanel(server({
+      'GET /api/v1/inputs/5/annotations': () => [200, { annotations: [], sets: [] }],
+      'GET /api/v1/annotation-sets': () => [200, { sets: [theirs(), mine], can_create: true, own_set_name: 'alice/annotations' }],
+      'POST /api/v1/inputs/5/annotations': (url, body) => body.set === 1 ? [403, { error: 'Only Bob edits isp/defects.', reason: 'not_allowed' }] : [201, to_annotation(annotation(11, { labels: [], ...from_body(body) }))],
+    }));
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Draw into' }), { target: { value: '1' } });
+    shared = false;
+    const draw = x => act(() => { editor.current.viewer.onRegionCreate({ x, y: 10, w: 20, h: 20, imageWidth: 1000, imageHeight: 500 }); });
+    draw(10);
+    draw(50);
+    await waitFor(() => expect(last_toast()?.message).toBe('Could not save 2 regions: Only Bob edits isp/defects.'));
+    expect(last_toast()).toMatchObject({ timeout: 0, action: { text: 'Save in sandbox' } });
+    // the panel knows too
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Draw into' })).toHaveDisplayValue('sandbox'));
+    act(() => last_toast().action.onClick());
+    await waitFor(() => expect(sent(calls, 'POST').slice(2).map(({ body }) => [body.set, body.region.x])).toEqual([[2, 10], [2, 50]]));
+  });
+
   test('the first box needs no set: it goes to one of theirs, seen by everyone, and the panel says it', async () => {
     let made = false;
     const { calls } = renderPanel(server({
@@ -759,7 +780,7 @@ describe('the Annotations panel', () => {
     await waitFor(() => expect(sent(calls, 'PATCH')).toHaveLength(1));
     expect(sent(calls, 'PATCH')[0]).toMatchObject({ url: '/api/v1/annotation-sets/9', body: { archived: false, project: 'p' } });
     await waitFor(() => expect(editor.current.draw_group.id).toBe(9));
-    expect(screen.queryByRole('dialog', { name: /New set/ })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /New set/ })).toBeNull());
   });
 
   test("its creator has a set's settings; others who edit its annotations don't (bug: anyone archived it for everybody)", async () => {
