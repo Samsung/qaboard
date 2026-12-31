@@ -303,7 +303,7 @@ def seed(args):
 def sync_indexes(engine, metadata):
   """Make the indexes on our tables match the models of the backend we test."""
   from sqlalchemy import text
-  tables = ['projects', 'ci_commits', 'batches', 'outputs', 'storage_usage']
+  tables = ['projects', 'ci_commits', 'batches', 'outputs', 'storage_usage', 'storage_totals']
   wanted = {index.name: index for name in tables for index in metadata.tables[name].indexes}
   changed = []
   with engine.connect() as conn:

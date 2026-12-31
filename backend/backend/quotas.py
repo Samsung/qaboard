@@ -210,10 +210,13 @@ def groups_of(project_id: str, rows=None) -> List[Quota]:
 
 # ==========================================
 # Usage
+# `runs`: whether there is something to count, even if it takes 0 bytes. Its sum is 0 for projects and users who have nothing left
 COUNTED = """
-  SELECT project_id, user_name, greatest(bytes - bucket_bytes, 0) + deleted_bytes AS server, bucket_bytes + deleted_bucket_bytes AS bucket
+  SELECT project_id, user_name, greatest(bytes - bucket_bytes, 0) + deleted_bytes AS server, bucket_bytes + deleted_bucket_bytes AS bucket, {runs} AS runs
   FROM {table} WHERE ({where})"""
-IN_FLIGHT = "SELECT project_id, user_name, server_bytes, bucket_bytes FROM storage_admissions WHERE ({where})"
+# the same, already added up per project and user, in one or a few rows (storage_totals.SUMS)
+TOTALS = "SELECT project_id, user_name, server, bucket, runs + deleted_runs AS runs FROM storage_totals WHERE ({where})"
+IN_FLIGHT = "SELECT project_id, user_name, server_bytes, bucket_bytes, 1 FROM storage_admissions WHERE ({where})"
 # The batches storage_usage may count too much for: a run of theirs was done again. It's in both tables from its start
 # (starts_again) until storage_usage counts it (settle). Runs' `data` would tell too, but reading it for every running
 # run is slow.
@@ -238,23 +241,25 @@ COUNTED_AGAIN = """
 
 def _usage_rows(connection, where: str, params: dict, batch_id: Optional[int] = None, quick: bool = False) -> Tuple[str, str, dict]:
   """
-  What is stored, as rows (project_id, user_name, server, bucket) to sum: the only place that knows how to count.
+  What is stored, as rows (project_id, user_name, server, bucket, runs) to sum: the only place that knows how to count.
   `where` is on project_id and user_name. Returns (the CTEs to put first, the rows' SQL, their parameters).
-  Batches with runs done again, and `batch_id`, are counted from their runs instead of read in storage_usage: nothing is
-  ever subtracted, and it's one statement, so what it sees of a batch is from before or after the jobs worker counts it.
+  Batches with runs done again, and `batch_id`, are counted from their runs: what storage_usage says of them is taken off
+  the totals. It's one statement, so what it sees of a batch, there and in the totals, is from before or after the jobs
+  worker counts it.
   `quick`: without reading runs. What was deleted of runs done again may still count: enough to say that there is room.
   """
   batches = set() if batch_id is None else {batch_id}
   if not quick:
     batches.update(id for (id,) in connection.execute(text(DONE_AGAIN.format(where=where)), params))
   if not batches:
-    return '', f"{COUNTED} UNION ALL {IN_FLIGHT}".format(table='storage_usage', where=where), params
+    return '', f"{TOTALS} UNION ALL {IN_FLIGHT}".format(where=where), params
   from . import buckets
   from .storage_usage import AGGREGATE
-  rows = f"""{COUNTED.format(table='storage_usage', where=where)} AND batch_id <> ALL(:batches)
+  rows = f"""{TOTALS.format(where=where)}
+    UNION ALL SELECT project_id, user_name, -server, -bucket, -runs FROM ({COUNTED.format(table='storage_usage', runs='nb_runs + deleted_runs', where=where)} AND batch_id = ANY(:batches)) again
     UNION ALL {IN_FLIGHT.format(where=where)} AND NOT EXISTS (
       SELECT 1 FROM outputs o WHERE o.id = output_id AND o.batch_id = ANY(:batches) AND o.is_pending IS NOT TRUE)
-    UNION ALL {COUNTED.format(table='counted', where=where)}"""
+    UNION ALL {COUNTED.format(table='counted', runs='1', where=where)}"""
   return (COUNTED_AGAIN.format(aggregate=AGGREGATE.format(where="o.batch_id = ANY(:batches)")), rows,
           {**params, "batches": sorted(batches), "own_buckets": [b.url for b in buckets.buckets() if is_own_bucket(b)]})
 
@@ -354,7 +359,7 @@ def group_total(scope: str, projects: Dict[str, Usage]) -> Usage:
 def _filled_its_share(scope: str, project_id: str, user_name: Optional[str], row: Quota, place: str, size: int) -> bool:
   """Whether this process would admit, since it read a subject's usage, more than its share of the room there was"""
   if scope == 'group' or row.limit is None:
-    return False  # no index serves the sum of a group: only every USAGE_TTL
+    return False  # what a group stores is read only every USAGE_TTL (docs/todo/storage.md)
   key = {'member': ('member', project_id, user_name or ''), 'user': ('user', '', user_name or ''), 'project': ('project', project_id, '')}[scope]
   cached = _usage.get(key)
   if cached is None:
@@ -613,7 +618,7 @@ def left(project_id: str, user_name: Optional[str], where: str, bucket=None, bat
   before it happens. Never raises.
   With the project's own bucket, both places count: the server keeps the runs' logs and small files.
   Usage is read again: the caches are up to USAGE_TTL old, and other processes received some of the files. But for
-  groups that are far from their limit in this process' view: their sum isn't indexed (docs/todo/storage.md).
+  groups that are far from their limit in this process' view: they are read less often (docs/todo/storage.md).
   """
   rows = quotas()
   if not rows:
@@ -702,7 +707,7 @@ def _measure_by(connection, columns: Tuple[str, ...], where: str, params: dict, 
   first, rows, params = _usage_rows(connection, where, params)
   keys = ', '.join(columns)
   return [(tuple(key), Usage(int(server), int(bucket))) for *key, server, bucket in connection.execute(text(f"""{first}
-    SELECT {keys}, sum(server)::bigint, sum(bucket)::bigint FROM ({rows}) stored GROUP BY {keys} {order}"""), params)]
+    SELECT {keys}, sum(server)::bigint, sum(bucket)::bigint FROM ({rows}) stored GROUP BY {keys} HAVING sum(runs) > 0 {order}"""), params)]
 
 
 def usage_by(column: str, where: str, params: dict, limit: Optional[int] = 500) -> List[Tuple[str, Usage]]:

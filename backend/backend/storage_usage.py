@@ -12,6 +12,7 @@ their usage across projects, batches, commits, branches and folders without addi
 
 Nothing here depends on the web framework: api/storage.py is a thin layer over these functions.
 """
+import json
 import logging
 import os
 import re
@@ -91,6 +92,20 @@ AGGREGATE = """
   GROUP BY o.batch_id, """ + RUN_USER + """
 """
 
+# {column of storage_usage: its type}, as we save them
+COLUMNS = {
+  "batch_id": "integer", "user_name": "text", "project_id": "text", "ci_commit_id": "integer", "hexsha": "text", "branch": "text",
+  "batch_label": "text", "nb_runs": "integer", "bytes": "bigint", "folder": "text", "last_run_at": "timestamp", "updated_at": "timestamp",
+  "deleted_runs": "integer", "deleted_bytes": "bigint", "deleted_unmeasured": "integer", "bucket_bytes": "bigint", "deleted_bucket_bytes": "bigint",
+}
+UPSERT = text(f"""
+  INSERT INTO storage_usage ({', '.join(COLUMNS)})
+  SELECT {', '.join(COLUMNS)} FROM jsonb_to_recordset(CAST(:rows AS jsonb)) AS r ({', '.join(f'{name} {type}' for name, type in COLUMNS.items())})
+  ON CONFLICT (batch_id, user_name) DO UPDATE SET {', '.join(f'{name} = EXCLUDED.{name}' for name in COLUMNS if name not in ('batch_id', 'user_name'))}
+""")
+# rows per statement
+UPSERT_ROWS = 5_000
+
 
 def _refresh(where: str, params: dict, delete_where: str):
   """Recomputes the rows of the batches that `where` selects (on outputs `o`), and deletes those of `delete_where`"""
@@ -126,18 +141,17 @@ def _refresh(where: str, params: dict, delete_where: str):
     "deleted_runs": r['deleted_runs'], "deleted_bytes": r['deleted_bytes'], "deleted_unmeasured": r['deleted_unmeasured'],
     "bucket_bytes": r['bucket_bytes'], "deleted_bucket_bytes": r['deleted_bucket_bytes'],
   } for r in rows if (m := meta.get(r['batch_id']))]
-  db_session.execute(text(f"DELETE FROM storage_usage WHERE {delete_where}"), params)
-  if values:
-    db_session.execute(text("""
-      INSERT INTO storage_usage (batch_id, user_name, project_id, ci_commit_id, hexsha, branch, batch_label, nb_runs, bytes, folder, last_run_at, updated_at, deleted_runs, deleted_bytes, deleted_unmeasured, bucket_bytes, deleted_bucket_bytes)
-      VALUES (:batch_id, :user_name, :project_id, :ci_commit_id, :hexsha, :branch, :batch_label, :nb_runs, :bytes, :folder, :last_run_at, :updated_at, :deleted_runs, :deleted_bytes, :deleted_unmeasured, :bucket_bytes, :deleted_bucket_bytes)
-      ON CONFLICT (batch_id, user_name) DO UPDATE SET
-        bucket_bytes = EXCLUDED.bucket_bytes, deleted_bucket_bytes = EXCLUDED.deleted_bucket_bytes,
-        deleted_runs = EXCLUDED.deleted_runs, deleted_bytes = EXCLUDED.deleted_bytes, deleted_unmeasured = EXCLUDED.deleted_unmeasured,
-        project_id = EXCLUDED.project_id, ci_commit_id = EXCLUDED.ci_commit_id, hexsha = EXCLUDED.hexsha, branch = EXCLUDED.branch,
-        batch_label = EXCLUDED.batch_label, nb_runs = EXCLUDED.nb_runs, bytes = EXCLUDED.bytes, folder = EXCLUDED.folder,
-        last_run_at = EXCLUDED.last_run_at, updated_at = EXCLUDED.updated_at
-    """), values)
+  # Rows that stay are updated, in statements of many rows: the totals (backend/storage_totals.py) get a row per project
+  # and user of each statement, and none when nothing changed
+  db_session.execute(text(f"""
+    DELETE FROM storage_usage WHERE {delete_where} AND NOT EXISTS (
+      SELECT 1 FROM unnest(CAST(:kept_batches AS integer[]), CAST(:kept_users AS text[])) AS kept (batch_id, user_name)
+      WHERE kept.batch_id = storage_usage.batch_id AND kept.user_name = storage_usage.user_name)"""),
+    {**params, "kept_batches": [v['batch_id'] for v in values], "kept_users": [v['user_name'] for v in values]})
+  # always in the same order: two refreshes of the same batches wait for each other, they don't deadlock
+  values.sort(key=lambda v: (v['batch_id'], v['user_name']))
+  for start in range(0, len(values), UPSERT_ROWS):
+    db_session.execute(UPSERT, {"rows": json.dumps(values[start:start + UPSERT_ROWS], default=str)})
   db_session.commit()
   return len(values)
 
@@ -281,6 +295,11 @@ class Filters:
       params['search_sha'] = f"{escape_like(self.search.lower())}%"
     return " AND ".join(conditions), params
 
+  @property
+  def of_totals(self) -> bool:
+    """Whether where() is only on whose runs, and which projects: storage_totals has them (backend/storage_totals.py)"""
+    return not (self.folder or self.branch or self.older_than_days or self.search)
+
   def partial_sql(self, alias='u'):
     """Rows whose runs are only partly in the folder: their folder is a parent of it"""
     if not self.folder or self.folder == '/':
@@ -298,14 +317,15 @@ LIVE_BY_COMMIT = """
 
 def totals(filters: Filters) -> dict:
   where, params = filters.where()
+  table, runs = ('storage_totals', 'runs') if filters.of_totals else ('storage_usage', 'nb_runs')
   row = db_session.execute(text(f"""
     SELECT * FROM (
       SELECT coalesce(sum(bytes), 0), coalesce(sum(runs), 0), count(*) FILTER (WHERE runs > 0),
              coalesce(sum(deleted_runs), 0), coalesce(sum(deleted_bytes), 0), coalesce(sum(deleted_unmeasured), 0)
       FROM (
-        SELECT sum(bytes) AS bytes, sum(nb_runs) AS runs, sum(deleted_runs) AS deleted_runs, sum(deleted_bytes) AS deleted_bytes,
+        SELECT sum(bytes) AS bytes, sum({runs}) AS runs, sum(deleted_runs) AS deleted_runs, sum(deleted_bytes) AS deleted_bytes,
                sum(deleted_unmeasured) AS deleted_unmeasured
-        FROM storage_usage u WHERE {where} GROUP BY project_id) p) sums, (
+        FROM {table} u WHERE {where} GROUP BY project_id) p) sums, (
       SELECT coalesce(sum(batches), 0), count(*) FROM ({LIVE_BY_COMMIT.format(where=where)}) c) live"""), params).one()
   size, runs, projects, deleted_runs, deleted_bytes, unmeasured, batches, commits = map(int, row)
   return {"bytes": size, "runs": runs, "batches": batches, "commits": commits, "projects": projects,

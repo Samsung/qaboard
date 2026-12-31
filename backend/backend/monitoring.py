@@ -626,7 +626,7 @@ def database_samples(execute: Callable) -> List[Sample]:
   if rows:
     add('qaboard_jobs_workers', "Jobs workers that reported in the last 2 minutes, on any host", rows[0][0])
 
-  rows = query('storage usage', "SELECT project_id, sum(bytes), sum(nb_runs) FROM storage_usage GROUP BY project_id ORDER BY 2 DESC NULLS LAST")
+  rows = query('storage usage', "SELECT project_id, sum(bytes), sum(runs) FROM storage_totals GROUP BY project_id ORDER BY 2 DESC NULLS LAST")
   if rows is not None:
     limit, usage = max_projects(), {}
     for index, (project_id, size, runs) in enumerate(rows):

@@ -513,7 +513,7 @@ def test_database_samples(metrics, monkeypatch):
       return [('garbage_collect', 1, 1700009999.0)]
     if 'FROM job_workers' in sql:
       raise RuntimeError("relation does not exist")
-    if 'FROM storage_usage' in sql:
+    if 'FROM storage_totals' in sql:
       return [('big', 1000, 10), ('medium', 100, 5), ('small', 10, 2), ('tiny', 1, 1)]
     raise AssertionError(sql)
   found = {(name, tuple(sorted(labels.items()))): v for name, _, labels, v in monitoring.database_samples(execute)}
