@@ -2377,7 +2377,7 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 4px 8px 4px 4px;
+  padding: 4px 13px 4px 4px;
   border: none;
   border-radius: 3px;
   background: transparent;
@@ -2406,20 +2406,22 @@
   width: 28px;
   height: 28px;
   margin-right: 6px;
-  border: 1px solid var(--qiv-border);
-  border-radius: 4px;
-  background: var(--qiv-surface);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
   color: inherit;
   cursor: pointer;
 }
+/* (its sign is under the tick of the image picked, and an image added looks like it) */
 .qiv-compare-add .qiv-icon {
   fill: currentColor;
 }
 .qiv-compare-add:hover:not(:disabled) {
   background: var(--qiv-hover);
 }
-.qiv-compare-add[aria-pressed="true"] {
-  border-color: var(--qiv-accent);
+.qiv-compare-add[aria-pressed="true"],
+.qiv-compare-addable[data-added] > .qiv-compare-item {
   color: var(--qiv-accent);
 }
 .qiv-compare-add:disabled {
@@ -2471,7 +2473,7 @@
   color: inherit;
   font-weight: 600;
 }
-.qiv-compare-item.qiv-active .qiv-compare-name .qiv-muted {
+:is(.qiv-compare-item.qiv-active, .qiv-compare-addable[data-added]) .qiv-compare-name .qiv-muted {
   color: inherit;
   opacity: 0.75;
 }

@@ -118,17 +118,14 @@ describe('outside', () => {
     expect(container.querySelector('#output .qiv-mode-single')).not.toBeNull();
   });
 
-  it("asks the app for its own full screen, with the button and the key", async () => {
+  it("asks the app for its own full screen with the key, and leaves the button to it", async () => {
     const onChange = vi.fn();
     const outside = place();
     document.body.append(outside.tools);
     const { rerender } = render(<ImageViewer image="/new.png" outside={{ ...outside, fullScreen: { on: false, onChange } }}/>);
     await act(async () => {});
-    const button = () => within(outside.tools).getByText('Full screen').closest('button');
-    fireEvent.click(button());
-    expect(onChange).toHaveBeenLastCalledWith(true);
+    expect(within(outside.tools).queryByText('Full screen')).toBeNull();
     rerender(<ImageViewer image="/new.png" outside={{ ...outside, fullScreen: { on: true, onChange } }}/>);
-    expect(button()).toHaveAttribute('title', 'Exit full screen (f or Esc)');
     // tools are in the page: the keys find them where they show
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 100, height: 100, top: 0, bottom: 100, left: 0, right: 100 });
     fireEvent.keyDown(document.body, { key: 'f' });

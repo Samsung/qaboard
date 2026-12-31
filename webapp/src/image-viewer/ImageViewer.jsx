@@ -499,7 +499,7 @@ export const ImageViewer = ({
   // in full screen, only the viewer shows: its tools are around the images
   const out = fullscreen ? null : outside;
   const min_gap = out?.gap ?? GAP;
-  // an app whose tools are elsewhere can put its own page in full screen, with them
+  // an app whose tools are elsewhere can put its own page in full screen, with them. It has its own button for it: here only the key does it
   const app_screen = outside?.fullScreen;
   const can_fullscreen = !!app_screen || (typeof document !== 'undefined' && !!document.fullscreenEnabled);
   // On touch screens, one finger scrolls the page, two move the images; in full screen, one moves them
@@ -1637,8 +1637,7 @@ export const ImageViewer = ({
   const fullscreen_button = <Button
         icon={fullscreen ? 'minimize' : 'fullscreen'}
         text={caption('Full screen')}
-        title={fullscreen || app_screen?.on ? 'Exit full screen (f or Esc)' : 'Full screen (f)'}
-        active={!!app_screen?.on}
+        title={fullscreen ? 'Exit full screen (f or Esc)' : 'Full screen (f)'}
         onClick={toggleFullscreen}
       />;
   // an app's element, with the viewer's styles
@@ -1648,7 +1647,7 @@ export const ImageViewer = ({
     ['Compare', mode_picker],
     ['With what', <>{all_button}{(compareWith.length > 0 || can_be_alone) && compare_with_picker}{n_way ? flip_through_button : swap_button}{blind_button}</>],
     ['Inspect', numeric ? regions_button : <>{draw_button}{regions_button}{adjust_button}{clipped_button}{values_button}{analysis_button}</>],
-    ['View', <>{zoom_button}{actual_size_button}{copy_button}{keys_button}{can_fullscreen && fullscreen_button}</>],
+    ['View', <>{zoom_button}{actual_size_button}{copy_button}{keys_button}{can_fullscreen && !app_screen && fullscreen_button}</>],
   ];
 
   const sensor_tool = !numeric && <SensorTool
