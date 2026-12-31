@@ -125,6 +125,7 @@ export const useAnnotationEditor = ({ project, input, media = 'image' }) => {
     user: me,
     own_set_name: group_info.own_set_name,
     set_of: a => group_of(a.group),
+    next_set: groups => default_draw_group(groups, [drawn_into?.[project], drawn_into?.['']]) ?? own_group(group_info.own_set_name, me),
     onSaved: (temporary, saved, made) => {
       if (!made) return;
       label_keys.move(made);

@@ -241,6 +241,20 @@ def test_a_renamed_set(world):
   assert find('labels/cars') == ([], [])
 
 
+def test_names_in_other_capitals(world):
+  """Labels/Cars next to labels/cars: people would take one for the other"""
+  alice, x, project = world['alice'], world['x.png'], {"project": "optics/denoise"}
+  made = alice.post('/api/v1/annotation-sets', json={**project, "name": "labels/cars"}).get_json()
+  other = alice.post('/api/v1/annotation-sets', json={**project, "name": "labels/vans"}).get_json()
+  imported = lambda: alice.post('/api/v1/annotations/import', json={**project, "set": "Labels/Cars", "inputs": [{"input": x, "annotations": [{"region": REGION}]}]})
+  for refused in (alice.post('/api/v1/annotation-sets', json={**project, "name": "Labels/Cars"}), alice.patch(f"/api/v1/annotation-sets/{other['id']}", json={**project, "name": "Labels/Cars"}), imported()):
+    assert (refused.status_code, refused.get_json()['reason'], refused.get_json()['set']['id']) == (409, 'name_taken', made['id'])
+    assert 'already a set named labels/cars' in refused.get_json()['error']
+  # the set itself changes its capitals
+  assert alice.patch(f"/api/v1/annotation-sets/{made['id']}", json={**project, "name": "Labels/Cars"}).get_json()['name'] == 'Labels/Cars'
+  assert imported().status_code == 200
+
+
 def test_annotations_as_they_were(world):
   """`labels/cars@<time>`, through the API: after an import that changes and deletes, a new name, and the set archived"""
   alice, bob, x, y, project = world['alice'], world['bob'], world['x.png'], world['y.png'], {"project": "optics/denoise"}

@@ -137,6 +137,13 @@ def set_named(name: str, scope: str, except_id: Optional[int] = None) -> Optiona
                         {"scope": scope, "name": name, "except_id": except_id})
 
 
+def set_with_case(name: str, scope: str, except_id: Optional[int] = None) -> Optional[dict]:
+  """A set whose name is this one in other letters: Labels/Cars for labels/cars, that people would take for the same"""
+  return catalog.one_of(f"""SELECT {SET_COLUMNS} {SET_FROM}
+    WHERE aset.scope IN ('', :scope) AND lower(aset.name) = lower(:name) AND aset.name <> :name AND aset.id IS DISTINCT FROM CAST(:except_id AS integer) ORDER BY aset.scope DESC, aset.id LIMIT 1""",
+                        {"scope": scope, "name": name, "except_id": except_id})
+
+
 def names_of_before(names: Sequence[str], scope: str) -> Dict[str, int]:
   """{name: set id} of the names that sets had before they were renamed"""
   if not names:

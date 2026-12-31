@@ -172,6 +172,9 @@ def name_taken_response(name: str, taken: Optional[dict], viewer: Viewer, projec
   if not sees(taken, project_id, viewer.user_id) or not is_known(taken, project_id, viewer):
     return jsonify({"error": f"A set that you don't see is already named {name}: pick another name.", "reason": "name_taken"}), 409
   answer = viewer.set(taken, project_id)
+  if taken['name'] != name and taken['name'].lower() == name.lower():
+    return jsonify({"error": f"There is already a set named {taken['name']}: with only other capitals, people would take one for the other. Use it, or pick another name.",
+                    "reason": "name_taken", "set": answer}), 409
   if taken['name'] != name:
     return jsonify({"error": f"{name} was the name of {taken['name']}, {'your set' if answer['mine'] else f'a set of {creator(taken)}'}: batches that name it still use that one. Pick another name.",
                     "reason": "name_taken", "set": answer}), 409
@@ -244,7 +247,7 @@ def save_new_set(viewer: Viewer, project_id: str, name: str, description: str = 
 def create_annotation_set():
   """
   {project, name, description?, color?, visibility?, editors?} => the Set, 201. 409 if the name is taken, whoever sees the set that has
-  it, with this `set` when the caller sees it. A name that a set had before it was renamed is taken too, but for who made that set.
+  it (also in other capitals), with this `set` when the caller sees it. A name that a set had before it was renamed is taken too, but for who made that set.
   `visibility`: who sees it, `everyone` (default), `project` (`project` and those under it) or `personal`.
   `editors`: who writes annotations in it, its `creator` (default) or `everyone` who sees it. Made by anyone signed in who reads the project.
   """
@@ -268,6 +271,8 @@ def create_annotation_set():
     return jsonify({"error": f"The project {project_id} doesn't exist.", "reason": "project_not_found"}), 404
   if is_taken(taken := annotation_catalog.set_named(name, scope_of_sets(project_id)), name, viewer):
     return name_taken_response(name, taken, viewer, project_id)
+  if (alike := annotation_catalog.set_with_case(name, scope_of_sets(project_id))) is not None:
+    return name_taken_response(name, alike, viewer, project_id)
   try:
     set_id = save_new_set(viewer, project_id, name, description, visibility, editors, color)
   except IntegrityError:
@@ -372,6 +377,8 @@ def edit_annotation_set(set_id):
   name = fields.get('name', annotation_set['name'])
   if 'name' in fields and is_taken(taken := annotation_catalog.set_named(name, annotation_set['scope'], except_id=set_id), name, viewer):
     return name_taken_response(name, taken, viewer, project_id)
+  if fields.get('name', annotation_set['name']) != annotation_set['name'] and (alike := annotation_catalog.set_with_case(name, annotation_set['scope'], except_id=set_id)) is not None:
+    return name_taken_response(name, alike, viewer, project_id)
   try:
     annotation_catalog.update_set(set_id, fields, scope=annotation_set['scope'])
     before = {k: annotation_set.get('archived_at') is not None if k == 'archived' else annotation_set.get(k) for k in fields}
@@ -568,6 +575,8 @@ def set_to_import_in(body: dict, viewer: Viewer, project_id: str):
   annotation_set, made = annotation_catalog.set_named(name, scope_of_sets(project_id)) or set_with_id(name), False
   description, color = clean_text(body.get('description'), MAX_DESCRIPTION, 'description'), clean_color(body.get('color'))
   visibility, editors = who_asks(body)
+  if annotation_set is None and (alike := annotation_catalog.set_with_case(name, scope_of_sets(project_id))) is not None:
+    return None, False, name_taken_response(name, alike, viewer, project_id)
   if annotation_set is None:
     try:
       annotation_set, made = annotation_catalog.set_by_id(save_new_set(viewer, project_id, name, description, visibility, editors, color)), True

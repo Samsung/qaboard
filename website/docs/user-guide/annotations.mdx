@@ -111,6 +111,7 @@ Your annotations are visible to everyone from the start. The [collections](#crop
   fixed, ask the author, whose name is next to the set.
 - **When you restrict a set** that others drew in, QA-Board first says who won't see their regions anymore. Runs and
   collections that used them keep their copy.
+- **When someone archives or closes the set you're drawing in**, your region isn't lost: the message says why it couldn't be saved, and saves it in another set.
 - **When a set is no longer useful**, archive it: its regions don't show anymore, and you can't draw in it. They're kept: **Show archived**, on the page below,
   finds it to bring it back. A server admin can edit the sets of someone who left.
 - **To check who changed what** in all the sets, developers and owners read the project's [audit log](/docs/user-guide/project-audit-log).
@@ -119,12 +120,13 @@ Your annotations are visible to everyone from the start. The [collections](#crop
 **Data → Annotations**, in the project's sidebar, lists your sets, then those of others that you see: whose they are, how many annotations on how many inputs, and when they last changed.
 
 - **For your sets**, change who sees and edits each right in the list, rename, describe and color it with the pencil, or archive it.
-- **Click a name** for its labels, and how to use the set in a batch or a script.
+- **Click a name** for its labels, and how to use the set in a batch or a script, to copy. Links to the page keep the sets you opened, and your search.
+- **To draw in a set you just made**, open an input: it's the one picked. An empty set has **Draw in it**.
 - **Click the count** to open its inputs, e.g. to save its regions [as a collection](#crops).
 
 ### Name sets like folders {/* #namespaces */}
 **A name is for one set on the whole server**, so that `labels/road-users` means the same to everyone, in batches too, and so that you can change who sees a set at any time. When a name is
-taken by a set you don't see, QA-Board only says that it's taken.
+taken by a set you don't see, QA-Board only says that it's taken. `Labels/Cars` is taken too when there's `labels/cars`.
 
 **Rename a set when you want**: batches, scripts and imports that use its old name still find it. Nobody else can take that name. You can give it to another of your sets.
 

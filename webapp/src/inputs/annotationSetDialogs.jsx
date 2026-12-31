@@ -87,6 +87,14 @@ const ColorInput = ({ inputRef, value, onChange, disabled }) => {
   return <input ref={inputRef} type="color" tabIndex={-1} aria-label="Another color" disabled={disabled} defaultValue={/^#[0-9a-f]{6}$/i.test(value ?? '') ? value : '#4c90f0'} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, pointerEvents: 'none' }}/>;
 };
 
+// The dialog to render: `dialog`, or the last one while it closes. Kept there closed (`isOpen`), it gives the focus back to what opened it.
+// `key`: another each time one opens, so that its fields start again
+export const useKeptDialog = dialog => {
+  const [kept, setKept] = useState({ dialog, key: 0 });
+  if (dialog && dialog !== kept.dialog) setKept({ dialog, key: kept.key + 1 });
+  return { dialog: kept.dialog, key: kept.key, isOpen: !!dialog };
+};
+
 const run_copies = 'Runs and collections that used its regions keep their copy.';
 
 // Who sees a set and who edits its annotations: whoever may change it does, in a menu. `onShare(group, {visibility} or {editors})`,
@@ -129,9 +137,9 @@ const NarrowingNote = ({ group, visibility, project }) => {
 };
 
 // `onConfirm()`: they were told
-export const NarrowAlert = ({ group, fields, project, dark, onClose, onConfirm }) => {
+export const NarrowAlert = ({ isOpen = true, group, fields, project, dark, onClose, onClosed, onConfirm }) => {
   return <Alert
-    isOpen className={dark ? Classes.DARK : undefined} icon="eye-off" intent={Intent.WARNING} canEscapeKeyCancel cancelButtonText="Cancel"
+    isOpen={isOpen} onClosed={onClosed} className={dark ? Classes.DARK : undefined} icon="eye-off" intent={Intent.WARNING} canEscapeKeyCancel cancelButtonText="Cancel"
     confirmButtonText={fields.visibility === 'personal' ? 'Make it only mine' : `Only show it in ${project}`}
     onCancel={onClose} onConfirm={() => { onClose(); onConfirm(); }}
   >
@@ -142,7 +150,7 @@ export const NarrowAlert = ({ group, fields, project, dark, onClose, onConfirm }
 // A new set (name, description, who sees it and edits its annotations), or a set's settings (also archiving it): its creator's, or an admin's
 // `group_info`: useAnnotationGroups'. `onCreated(group)`: it was made. For a name that's taken: `onBringBack(group)`, an archived set of theirs, and
 // `onUse(group)`, with `use_text`, one they can edit
-export const GroupDialog = ({ project, group_info, group = null, dark, onCreated, onBringBack, onUse, use_text, onClose }) => {
+export const GroupDialog = ({ isOpen = true, onClosed, project, group_info, group = null, dark, onCreated, onBringBack, onUse, use_text, onClose }) => {
   const id = useId();
   const editing = !!group;
   const [name, setName] = useState(group?.name ?? '');
@@ -206,7 +214,7 @@ export const GroupDialog = ({ project, group_info, group = null, dark, onCreated
     }
   };
 
-  return <Dialog isOpen onClose={onClose} title={editing ? `Set ${group.name}` : 'New set of annotations'} icon={editing ? 'cog' : 'new-object'} className={dark ? Classes.DARK : undefined} style={{ width: 520, maxWidth: 'calc(100vw - 32px)' }}>
+  return <Dialog isOpen={isOpen} onClose={onClose} onClosed={onClosed} title={editing ? `Set ${group.name}` : 'New set of annotations'} icon={editing ? 'cog' : 'new-object'} className={dark ? Classes.DARK : undefined} style={{ width: 520, maxWidth: 'calc(100vw - 32px)' }}>
     <form onSubmit={save}>
       <DialogBody>
         <FormGroup

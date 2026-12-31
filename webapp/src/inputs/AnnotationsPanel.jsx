@@ -16,7 +16,7 @@ import {
 import { errorMessage } from "../api/http";
 import { Callout } from "../components/headings";
 import { PickedRegions } from "./PickedRegions";
-import { color_styles, ColorField, GroupDialog, NarrowAlert, SharingMenu } from "./annotationSetDialogs";
+import { color_styles, ColorField, GroupDialog, NarrowAlert, SharingMenu, useKeptDialog } from "./annotationSetDialogs";
 import { full_date, relative } from "./dates";
 import { toaster } from "../toaster";
 import { plural_number } from "../utils/plural";
@@ -853,9 +853,15 @@ const FrameNote = ({ editor }) => {
 };
 
 export const AnnotationsPanel = ({ editor }) => {
+  const kept = useKeptDialog(editor.dialog);
+  const title = useRef(null);
+  // opened from a menu, that is gone: the keys are the viewer's again
+  const dialog_props = { dark: true, isOpen: kept.isOpen, project: editor.project, onClose: () => editor.setDialog(null), onClosed: () => {
+    if (title.current && (!document.activeElement || document.activeElement === document.body)) leave_field(title.current);
+  } };
   const total = editor.count + editor.external.reduce((n, s) => n + s.regions.length, 0);
   return <Panel aria-labelledby="qa-annotations-title">
-    <h2 id="qa-annotations-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+    <h2 ref={title} id="qa-annotations-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
       Annotations {!editor.isPending && <span className="qa-count">{total}</span>}
     </h2>
     <FrameNote editor={editor}/>
@@ -880,9 +886,9 @@ export const AnnotationsPanel = ({ editor }) => {
     {!editor.isPending && !editor.error && total === 0 && editor.groups.length === 0 && <p className="qa-muted" style={{ margin: 0 }}>
       No annotations yet. {editor.can_draw ? <>Press <Key>R</Key> and {how_to_draw[editor.media]}{editor.media === 'image' ? <>, or <strong>Add region</strong></> : <>. While it plays, <Key>I</Key> and <Key>O</Key> mark the start and the end</>}.</> : null}
     </p>}
-    {editor.dialog?.narrow ? <NarrowAlert dark group={editor.dialog.narrow} fields={editor.dialog.fields} project={editor.project} onClose={() => editor.setDialog(null)} onConfirm={() => editor.share(editor.dialog.narrow, editor.dialog.fields, { told: true })}/>
-      : editor.dialog && <GroupDialog
-        dark project={editor.project} group_info={editor.group_info} group={editor.dialog.edit ?? null} onClose={() => editor.setDialog(null)}
+    {kept.dialog?.narrow ? <NarrowAlert key={kept.key} {...dialog_props} group={kept.dialog.narrow} fields={kept.dialog.fields} onConfirm={() => editor.share(kept.dialog.narrow, kept.dialog.fields, { told: true })}/>
+      : kept.dialog && <GroupDialog
+        key={kept.key} {...dialog_props} group_info={editor.group_info} group={kept.dialog.edit ?? null}
         onBringBack={editor.bringBack} onUse={editor.drawInto} use_text="Draw into"
         onCreated={created => {
           if (created?.id !== undefined) editor.pickGroup(created.id);
