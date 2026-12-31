@@ -290,6 +290,19 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 .qa-sim-control { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .qa-sim-control :is(input:not([type="checkbox"], [type="range"]), select) { height: 21px; min-width: 0; padding: 0 5px; font: var(--sim-size) var(--sim-font); font-variant-numeric: tabular-nums; color: var(--sim-text); background-color: var(--sim-field); border: 1px solid var(--sim-edge); border-right-color: var(--sim-line); border-bottom-color: var(--sim-line); border-radius: var(--sim-round); box-shadow: inset 1px 1px var(--sim-shade); }
 .qa-sim-control select { --arrow: var(--sim-muted); appearance: none; padding-right: 24px; background-image: linear-gradient(45deg, transparent 50%, var(--arrow) 0), linear-gradient(-45deg, transparent 50%, var(--arrow) 0); background-position: right 14px top 8px, right 10px top 8px; background-size: 4px 4px; background-repeat: no-repeat; }
+/* The list of a select is a round window like the others. Browsers without base-select show their own list */
+@supports (appearance: base-select) {
+  .qa-sim :is(.qa-sim-control, .qiv-select) select, .qa-sim select::picker(select) { appearance: base-select; }
+  .qa-sim select { box-sizing: border-box; min-block-size: 0; align-items: center; overflow: hidden; white-space: nowrap; cursor: pointer; }
+  .qa-sim select::picker-icon { display: none; }
+  .qa-sim select::picker(select) { box-sizing: border-box; margin: 3px 0; padding: 4px; color: var(--sim-text); background: var(--sim-field); border: 1px solid var(--sim-edge); border-radius: var(--sim-round-window); box-shadow: 0 4px 14px rgb(0 0 0 / 0.16); scrollbar-width: thin; }
+  .qa-sim select option { min-block-size: 0; gap: 12px; padding: 4px 6px; font: var(--sim-size)/18px var(--sim-font); color: inherit; background: none; border-radius: var(--sim-round); outline: 0; cursor: pointer; }
+  .qa-sim select option:is(:hover, :focus-visible) { background: var(--sim-caption-end); }
+  .qa-sim select option:checked { background: var(--sim-tint); }
+  .qa-sim select option::checkmark { content: ""; order: 1; flex: none; box-sizing: border-box; width: 16px; height: 16px; margin-left: auto; background: var(--sim-select) var(--check) center / 10px no-repeat; border-radius: 50%; }
+  .qa-sim { --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='white' stroke-width='1.8'%3E%3Cpath d='M1.5 5.2 4 7.7 8.5 2.8'/%3E%3C/svg%3E"); }
+  html.bp6-dark .qa-sim { --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.8'%3E%3Cpath d='M1.5 5.2 4 7.7 8.5 2.8'/%3E%3C/svg%3E"); }
+}
 /* a thin groove and a flat handle, as in the old sliders */
 .qa-sim-slider { position: relative; display: flex; flex: 1; min-width: 40px; }
 .qa-sim-control input[type="range"] { position: relative; flex: 1; min-width: 40px; height: 20px; margin: 0; appearance: none; background: none; }
