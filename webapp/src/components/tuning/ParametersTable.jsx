@@ -200,7 +200,7 @@ const ParameterAbout = ({ checked, catalog, onRename }) => {
       {facts.map((fact, index) => <Fragment key={index}>{index > 0 && <> <span className="qa-params-sep">·</span> </>}{fact}</Fragment>)}
     </div>
     {param.partial && <div className="qa-params-hint qa-params-warning" data-testid="parameters-partial">
-      <Icon icon="warning-sign" size={12}/> {describe_partial(param, catalog.total_tests)}. The others run without it.
+      <Icon icon="warning-sign" size={12}/> {describe_partial(param, catalog.total_tests)}. The others run with each of its values too.
     </div>}
     {errors.length > 0 && <div className="qa-params-hint qa-params-error" data-testid="parameters-refused">
       <Icon icon="error" size={12}/> {errors[0].error}{errors.length > 1 && ` (and ${errors.length - 1} more)`}. {param.readonly ? 'Remove this row' : 'Change it'} to start.

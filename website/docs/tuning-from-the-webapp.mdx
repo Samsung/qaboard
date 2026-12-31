@@ -271,8 +271,8 @@ qa --label int8-nms --tuning '{"score_threshold": 0.3, "nms_iou": 0.5}' batch qu
 ## Describe your parameters {/* #describe-your-parameters */}
 By default people type parameter names in the form as free text. If your entrypoint defines an optional
 `params(context)` function, the form suggests your parameters as people type, shows each one's type, range and current
-value, and doesn't start a batch with values out of the range (the project's own current values are always accepted). `run()` never gets this description. `qa batch`
-reads it when you tune, to give each test [the parameters it has](#parameters-of-some-tests).
+value, and doesn't start a batch with values out of the range (the project's own current values are always accepted). `run()` never gets this
+description, and it doesn't change [which runs start](#parameters-of-some-tests).
 
 When someone picks a batch, QA-Board has `qa batch <batch> --list-params` run for the commit. `qa` groups the
 batch's tests by configuration and calls `params(context)` once per configuration, with the context of its first
@@ -322,19 +322,14 @@ it prints JSON, and on stderr how many parameters each configuration has and wha
 `qa -vv` shows the traceback.
 
 ### Parameters only some tests have {/* #parameters-of-some-tests */}
-A parameter only some configurations have is marked as such in the form, and goes only to their tests: `qa batch` gives
-each test the tuned parameters its `params(context)` describes, and runs the others once without them. With
-`denoise.chroma_sigma: [10, 30]` on 6 night and 6 day tests, the night tests run twice and the day tests once: 18 runs,
-not 24. `qa batch` says which parameters it left out, and of which tests.
+A parameter only some configurations have is marked as such in the form. Its values still go to every test, like all the
+values you try: with `denoise.chroma_sigma: [10, 30]` on 6 night and 6 day tests, 24 runs start, even if the day tests
+ignore it and give the same results twice. To save those runs, choose a batch with only the tests that have the parameter.
 
-- Parameters the hook describes for no test go to every test, since your code may still read them. So do all of them where the hook fails.
-- `qa batch --tuning-search` calls the hook before the first run: once per configuration, and again for each combination of
-  structural values it will run. Keep it fast. The server waits at most 260 seconds for it, an agent 10 minutes, for an
-  answer of at most 20,000 parameters per configuration and 8 MB in all.
-- To let people add a block, describe its version in every configuration, e.g. with `"off"` as the value: only the tests
-  whose configuration describes a parameter get it.
-- It's for `--tuning-search` and the form's **Choose the values**. `qa --tuning` and [automated tunings](/docs/auto-optimization)
-  give their values to every test (with `--tuning-search`, `qa --tuning`'s values follow it too).
+Your code gets values for parameters its configuration doesn't have: ignore them, or let them add what they name.
+
+The server waits at most 260 seconds for the hook, an agent 10 minutes, for an answer of at most 20,000 parameters per
+configuration and 8 MB in all.
 
 ### When it's called {/* #when-params-is-called */}
 **Who calls the hook** is who would run the batch:

@@ -2001,49 +2001,21 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
     # They start together, with the options of the first run, e.g. its concurrency
     jobs = JobGroup(job_options=rerun_job_options(runs_job_options, default_runner_options, explicit_runner_overrides), split_by_job_options=False)
 
-  def parameters_of(run_context) -> dict:
-    """The parameters given to a test of a batch: --tuning's, the region of its input it's about (RunContext.annotation),
-    and which annotations its batch asked for"""
-    return {**ctx.obj['extra_parameters'], **{key: run_context.extra_parameters[key] for key in (INPUT_REGION, INPUT_ANNOTATIONS) if key in run_context.extra_parameters}}
-
-  # tuning parameters the project describes for some tests only go to those tests (params_contract.TunedParameters)
-  tuned_parameters, drawn = None, []
-  if runs is None and tuning_search and tuning_search.get('parameter_search'):
-    hook = getattr(entrypoint_module(config), 'params', None)
-    if callable(hook):
-      from .params_contract import TunedParameters
-      inputs_iter = list(inputs_iter)
-      # (each test of a sampled search draws its own values)
-      drawn = [list(iter_parameters(tuning_search, filetype=filetype, extra_parameters=parameters_of(run_context))) for run_context in inputs_iter]
-      tuned_parameters = TunedParameters(inputs_iter, hook, (
-        (run_context, params) for run_context, combinations in zip(inputs_iter, drawn) for params, _, _ in combinations))
-
   to_notify: list = []
   # What --list and --save-runs print, in order: the jobs we start, and the runs we skip (as --list prints them)
   listed: list = []
   # (batch, input, parameters) of all the runs of these batches, those we skip too
   in_batches: list = []
-  for index, run_context in enumerate(inputs_iter):
+  for run_context in inputs_iter:
     extra_parameters, input_forwarded_args = ctx.obj['extra_parameters'], forwarded_args
     if runs is not None:
       # Each run from --runs-file has its own tuning parameters and forwarded arguments
       extra_parameters = {**ctx.obj['extra_parameters'], **run_context.extra_parameters}
       input_forwarded_args = [*forwarded_args, *extra_parameters.pop('forwarded_args', [])]
     else:
-      extra_parameters = parameters_of(run_context)
-    # a test without a parameter would run once per value: it runs once
-    started_runs: set = set()
-    for tuning_params, tuning_str, tuning_hash in drawn[index] if drawn else iter_parameters(tuning_search, filetype=filetype, extra_parameters=extra_parameters):
-      if tuned_parameters is not None:
-        kept = tuned_parameters.kept(run_context, tuning_params)
-        run_key = json.dumps(kept, sort_keys=True, default=str)
-        if run_key in started_runs:
-          continue
-        started_runs.add(run_key)
-        if kept != tuning_params:
-          from .conventions import pretty_hash
-          tuning_params, tuning_str = kept, json.dumps(kept, sort_keys=True)
-          tuning_hash = pretty_hash(tuning_str)
+      # the region of its input it's about (RunContext.annotation), and which annotations its batch asked for
+      extra_parameters = {**ctx.obj['extra_parameters'], **{key: run_context.extra_parameters[key] for key in (INPUT_REGION, INPUT_ANNOTATIONS) if key in run_context.extra_parameters}}
+    for tuning_params, tuning_str, tuning_hash in iter_parameters(tuning_search, filetype=filetype, extra_parameters=extra_parameters):
       run_context.output_dir = run_output_dir(ctx.obj, run_context, tuning_params, tuning_hash, prefix_outputs_path)
       run_context.extra_parameters = run_parameters(tuning_params, input_forwarded_args)
       in_batches.append((run_context.batch, run_context.rel_input_path.as_posix(), run_context.extra_parameters))

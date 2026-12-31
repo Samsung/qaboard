@@ -127,7 +127,7 @@ No test compares these:
 - **Levels applied to images' tiles**, the same tone in the same order: `backend/backend/api/value_tiles.py` / `webapp/src/image-viewer/adjustments.js`.
 - **Parameters projects describe** (`params(context)`): the contract is `qaboard/params_contract.py`, for `qa batch --list-params`, the
   server (`api/tuning_params.py`, `params_answers.py`) and agents (`qaboard/agent.py` / `backend/backend/params_agents.py`), read by
-  `webapp/src/components/tuning/params.js`. How many runs a tuning starts: `TunedParameters` / `count_partial_runs`. Example: `examples/tuning-params`.
+  `webapp/src/components/tuning/params.js`. Example: `examples/tuning-params`.
 
 ## Design docs, to-do lists
 - Design: `docs/design/` (ingest/upload/SDK, people's pages, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management, a host for users' files, smart search of inputs, inputs in buckets, robots' recordings...), `docs/rfcs/`

@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from qaboard.params_contract import (
-  TunedParameters, check_answer, check_description, describe, group_by_configuration, has_params_hook, likely_mistakes, read_description,
+  check_answer, check_description, describe, group_by_configuration, has_params_hook, likely_mistakes, read_description,
 )
 
 EXAMPLE = Path(__file__).resolve().parent.parent / 'examples' / 'tuning-params'
@@ -209,105 +209,6 @@ class TestDescribe(unittest.TestCase):
     self.assertEqual(describe([context(["a"])], None), {"version": 1, "available": False, "configurations": [], "warnings": []})
 
 
-class TestTunedParameters(unittest.TestCase):
-  """Tuning parameters go only to the tests that have them"""
-  def hook(self, context):
-    if context.configurations == ["broken"]:
-      raise ValueError("oops")
-    version = context.extra_parameters.get("A.__Version__", "1.0")
-    params = [{"key": "A.__Version__", "type": "Categorical", "value": version, "categories": ["1.0", "2.0"], "structural": True},
-              {"key": "A.gain", "type": "Real", "value": 1}]
-    if "night" in context.configurations or version == "2.0":
-      params.append({"key": "A.sigma", "type": "Real", "value": 2})
-    return {"version": 1, "params": params}
-
-  def test_leaves_out_what_a_test_does_not_have(self):
-    tuned = TunedParameters([context(["base"]), context(["base", "night"])], self.hook)
-    self.assertEqual(tuned.kept(context(["base"]), {"A.gain": 2, "A.sigma": 3}), {"A.gain": 2})
-    self.assertEqual(tuned.kept(context(["base", "night"]), {"A.gain": 2, "A.sigma": 3}), {"A.gain": 2, "A.sigma": 3})
-
-  def test_parameters_described_nowhere_go_everywhere(self):
-    tuned = TunedParameters([context(["base"]), context(["base", "night"])], self.hook)
-    self.assertEqual(tuned.kept(context(["base"]), {"threshold": 2}), {"threshold": 2})
-
-  def test_structural_values_can_add_parameters(self):
-    tuned = TunedParameters([context(["base"]), context(["base", "night"])], self.hook)
-    self.assertEqual(tuned.kept(context(["base"]), {"A.__Version__": "2.0", "A.sigma": 3}), {"A.__Version__": "2.0", "A.sigma": 3})
-
-  def test_values_of_a_combination_do_not_reach_the_next_ones(self):
-    # `qa batch` puts each combination in its tests' contexts
-    test = context(["base"], {"kept": 1})
-    seen = []
-    tuned = TunedParameters([test], lambda c: seen.append(dict(c.extra_parameters)) or self.hook(c))
-    for version in ("2.0", "1.0"):
-      test.extra_parameters = {"kept": 1, "A.__Version__": version, "A.gain": 9}
-      tuned.kept(test, {"A.__Version__": version, "A.gain": 9})
-    self.assertEqual(seen, [{"kept": 1}, {"kept": 1, "A.__Version__": "2.0"}, {"kept": 1, "A.__Version__": "1.0"}])
-
-  def test_what_a_test_gets_does_not_depend_on_the_tests_before(self):
-    # A.sigma only exists with another version, tried after this one
-    combinations = [{"A.__Version__": version, "A.sigma": 3} for version in ("1.0", "2.0")]
-    tuned = TunedParameters([context(["base"])], self.hook, [(context(["base"]), c) for c in combinations])
-    for _ in range(2):
-      self.assertEqual([tuned.kept(context(["base"]), c) for c in combinations], [{"A.__Version__": "1.0"}, combinations[1]])
-
-  def test_structural_values_can_add_structural_parameters(self):
-    def hook(ctx):
-      mode, algo = ctx.extra_parameters.get("mode"), ctx.extra_parameters.get("algo")
-      return {"version": 1, "params": [
-        {"key": "mode", "type": "String", "value": "A", "structural": True},
-        *([{"key": "algo", "type": "String", "value": "x", "structural": True}] if mode == "B" else []),
-        *([{"key": "k", "type": "Integer", "value": 1}] if mode == "B" and algo == "y" else []),
-      ]}
-    tuned = TunedParameters([context(["base"])], hook, [(context(["base"]), {"mode": mode, "algo": algo, "k": 5}) for mode in "AB" for algo in "xy"])
-    kept = lambda mode, algo: tuned.kept(context(["base"]), {"mode": mode, "algo": algo, "k": 5})
-    self.assertEqual(kept("B", "y"), {"mode": "B", "algo": "y", "k": 5})
-    self.assertEqual(kept("B", "x"), {"mode": "B", "algo": "x"})
-    self.assertEqual(kept("A", "y"), {"mode": "A"})
-
-  def test_configurations_a_tuning_adds(self):
-    # RunContext.configs has them, after the test's own
-    hook = lambda c: self.hook(context([*c.configurations, *c.extra_parameters.get("_configs", [])], c.extra_parameters))
-    tuned = TunedParameters([context(["base"]), context(["base", "night"])], hook)
-    params = {"_configs": ["night"], "A.sigma": 3}
-    self.assertEqual(tuned.kept(context(["base"]), params), params)
-    self.assertEqual(tuned.kept(context(["base"]), {"A.sigma": 3}), {})
-
-  def test_asks_only_about_what_runs(self):
-    calls = []
-    def hook(c):
-      calls.append(dict(c.extra_parameters))
-      return {"version": 1, "params": [{"key": f"v{i}", "type": "Integer", "value": 0, "structural": True} for i in range(4)]}
-    drawn = [(context(["base"]), {f"v{i}": n for i in range(4)}) for n in range(5)]  # a sample of a 6^4 grid
-    tuned = TunedParameters([context(["base"])], hook, drawn)
-    for test, params in drawn:
-      self.assertEqual(tuned.kept(test, params), params)
-    self.assertEqual(len(calls), 1 + 5)
-
-  def test_mistakes_in_the_answer_do_not_drop_values(self):
-    # described, but not as the contract says: the form doesn't show it, its tests still have it
-    def hook(ctx):
-      kind = "Float" if ctx.configurations == ["night"] else "Real"
-      return None if ctx.configurations == ["nothing"] else {"version": 1, "params": [{"key": "gain", "type": kind, "value": 1}]}
-    with mock.patch('qaboard.params_contract.ui.warning') as warning:
-      tuned = TunedParameters([context([c]) for c in ("day", "night", "nothing")], hook)
-    for configuration in ("day", "night", "nothing"):
-      self.assertEqual(tuned.kept(context([configuration]), {"gain": 2}), {"gain": 2})
-    self.assertEqual(len(warning.call_args_list), 2)
-
-  def test_says_once_what_it_leaves_out(self):
-    tuned = TunedParameters([context(["base"]), context(["base", "night"])], self.hook)
-    with mock.patch('qaboard.params_contract.ui.warning') as warning:
-      for sigma in (1, 2):
-        tuned.kept(context(["base"]), {"A.sigma": sigma})
-    self.assertEqual(warning.call_count, 1)
-    self.assertIn("A.sigma: not given to the tests of ['base']", warning.call_args[0][0])
-
-  def test_where_params_fails_tests_get_everything(self):
-    tuned = TunedParameters([context(["broken"]), context(["base", "night"])], self.hook)
-    self.assertEqual(tuned.kept(context(["broken"]), {"A.sigma": 3}), {"A.sigma": 3})
-
-
 class TestExampleProject(unittest.TestCase):
   """`qa batch --list-params` in examples/tuning-params, in a copy (its runs stay out of the checkout)"""
   @classmethod
@@ -351,14 +252,6 @@ class TestExampleProject(unittest.TestCase):
     base = described["configurations"][0]
     self.assertIn("denoise.chroma_sigma", {p["key"] for p in base["params"]})
 
-  def test_a_version_and_a_parameter_only_it_has(self):
-    # whatever the order of the values, each version's tests all get the same parameters
-    for versions in (["1.1.0", "1.2.0"], ["1.2.0", "1.1.0"]):
-      search = json.dumps({"parameter_search": {"denoise.__Version__": versions, "denoise.chroma_sigma": [10, 30]}})
-      runs = self.qa('batch', 'night_tests', '--list', '--tuning-search', search)
-      # 12 tests: 1.2.0 with 2 values, 1.1.0 once
-      self.assertEqual(len(runs), 12 * 3)
-
   def test_an_entrypoint_that_fails_to_import_is_not_a_project_without_a_hook(self):
     main = self.root / 'qa' / 'main.py'
     source = main.read_text()
@@ -368,11 +261,6 @@ class TestExampleProject(unittest.TestCase):
         self.qa('batch', 'night_tests', '--list-params')
     finally:
       main.write_text(source)
-
-  def test_configurations_a_tuning_adds(self):
-    # night.yaml gives the day tests chroma_sigma: each test gets both values
-    search = '{"parameter_search": {"denoise.chroma_sigma": [10, 30]}}'
-    self.assertEqual(len(self.qa('batch', 'night_tests', '--list', '--tuning-search', search, tuning='["night.yaml"]')), 12 * 2)
 
   def test_refuses_what_it_would_ignore(self):
     for args, message in ((['nope'], '"nope" is not a batch'), (['smoke', '--commit', 'HEAD'], "doesn't go with --commit")):
@@ -384,11 +272,12 @@ class TestExampleProject(unittest.TestCase):
     runs = self.qa('batch', 'smoke', '--list', '--params', 'foo')
     self.assertEqual(runs[0]["extra_parameters"]["forwarded_args"], ["--params", "foo"])
 
-  def test_tuning_a_parameter_only_some_tests_have(self):
+  def test_every_test_gets_every_value(self):
+    # also the day tests, which don't describe chroma_sigma: params() is only a menu, like for `qa --tuning` and `qa optimize`
     search = json.dumps({"parameter_search": {"denoise.chroma_sigma": [10, 30], "denoise.strength": [0.5]}})
-    runs = self.qa('batch', 'night_tests', '--tuning-search', search, '--json', as_json=False)
-    runs = json.loads(runs.stdout)["runs"]
-    tuned = sorted(json.dumps([r["configurations"], r["extra_parameters"]], sort_keys=True) for r in runs)
-    # the night tests run with each value, the others once, without it
-    self.assertEqual(len(runs), 6 * 2 + 6)
-    self.assertEqual(tuned.count(json.dumps([["base.yaml"], {"denoise.strength": 0.5}], sort_keys=True)), 6)
+    runs = json.loads(self.qa('batch', 'night_tests', '--tuning-search', search, '--json', as_json=False).stdout)["runs"]
+    self.assertEqual(len(runs), 12 * 2)
+    for configurations in (["base.yaml"], ["base.yaml", "night.yaml"]):
+      sigmas = sorted(r["extra_parameters"]["denoise.chroma_sigma"] for r in runs if r["configurations"] == configurations)
+      self.assertEqual(sigmas, [10] * 6 + [30] * 6)
+    self.assertEqual({r["is_failed"] for r in runs}, {False})

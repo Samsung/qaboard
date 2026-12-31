@@ -38,7 +38,7 @@ import { template as optimize_template, parse as parse_optimize, check as check_
 import Learn from './learn'
 import BatchPicker, { parse_selection, useBatches } from './BatchPicker'
 import ParametersTable from './ParametersTable'
-import { refused_values, count_partial_runs, with_options } from './params'
+import { refused_values, with_options } from './params'
 import { ParamsStatus, useProjectParams } from './ProjectParams'
 import StartFrom from './StartFrom'
 import { model_from_text, model_from_parameters, model_to_parameters, model_to_text, count_combinations, count_runs, is_code, with_code_result } from './model'
@@ -452,11 +452,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const { tests } = selected_group_info;
   // the server can't list the tests without running the project's code (its own iter_inputs): `qa batch` will
   const unlisted = !!selected_group_info.unlisted;
-  const { combinations, runs: every_test_runs } = count_runs({ combinations: all_combinations, tests: tests.length, search_type, n_iter: search_options?.n_iter });
-  // parameters only some tests have: the others run once, without them
-  const partial_runs = search_type === 'optimize' ? null : count_partial_runs(catalog, model.sets, { tests: tests.length, total: every_test_runs, search_type });
-  const total_runs = partial_runs?.runs ?? every_test_runs;
-  const up_to = partial_runs?.up_to ? 'up to ' : '';
+  const { combinations, runs: total_runs } = count_runs({ combinations: all_combinations, tests: tests.length, search_type, n_iter: search_options?.n_iter });
   const invalid = combinations === null;
 
 
@@ -553,7 +549,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
         </div>
       </>}
     {grid_space && refused.length === 0 && <Callout icon="predictive-analysis" style={{ marginTop: 10 }} data-testid="tuning-suggest-auto">
-      <strong>{combinations} combinations{tests.length > 0 && <>, {up_to}{total_runs} runs</>}.</strong> An automated tuning could search the same ranges with
+      <strong>{combinations} combinations{tests.length > 0 && <>, {total_runs} runs</>}.</strong> An automated tuning could search the same ranges with
       about {grid_space.evaluations} evaluations{tests.length > 0 && <> ({grid_space.evaluations * tests.length} runs)</>}, and try the values in between: it needs a metric to improve. <Learn topic="search"/>
       <div style={{ marginTop: 6 }}>
         <Button size="small" intent={Intent.PRIMARY} icon="predictive-analysis" text="Search these ranges automatically" onClick={searchGridAutomatically}/>
@@ -796,15 +792,11 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
             : unlisted
               ? <><strong>{combinations} combination{combinations === 1 ? '' : 's'}</strong> <span className={Classes.TEXT_MUTED}>on each test: QA-Board can't count the tests here</span></>
               : <>
-                {up_to}<strong>{total_runs} run{total_runs === 1 ? '' : 's'}</strong>{' '}{total_runs > MAX_RUNS && '(' + MAX_RUNS + ' max.) '}
+                <strong>{total_runs} run{total_runs === 1 ? '' : 's'}</strong>{' '}{total_runs > MAX_RUNS && '(' + MAX_RUNS + ' max.) '}
                 <span className={Classes.TEXT_MUTED}>
                   {tests.length === 0
                     ? '— no tests chosen yet'
-                    : up_to
-                      ? `= ${tests.length} test${tests.length === 1 ? '' : 's'} × ${combinations} combination${combinations === 1 ? '' : 's'} at most: the same run starts once`
-                    : partial_runs !== null
-                      ? `(not ${tests.length} × ${combinations}: each test runs only with the parameters it has)`
-                      : `= ${tests.length} test${tests.length === 1 ? '' : 's'} × ${combinations} combination${combinations === 1 ? '' : 's'}`}
+                    : `= ${tests.length} test${tests.length === 1 ? '' : 's'} × ${combinations} combination${combinations === 1 ? '' : 's'}`}
                 </span>
               </>}
       </div>
@@ -820,7 +812,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
           icon="play"
           intent={search_type !== "optimize" ? (counting || total_runs < 1000 ? Intent.PRIMARY : Intent.DANGER) : Intent.PRIMARY}
         >
-          {search_type === "optimize" ? "Start automated tuning" : (!unlisted && !counting && Number.isFinite(total_runs) && total_runs > 0) ? `Start ${up_to}${total_runs} run${total_runs === 1 ? '' : 's'}` : "Start runs"}
+          {search_type === "optimize" ? "Start automated tuning" : (!unlisted && !counting && Number.isFinite(total_runs) && total_runs > 0) ? `Start ${total_runs} run${total_runs === 1 ? '' : 's'}` : "Start runs"}
         </Button>
       </div>
       {(hint || (email_notifications && search_type !== "optimize")) && <div className={`qa-tuning-hint ${Classes.TEXT_MUTED}`}>

@@ -118,8 +118,6 @@ What each section means: [README.md](README.md).
   matching is shared with `qa gate` and `qa mcp` (`matching/match.js`, `backend/backend/compare.py`): decide for all. [M, behaviour]
 
 ### Pages and viewers
-- **The runs a tuning starts are counted twice**, by `qa batch` and `count_partial_runs` (`components/tuning/params.js`): where they
-  can't agree the form says "up to". Ask `qa batch --list` for the count instead? It takes the time of a `get_group`. [M]
 - **The commit page's "At a glance" box moves the results down when it arrives** (`pointOfView/PointOfView.jsx`): the page
   shows without waiting for it, on purpose. Waiting with the reference (`useIsOpening`, up to a second) would keep the
   page still, and show the results later; keeping its room empty meanwhile would be wrong when there's nothing to say. [S]

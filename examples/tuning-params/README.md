@@ -16,4 +16,4 @@ qa batch night_tests             # runs the pipeline on 6 scenes, with 2 configu
 
 - `blocks/*.yaml` declare each block's parameters: type, range, default, and its versions. `configs/*.yaml` set values.
 - `params()` answers from those files. Your project can read its own headers, schemas or registers instead.
-- `denoise.chroma_sigma` only exists in the night configuration: tuning it runs the day tests once, without it.
+- `denoise.chroma_sigma` only exists in the night configuration: the form says so. The day tests also run with each value you try, and ignore it.

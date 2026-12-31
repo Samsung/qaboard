@@ -5,7 +5,7 @@
  */
 import { useState } from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import { catalog_from, check_row, count_partial_runs, describe_configuration, describe_current, describe_partial, describe_source, describe_type, matching_params, refused_values, structural_changes, suggest_values, with_options, no_catalog } from '../params';
+import { catalog_from, check_row, describe_configuration, describe_current, describe_partial, describe_source, describe_type, matching_params, refused_values, structural_changes, suggest_values, with_options, no_catalog } from '../params';
 import { check_value, parse_value, typed_value } from '../values';
 import { ParametersTable } from '../ParametersTable';
 import { row } from '../model';
@@ -74,39 +74,10 @@ describe('the catalog of parameters', () => {
     expect(catalog.params.get('denoise.strength').partial).toBe(null);
   });
 
-  const rows = (...pairs) => pairs.map(([key, values]) => ({ ...row(key), values }));
-
-  it('counts the runs when tests get only the parameters they have', () => {
-    // night tests: 2 × 2 values; the others: 2 values of strength only
-    expect(count_partial_runs(catalog, [rows(['denoise.chroma_sigma', [10, 30]], ['denoise.strength', [0.4, 0.5]])], { tests: 12, total: 48 }))
-      .toEqual({ runs: 6 * 4 + 6 * 2, up_to: false });
-    // nothing partial: the usual count
-    expect(count_partial_runs(catalog, [rows(['denoise.strength', [0.4, 0.5]])], { tests: 12, total: 24 })).toBe(null);
-    expect(count_partial_runs(catalog, [rows(['denoise.__Version__', ['1.2.0']], ['denoise.strength', [0.4, 0.5]])], { tests: 12, total: 24 })).toBe(null);
-  });
-
-  it('says "up to" when only qa batch can tell how many runs start', () => {
-    const chroma = rows(['denoise.chroma_sigma', [10, 30]]);
-    const up_to = total => ({ runs: total, up_to: true });
-    // another list of tests, a sampler, several sets, code
-    expect(count_partial_runs(catalog, [chroma], { tests: 7, total: 14 })).toEqual(up_to(14));
-    expect(count_partial_runs(catalog, [chroma], { tests: 12, total: 60, search_type: 'sampler' })).toEqual(up_to(60));
-    expect(count_partial_runs(catalog, [chroma, chroma], { tests: 12, total: 48 })).toEqual(up_to(48));
-    expect(count_partial_runs(catalog, null, { tests: 12, total: 48 })).toEqual(up_to(48));
-    // a value written twice, an answer on its way
-    const strength = values => [rows(['denoise.strength', values])];
-    expect(count_partial_runs({ ...catalog, updating: true }, strength([0.4]), { tests: 12, total: 12 })).toEqual(up_to(12));
-    expect(count_partial_runs(catalog, strength([0.4, 0.4]), { tests: 12, total: 24 })).toEqual(up_to(24));
-    // each version may have other parameters
-    expect(count_partial_runs(catalog, [rows(['denoise.__Version__', ['1.1.0', '1.2.0']], ['denoise.chroma_sigma', [10, 30]])], { tests: 12, total: 48 })).toEqual(up_to(48));
-    expect(count_partial_runs(no_catalog, [chroma], { tests: 12, total: 24 })).toBe(null);
-  });
-
-  it('gives every parameter to the tests whose params() fails, like qa batch', () => {
+  it('does not call a parameter partial when some tests\' params() fails', () => {
     const [day, night] = answer.configurations;
     const failed = catalog_from({ ...answer, configurations: [{ configs: day.configs, tests: 6, params: [], error: 'ValueError' }, night] });
     expect(failed.params.get('denoise.chroma_sigma').partial).toBe(null);
-    expect(count_partial_runs(failed, [rows(['denoise.chroma_sigma', [10, 30]])], { tests: 12, total: 24 })).toBe(null);
   });
 
   it('without a hook, or nothing picked', () => {
@@ -261,7 +232,7 @@ describe('the table, with the project\'s parameters', () => {
     expect(screen.getByTestId('parameters-unknown')).toHaveTextContent('Did you mean');
     fireEvent.click(within(screen.getByTestId('parameters-unknown')).getByRole('button'));
     expect(screen.getAllByRole('combobox', { name: 'Parameter name' })[1]).toHaveValue('sharpen.gain');
-    expect(screen.getByTestId('parameters-partial')).toHaveTextContent('Only in 6 tests of 12 (base.yaml + night.yaml). The others run without it.');
+    expect(screen.getByTestId('parameters-partial')).toHaveTextContent('Only in 6 tests of 12 (base.yaml + night.yaml). The others run with each of its values too.');
   });
 
   it('keeps suggesting the values not chosen yet', () => {

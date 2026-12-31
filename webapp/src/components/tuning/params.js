@@ -2,7 +2,6 @@
 // `qa batch --list-params` and POST /api/v1/tests/params (qaboard/params_contract.py).
 // The answer has one list per configuration of the batch's tests; the form shows one catalog, merged by key.
 import { closest_name } from './batchSearch';
-import { filled_rows } from './model';
 import { check_value } from './values';
 import { is_object } from '../../utils/types';
 import { plural } from '../../utils/plural';
@@ -45,7 +44,7 @@ const widest = (a, b) => ({
  * The answer, merged by key: {available, total_tests, configurations: [{label, tests, configs, error}], warnings, errors,
  * params: Map(key => {key, type, min, max, categories, shape, default, description, path, readonly, structural,
  *   values: [{value, tests, configs: [label], sources: [source]}], tests, partial: [labels] | null})}.
- * A parameter some configurations don't have is `partial`: tuning it applies to their tests only.
+ * A parameter some configurations don't have is `partial`: the form says so, since the other tests get its values too.
  */
 export const catalog_from = answer => {
   if (!answer?.available) return { ...no_catalog, warnings: answer?.warnings ?? [] };
@@ -71,7 +70,7 @@ export const catalog_from = answer => {
       params.set(p.key, known);
     }
   });
-  // where params() fails, tests get every parameter (params_contract.TunedParameters)
+  // (where params() fails, we don't know which parameters the tests have)
   const failed_tests = configurations.reduce((sum, c) => sum + (c.error ? c.tests : 0), 0);
   for (const p of params.values()) {
     p.partial = p.tests + failed_tests < total_tests ? p.configurations : null;
@@ -232,40 +231,4 @@ export const structural_changes = (catalog, sets) => {
     if (param?.structural && row.values?.length === 1 && !check_value(row.values[0], param)) changes[param.key] = option_of(param, row.values[0]);
   }
   return changes;
-};
-
-/**
- * How many runs start when some parameters exist only in some tests: `qa batch` gives each test only the parameters it
- * has, and doesn't repeat it for the values of the others (params_contract.TunedParameters). `total`: the usual count
- * (tests × combinations), never less than what starts.
- * {runs, up_to}: `up_to` when only `qa batch` can tell, as it asks the project again for each structural value, and runs
- * once what several sets or samples have in common. null when nothing changes the usual count.
- */
-export const count_partial_runs = (catalog, sets, { tests, total, search_type = 'grid' }) => {
-  if (!catalog.available || !Number.isFinite(total)) return null;
-  const params = [...catalog.params.values()];
-  const up_to = { runs: total, up_to: true };
-  // code: we don't know which parameters it gives
-  if (!sets) return params.some(p => p.partial || p.structural) ? up_to : null;
-  const filled = sets.map(filled_rows).filter(rows => rows.length > 0);
-  const rows = filled.flat().map(r => ({ ...r, param: catalog.params.get(r.key.trim()) }));
-  const partial = rows.some(r => r.param?.partial);
-  const structural = rows.filter(r => r.param?.structural);
-  // (a name this version of a block doesn't have may be one of another version)
-  if (structural.length > 0 && (partial || filled.length > 1 || structural.some(r => r.values.length > 1) || rows.some(r => !r.param))) return up_to;
-  // the same values in two sets run once
-  const overlap = filled.some((a, i) => filled.slice(i + 1).some(b => a.length === b.length && a.every(r =>
-    b.some(o => o.key.trim() === r.key.trim() && o.values.some(v => r.values.some(w => same(v, w)))))));
-  if (overlap) return up_to;
-  // written twice in the text: also runs once
-  const repeated = rows.some(r => r.values.some((v, i) => r.values.slice(0, i).some(w => same(v, w))));
-  if (repeated || catalog.updating) return up_to;
-  if (!partial) return null;
-  if (filled.length > 1 || search_type !== 'grid' || catalog.total_tests !== tests) return up_to;
-  const has = (configuration, r) => configuration.error || !r.param?.partial || r.param.partial.includes(configuration.label);
-  return {
-    runs: catalog.configurations.reduce((sum, configuration) => sum + configuration.tests *
-      rows.filter(r => has(configuration, r)).reduce((product, r) => product * r.values.length, 1), 0),
-    up_to: false,
-  };
 };

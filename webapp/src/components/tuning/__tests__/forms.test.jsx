@@ -342,6 +342,22 @@ describe('TuningForm', () => {
       vi.restoreAllMocks();
     });
 
+    it('counts every value on every test, also of parameters only some tests have', async () => {
+      usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp', selected_group: 'night_tests', parameter_search: '{"sigma": [10, 30]}' });
+      vi.spyOn(globalThis, 'fetch').mockImplementation(url => url.startsWith('/api/v1/tests/group?')
+        ? json({ tests: [{ input_path: 'a.jpg', configurations: ['day'] }, { input_path: 'a.jpg', configurations: ['night'] }] })
+        : json({ version: 1, available: true, warnings: [], configurations: [
+          { configs: ['day'], tests: 1, params: [{ key: 'gain', type: 'Real', value: 1 }] },
+          { configs: ['night'], tests: 1, params: [{ key: 'gain', type: 'Real', value: 1 }, { key: 'sigma', type: 'Real', value: 20 }] },
+        ] }));
+      renderWithProviders(
+        <TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>,
+        { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} },
+      );
+      expect(await screen.findByTestId('parameters-partial', {}, { timeout: 3000 })).toHaveTextContent('Only in 1 test of 2 (night)');
+      expect(screen.getByText('Start 4 runs')).toBeInTheDocument();
+    });
+
     it('asks the project for its parameters once people stop choosing batches', async () => {
       usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp' });
       vi.useFakeTimers();
