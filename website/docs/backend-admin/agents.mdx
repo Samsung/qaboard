@@ -221,7 +221,7 @@ qaboard-agent:
     - if: $QABOARD_AGENT == "1"
   script:
     - pip install qaboard
-    - qa agent run --once --repos "$CI_SERVER_HOST/$CI_PROJECT_PATH" --clone-url "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/{path}.git"
+    - qa agent run --once --repos "$CI_SERVER_HOST/$CI_PROJECT_PATH" --clone-url "${CI_SERVER_PROTOCOL}://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_FQDN}/{path}.git"
   variables:
     QABOARD_URL: https://qaboard.example.com
     # QABOARD_AGENT_TOKEN: a masked CI/CD variable of the project, with an agent's token

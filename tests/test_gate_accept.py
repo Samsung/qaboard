@@ -1,5 +1,5 @@
 """
-Tests of `/qa accept` (qaboard/gate_accept.py, and gate_forges.py, which reads GitHub), attacks first: whoever can comment, and
+Tests of `/qa accept` (qaboard/gate/accept.py, and gate/forges.py, which reads GitHub), attacks first: whoever can comment, and
 whoever writes the commit, tries to have a regression accepted that nobody agreed to.
 """
 import json
@@ -17,13 +17,13 @@ from unittest import mock
 
 import yaml
 
-from qaboard import gate_accept, gate_forges
-from qaboard.gate_accept import CannotAccept, check_names, covers, find_commands, plain_text, quoted_name, read_command, read_limit, write_limit, write_number
-from qaboard.gate_checks import own_branch, rules_changes
-from qaboard.gate_config import GateConfigError, parse_config
-from qaboard.gate_report import json_safe, render_markdown, render_text, status_description
+from qaboard.gate import accept as gate_accept, forges as gate_forges
+from qaboard.gate.accept import CannotAccept, check_names, covers, find_commands, plain_text, quoted_name, read_command, read_limit, write_limit, write_number
+from qaboard.gate.checks import own_branch, rules_changes
+from qaboard.gate.config import GateConfigError, parse_config
+from qaboard.gate.report import json_safe, render_markdown, render_text, status_description
 
-from .test_gate import REF_SHA, SHA, FakeSession, TestGateCommand as GateCommand, gate_module
+from .test_gate import REF_SHA, SHA, Answers, FakeSession, TestGateCommand as GateCommand, gate_module
 from .test_gate_like_with_like import changed, comparison, reference_runs, run
 
 QA_GATE, SET_UP = GateCommand.qa_gate, GateCommand.setUp
@@ -67,7 +67,7 @@ def decide(new, ref, rules, session=None, answer=None, env=PULL_REQUEST, subproj
   result = gate_module().run_gate(config, 'kitefin/camera-isp', SHA, fetch, {}, 'http://localhost:5151')
   if session is not None:
     with mock.patch.dict(os.environ, env, clear=True), mock.patch('requests.Session', return_value=session), mock.patch('time.sleep'):
-      gate_forges.read_acceptances(result, config, 'o/r', subproject)
+      gate_forges.read_acceptances('github', result, config, 'o/r', subproject)
   return result
 
 
@@ -126,7 +126,7 @@ class TestTheFlow(Worse):
     self.assertEqual(commands_of(result), ['/qa accept psnr up to 10%: <why>'])
 
   def junit(self, result):
-    from qaboard.gate_junit import junit_report
+    from qaboard.gate.junit import junit_report
     report = junit_report(result).decode()
     self.assertIn('failures="0"', report)
     return report
@@ -455,7 +455,7 @@ class TestWho(Worse):
       result = self.decide(session=github([comment(self.COMMAND, author_association='OWNER')], permissions={'alice': permission} if permission else {'alice': ''}))
       self.assertEqual(result['verdict'], verdict, permission)
       if verdict == 'fail':
-        self.assertEqual(refused(result), ["they can't write to this repository"])
+        self.assertEqual(refused(result), ["they can't write to the repository"])
 
   def test_untrusted_comments(self):
     for changes in ({'user': BOT}, {'user': {**ALICE, 'type': 'Organization'}}, {'user': None}, {'user': {}}, {'performed_via_github_app': {'slug': 'claude'}},
@@ -582,7 +582,7 @@ class TestAnotherCheck(Worse):
     """The result when the server says `answer`, and alice `line`"""
     result = gate_module().run_gate(config, 'kitefin/camera-isp', SHA, lambda label, reference=None: (answer, None), {}, 'http://localhost:5151')
     with mock.patch.dict(os.environ, PULL_REQUEST, clear=True), mock.patch('requests.Session', return_value=github([comment(line)])):
-      gate_forges.read_acceptances(result, config, 'o/r')
+      gate_forges.read_acceptances('github', result, config, 'o/r')
     return result
 
   def test_a_commit_that_changes_its_rules(self):
@@ -801,6 +801,149 @@ class TestGitHub(Worse):
       self.assertIsNone(result['acceptances']['refused'][0]['url'])
 
 
+GITLAB = 'https://gitlab.example.com/api/v4'
+GITLAB_PROJECT = f'{GITLAB}/projects/5'
+GITLAB_PUSH = {'GITLAB_ACCESS_TOKEN': 'glpat-0123456789', 'CI_API_V4_URL': GITLAB, 'CI_PROJECT_ID': '5', 'CI_COMMIT_BRANCH': 'feature'}
+GITLAB_PIPELINE = {'GITLAB_ACCESS_TOKEN': 'glpat-0123456789', 'CI_API_V4_URL': GITLAB, 'CI_PROJECT_ID': '5', 'CI_MERGE_REQUEST_IID': '7'}
+OURS = {'id': 70, 'iid': 7, 'state': 'opened', 'sha': SHA, 'target_branch': 'main', 'author': {'id': 1}, 'merge_commit_sha': None, 'squash_commit_sha': None}
+
+
+def note(body, user=ALICE, id=100, **more):
+  return {'id': f'gid://gitlab/Note/{id}', 'body': body, 'url': f'https://gitlab.example.com/g/p/-/merge_requests/7#note_{id}', 'system': False,
+          'createdAt': f'2026-12-01T10:00:{id % 60:02}Z', 'lastEditedBy': None, 'maxAccessLevelOfAuthor': 'Developer',
+          'author': {'id': f"gid://gitlab/User/{user['id']}", 'username': user['login'], 'bot': user['type'] == 'Bot'}, **more}
+
+
+def notes(*nodes, after=None):
+  return {'data': {'mergeRequest': {'notes': {'pageInfo': {'hasNextPage': bool(after), 'endCursor': after}, 'nodes': list(nodes)}}}}
+
+
+def gitlab(comments=(), mr=OURS, mrs=None, roles=None, branches=None, **routes):
+  """GitLab's answers. main is protected, only maintainers merge into it: Bob is one, Alice a developer, Mallory isn't a member"""
+  roles = {1: 30, 2: 40, 3: 404, 4: 40, **(roles or {})}
+  branches = {'main': (True, False), 'develop': (False, False), **(branches or {})}
+  return FakeSession({
+    ('GET', f'{GITLAB_PROJECT}/merge_requests/7'): mr, ('GET', f'{GITLAB_PROJECT}/repository/commits/{SHA}/merge_requests'): [mr] if mrs is None else mrs,
+    ('POST', 'https://gitlab.example.com/api/graphql'): notes(*comments),
+    **{('GET', f'{GITLAB_PROJECT}/members/all/{id}'): role if role == 404 else {'id': id, 'state': 'active', 'access_level': role} for id, role in roles.items()},
+    **{('GET', f"{GITLAB_PROJECT}/repository/branches/{name.replace('/', '%2F')}"): {'protected': protected, 'developers_can_merge': developers} for name, (protected, developers) in branches.items()},
+    **routes,
+  })
+
+
+class TestGitLab(Worse):
+  COMMAND = '/qa accept psnr up to 5%: the denoiser needs it'
+
+  def accept(self, *comments, session=None, env=GITLAB_PIPELINE, new=None, **kwargs):
+    self.session = session or gitlab(comments)
+    result = decide(new or self.worse, self.ref, [MEDIAN], **kwargs)
+    with mock.patch.dict(os.environ, env, clear=True), mock.patch('qaboard.gate.forges.credentials_stay_on_host', return_value=self.session), mock.patch('time.sleep'):
+      config = parse_config({'project': {'reference_branch': 'main'}, 'gate': {'rules': [MEDIAN], **kwargs}})
+      gate_forges.read_acceptances('gitlab', result, config, 'g/p')
+    return result
+
+  def test_propose_and_accept(self):
+    result = self.accept()
+    self.assertEqual((result['verdict'], commands_of(result)), ('fail', ['/qa accept psnr up to 5%: <why>']))
+    for text in (render_text(result), render_markdown(result)):
+      self.assertIn("someone who can merge into the target branch can accept it: comment on !7 with its line, and say why. Then run the gate's job again.", text)
+    result = self.accept(note(self.COMMAND, {**BOB, 'login': 'bob.smith'}))
+    self.assertEqual((result['verdict'], statuses(result)), ('pass', ['accepted']))
+    self.assertEqual(result['batches'][0]['checks'][0]['accepted'], {'by': 'bob.smith', 'reason': 'the denoiser needs it', 'direction': 'up', 'up_to': '5%',
+                                                                     'url': 'https://gitlab.example.com/g/p/-/merge_requests/7#note_100', 'at': '2026-12-01T10:00:40Z'})
+    self.assertEqual(self.accept(note(self.COMMAND, BOB), new=changed(self.ref, 0.9))['verdict'], 'fail')
+
+  def test_who_can_merge(self):
+    """Those who can merge into the target branch, now"""
+    for branch, user, verdict in ((('main', (True, False)), BOB, 'pass'), (('main', (True, False)), ALICE, 'fail'), (('main', (True, True)), ALICE, 'pass'),
+                                  (('main', (False, False)), ALICE, 'pass'), (('main', (False, False)), MALLORY, 'fail'), (('main', (True, True)), MALLORY, 'fail')):
+      result = self.accept(session=gitlab([note(self.COMMAND, user)], branches=dict([branch])))
+      self.assertEqual(result['verdict'], verdict, (branch, user))
+      if verdict == 'fail':
+        self.assertEqual(refused(result), ["they can't merge into the target branch"])
+    # a reporter, whatever the branch; someone who was blocked, or whom GitLab confuses with someone else
+    self.assertEqual(self.accept(session=gitlab([note(self.COMMAND)], roles={1: 20}, branches={'main': (False, False)}))['verdict'], 'fail')
+    for member in ({'id': 2, 'state': 'blocked', 'access_level': 50}, {'id': 9, 'state': 'active', 'access_level': 50}):
+      session = gitlab([note(self.COMMAND, BOB)])
+      session.routes['GET', f'{GITLAB_PROJECT}/members/all/2'] = member
+      self.assertEqual(self.accept(session=session)['verdict'], 'fail')
+
+  def test_another_merge_request_to_an_easier_branch(self):
+    """alice can't merge into main: she opens another merge request with the commit, to a branch where she can, and accepts it there"""
+    easy = {**OURS, 'id': 80, 'iid': 8, 'target_branch': 'develop'}
+    for env in (GITLAB_PUSH, {**GITLAB_PIPELINE, 'CI_MERGE_REQUEST_IID': '8'}):
+      session = gitlab([note(self.COMMAND)], mrs=[easy, OURS])
+      session.routes['GET', f'{GITLAB_PROJECT}/merge_requests/8'] = easy
+      self.assertEqual(refused(self.accept(session=session, env=env)), ["they can't merge into the target branch"])
+    # alone, that's what she can do
+    self.assertEqual(self.accept(session=gitlab([note(self.COMMAND)], mr={**OURS, 'target_branch': 'develop'}), env=GITLAB_PUSH)['verdict'], 'pass')
+
+  def test_branches_with_a_slash_and_what_we_say_of_them(self):
+    name = 'release/@everyone'
+    session = gitlab([note(self.COMMAND)], mr={**OURS, 'target_branch': name})
+    session.routes['GET', f'{GITLAB_PROJECT}/repository/branches/release%2F%40everyone'] = {'protected': True, 'developers_can_merge': False}
+    result = self.accept(session=session)
+    self.assertEqual(result['verdict'], 'fail')
+    self.assertNotIn('everyone', render_markdown(result))
+
+  def test_untrusted_comments(self):
+    for changes, why in (({'author': note('', BOT)['author']}, 'posted by an app'), ({'author': None}, 'posted by an app'), ({'lastEditedBy': {'id': 'gid://gitlab/User/2'}}, 'it was edited')):
+      result = self.accept({**note(self.COMMAND, BOB), **changes})
+      self.assertEqual(result['verdict'], 'fail', changes)
+      self.assertIn(why, refused(result)[0])
+    # what GitLab writes itself, e.g. the title of a commit
+    self.assertEqual(self.accept(note(self.COMMAND, BOB, system=True))['acceptances']['refused_count'], 0)
+
+  def test_others(self):
+    """`others`: not who opened the merge request, nor another one with the commit"""
+    mr = {**OURS, 'author': {'id': 2}}
+    result = self.accept(session=gitlab([note(self.COMMAND, BOB)], mr=mr), accept='others')
+    self.assertEqual(refused(result), ["someone who didn't open the merge request must accept it"])
+    self.assertIn("can merge into the target branch and didn't open the merge request can accept it", render_text(result))
+    self.assertEqual(self.accept(note(self.COMMAND, BOB), accept='others')['verdict'], 'pass')
+    self.assertEqual(self.accept(session=gitlab([note(self.COMMAND, BOB)], mrs=[OURS, {**mr, 'iid': 8}]), accept='others')['verdict'], 'fail')
+
+  def test_pages_and_many_strangers(self):
+    strangers = [note(f'/qa accept psnr up to {i}%: x', {'login': f's{i}', 'id': 1000 + i, 'type': 'User'}, i, maxAccessLevelOfAuthor=None) for i in range(50)]
+    session = gitlab()
+    session.routes['POST', 'https://gitlab.example.com/api/graphql'] = Answers([notes(*strangers, after='next'), notes(note(self.COMMAND, BOB, 119))])
+    session.routes.update({('GET', f'{GITLAB_PROJECT}/members/all/{1000 + i}'): 404 for i in range(50)})
+    self.assertEqual(self.accept(session=session)['verdict'], 'pass')
+    self.assertEqual([body['variables']['after'] for _, _, body in session.calls if body], [None, 'next'])
+    self.assertLessEqual(sum('members' in url for _, url, _ in session.calls), gate_forges.MAX_PEOPLE)
+    # a merge request with too many
+    session.routes['POST', 'https://gitlab.example.com/api/graphql'] = notes(note(self.COMMAND, BOB), after='next')
+    self.assertIn('too many to read', self.accept(session=session)['acceptances']['error'])
+
+  def test_errors_accept_nothing(self):
+    graphql = 'https://gitlab.example.com/api/graphql'
+    for route, answer in ((('POST', graphql), 401), (('POST', graphql), {'errors': [{'message': "Field 'lastEditedBy' doesn't exist"}]}), (('POST', graphql), {'data': {'mergeRequest': None}}),
+                          (('GET', f'{GITLAB_PROJECT}/members/all/2'), 403), (('GET', f'{GITLAB_PROJECT}/repository/branches/main'), 404), (('GET', f'{GITLAB_PROJECT}/repository/branches/main'), {}),
+                          (('GET', f'{GITLAB_PROJECT}/merge_requests/7'), 404), (('GET', f'{GITLAB_PROJECT}/repository/commits/{SHA}/merge_requests'), 500)):
+      session = gitlab([note(self.COMMAND, BOB)])
+      session.routes[route] = answer
+      result = self.accept(session=session)
+      self.assertEqual((result['verdict'], statuses(result)), ('fail', ['fail']), route)
+      self.assertIn("GitLab didn't say", result['acceptances']['error'])
+      self.assertNotIn('glpat-', result['acceptances']['error'])
+
+  def test_after_the_merge(self):
+    """main's commit has what the merge request had, however it was merged"""
+    main = {**GITLAB_PUSH, 'CI_COMMIT_BRANCH': 'main'}
+    merged = {**OURS, 'state': 'merged', 'sha': 'a' * 40}
+    for how in ({'merge_commit_sha': SHA}, {'squash_commit_sha': SHA}, {'sha': SHA}):
+      self.assertEqual(self.accept(session=gitlab([note(self.COMMAND, BOB)], mr={**merged, **how}), env=main)['verdict'], 'pass', how)
+      # the same commit, on another branch
+      self.assertEqual(self.accept(session=gitlab([note(self.COMMAND, BOB)], mr={**merged, **how}), env=GITLAB_PUSH)['verdict'], 'fail', how)
+    self.assertEqual(self.accept(session=gitlab([note(self.COMMAND, BOB)], mr={**merged, 'state': 'closed', 'sha': SHA}), env=main)['verdict'], 'fail')
+
+  def test_pushes(self):
+    # merge requests on top of this one have the commit too, they aren't about it
+    other = {**OURS, 'id': 80, 'iid': 8, 'sha': REF_SHA}
+    self.assertEqual(self.accept(session=gitlab([note(self.COMMAND, BOB)], mrs=[other, OURS]), env=GITLAB_PUSH)['acceptances']['pull_requests'], ['!7'])
+    self.assertNotIn('acceptances', self.accept(session=gitlab(mrs=[]), env=GITLAB_PUSH))
+
+
 class TestTheCommand(unittest.TestCase):
   """`qa gate --post-comment github`, with a server for QA-Board and GitHub"""
   qa_gate = QA_GATE
@@ -854,13 +997,13 @@ class TestTheCommand(unittest.TestCase):
 
   def test_backtest_and_explain_ignore_them(self):
     """They're about the rules: neither reads the pull request"""
-    from qaboard import gate_backtest, gate_explain
+    from qaboard.gate import backtest as gate_backtest, explain as gate_explain
     for module in (gate_backtest, gate_explain):
       self.assertFalse([name for name in vars(module) if name in ('read_acceptances', 'apply_acceptances', 'gate_forges')])
     self.server.comments = [comment('/qa accept psnr [each test] up to 20% on 1 test: the denoiser', id=200)]
     # it also works without results
     self.server.responses = [(404, {'error': 'unknown commit'})]
-    for level, says in ((None, None), ('others', "People who can write to the repository, but not the pull request's author, can accept a regression with `/qa accept`"), ('never', 'Nobody can accept a regression')):
+    for level, says in ((None, None), ('others', "People who can write to the repository (GitLab: merge into the target branch), but not the pull request's author, can accept a regression with `/qa accept`"), ('never', 'Nobody can accept a regression')):
       path = self.dir / 'qaboard.yaml'
       config = yaml.safe_load(path.read_text())
       config['gate'].pop('accept', None)

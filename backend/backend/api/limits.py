@@ -8,12 +8,14 @@ The limits on what a person does (backend/limits.py), as they and admins see the
 from flask import request, jsonify, g
 from sqlalchemy.orm.attributes import flag_modified
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import User
 from ..audit import audit, diff
 from ..public_ids import resolves
 from .auth import admin_required, login_required
 from .. import limits
+from .admin import get_user_or_404
 
 
 @app.route('/api/v1/limits/me', methods=['GET'])
@@ -27,13 +29,6 @@ def my_limits():
   })
 
 
-def _user_or_404(user_id):
-  user = User.query.filter(User.id == user_id).one_or_none()
-  if user is None:
-    return None, (jsonify({"error": "This user doesn't exist."}), 404)
-  return user, None
-
-
 def _view(user) -> dict:
   return {"limits": limits.overrides_of(user), "runs": limits.month_usage(user)}
 
@@ -43,7 +38,7 @@ def _view(user) -> dict:
 @admin_required
 @resolves(User, 'user_id')
 def admin_user_limits(user_id):
-  user, error = _user_or_404(user_id)
+  user, error = get_user_or_404(user_id)
   if error:
     return error
   return jsonify(_view(user))
@@ -54,7 +49,7 @@ def admin_user_limits(user_id):
 @admin_required
 @resolves(User, 'user_id')
 def admin_set_user_limits(user_id):
-  user, error = _user_or_404(user_id)
+  user, error = get_user_or_404(user_id)
   if error:
     return error
   body = request.get_json(silent=True)

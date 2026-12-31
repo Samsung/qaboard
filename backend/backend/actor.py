@@ -81,6 +81,7 @@ MCP_TOKEN_ENDPOINTS = {
   'get_current_user', 'get_site_config', 'get_projects', 'get_project', 'list_milestones',
   'get_commits', 'api_ci_commit', 'compare_commit', 'get_batches', 'list_batches',
   'get_output', 'get_output_manifest', 'get_rois', 'image_access',
+  'get_runs', 'get_experiments', 'get_branches', 'list_inputs',
   'authorize_files', 'object_location',
 }
 
@@ -96,6 +97,8 @@ BATCH_TOKEN_ENDPOINTS = {
   # the windows runner starts runs with Jenkins builds
   'jenkins_build_trigger', 'jenkins_build',
   'usage_events', 'revoke_token', 'logout',
+  # it changes nothing: qaboard.annotations.find(), a POST because the list of inputs can be long
+  'find_annotations',
 }
 # ... and what they read: what `qa` and the SDK read from a batch's runs, in the token's project (and its
 # sub-projects: a monorepo's batch runs theirs). Not their user's own data (tokens, sessions, apps...), nor the
@@ -112,6 +115,8 @@ BATCH_TOKEN_READS = {
   'get_project_artifacts',
   # qaboard.inputs(), input collections
   'list_inputs', 'get_input', 'list_collections', 'read_collection', 'collection_inputs', 'resolve_collection',
+  # the annotations of these inputs, that runs compare their results with
+  'list_annotation_sets', 'input_annotations',
   # inputs in the buckets the project connected for them: what is there, and URLs to download a run's input (qaboard/bucket_inputs.py)
   'list_input_buckets', 'list_input_bucket_files', 'sign_input_bucket_files',
   # qa doctor
@@ -271,7 +276,7 @@ def resolve_token(token_str: str):
 
 def touch(token):
   """Saves when and from where tokens were used, at most every few minutes per token"""
-  from backend import db_session
+  from backend.database import db_session
   from .audit import audit, client_ip
   from .maintenance import read_only
   if read_only():
@@ -317,7 +322,7 @@ def session_user():
   if user is None:
     return None
   from flask_login import logout_user
-  from backend import db_session
+  from backend.database import db_session
   # the browser forgets the old cookies either way
   logout_user()
   if not sessions.upgrades_old_cookie(user):
@@ -400,7 +405,7 @@ def resolve_actor():
     if user is not None:
       if user.status == 'disabled':
         from .sign_in import sessions
-        from backend import db_session
+        from backend.database import db_session
         sessions.end()
         db_session.commit()
         g.auth_error = USER_ERRORS[user.status]

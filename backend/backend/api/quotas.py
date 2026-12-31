@@ -9,7 +9,8 @@ Who decides:
 """
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..audit import audit
 from .. import buckets, quotas
 from ..access import authorize, can, denied
@@ -20,17 +21,12 @@ from ..settings import app_name
 from ..tokens import utcnow
 from .access import may_manage, managers_of, project_exists
 from .auth import login_required, hidden_refusal
-from .storage import me, others_projects
+from .storage import me, others_projects, is_admin
 from ..public_ids import resolves, ref_of
 from ..models import QuotaRequest
 
 
 MAX_ROWS = 500
-
-
-def is_admin() -> bool:
-  actor = g.get('actor')
-  return bool(actor is not None and actor.acts_as_admin)
 
 
 def refused(e: QuotaError):

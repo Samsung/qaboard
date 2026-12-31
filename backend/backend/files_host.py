@@ -80,7 +80,7 @@ def _secret() -> bytes:
   secret = os.environ.get('QABOARD_FILES_SECRET', '').strip()
   if secret:
     return secret.encode()
-  from backend import app
+  from backend.flask_app import app
   key = app.secret_key if isinstance(app.secret_key, bytes) else str(app.secret_key).encode()
   # its own key: what it signs can't be anything else signed with the app's
   return hmac.new(key, b'qaboard files host tokens', hashlib.sha256).digest()
@@ -167,7 +167,7 @@ def read_cookie(value: Optional[str], label: str) -> Optional[Signed]:
 
 def app_session(user_id: int, session_id: int):
   """The app session (models.UserSession) a token or cookie was made in, if it's still active and the user's, else None"""
-  from backend import db_session
+  from backend.database import db_session
   from .models import UserSession
   from .sign_in import sessions
   row = db_session.get(UserSession, session_id)
@@ -231,7 +231,7 @@ def resolve_actor():
   found = read_cookie(request.cookies.get(cookie_name()), label)
   if found is None or found.expires < time.time():
     return None
-  from backend import db_session
+  from backend.database import db_session
   from .models import User
   session = app_session(found.user_id, found.session_id)
   user = db_session.get(User, found.user_id) if session is not None else None

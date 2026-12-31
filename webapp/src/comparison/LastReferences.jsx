@@ -3,8 +3,9 @@
 import { useEffect, useRef } from "react";
 import { Button, Classes } from "@blueprintjs/core";
 
-import { updateSelected, useComparison } from "../hooks";
-import { changeWithUndo } from "../selectionUndo";
+import { updateSelected } from "../routing/selection";
+import { useComparison } from "./useComparison";
+import { changeWithUndo } from "../routing/selectionUndo";
 import { forget, offer, remember, to_remember, useLastReferences } from "./rememberedReferences";
 
 const max_names = 4;

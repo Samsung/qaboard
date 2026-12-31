@@ -1,10 +1,11 @@
 """`qa run` in the smallest project: a qaboard.yaml with a name and an entrypoint, no project.url nor postprocess"""
-import os
 import sys
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+from tests.environment import outside_ci
 
 
 class TestMinimalProject(unittest.TestCase):
@@ -16,7 +17,7 @@ class TestMinimalProject(unittest.TestCase):
       # run() may leave `is_failed` out
       (project / 'main.py').write_text('def run(context):\n  return {"loss": 1}\n')
       (project / 'a.txt').write_text('a\n')
-      env = {k: v for k, v in os.environ.items() if not k.startswith(('QA_', 'QABOARD_', 'CI', 'GITHUB_', 'GITLAB_'))}
+      env = outside_ci(prefixes=('QA_', 'QABOARD_', 'CI', 'GITHUB_', 'GITLAB_'))
       out = subprocess.run([sys.executable, '-m', 'qaboard', 'run', '--input', 'a.txt'], cwd=project, env={**env, 'QA_OFFLINE': '1'},
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8')
       self.assertEqual(out.returncode, 0, out.stdout)

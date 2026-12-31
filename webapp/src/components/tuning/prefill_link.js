@@ -2,14 +2,14 @@
 //   /<project>/commit/<commit_id>?selected_views=tuning&prefill=<URL-encoded JSON>
 // The JSON is {label, batches, parameter_search, search_type, n_iter}, all optional, other keys ignored. People check
 // the form and click Start themselves: a link only fills what they could type in it, and never starts anything.
-import { path_segment } from '../../selection';
+import { path_segment } from '../../routing/selection';
 import { model_from_parameters } from './model';
 import { prefill_form, clean_label } from './prefill';
 import { describe_request } from './history';
+import { is_object } from '../../utils/types';
 
 export const limits = { text: 50000, label: 200, batches: 50, batch: 200, sets: 20, parameters: 100, key: 200, values: 1000, depth: 8, n_iter: 10000 };
 
-const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 // lists in lists in objects... a matrix is 2 levels, a value's own nesting is capped
 const within_depth = (value, depth) => value === null || typeof value !== 'object'
   || (depth > 0 && Object.values(value).every(v => within_depth(v, depth - 1)));

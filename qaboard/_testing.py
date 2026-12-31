@@ -104,13 +104,21 @@ def reset_process_state() -> None:
   if bit_accuracy is not None:
     bit_accuracy.runs_known_by_qaboard.cache_clear()
 
+  # what the installed site packages add
+  manifests = _module('qaboard.manifests')
+  if manifests is not None:
+    manifests.site_manifests.cache_clear()
+  site_hooks = _module('qaboard.site_hooks')
+  if site_hooks is not None:
+    site_hooks.after_run_hooks.cache_clear()
+
   git_hosts = _module('qaboard.git_hosts')
   if git_hosts is not None:
     git_hosts.git_host.cache_clear()
 
-  utils = _module('qaboard.utils')
-  if utils is not None:
-    utils.entrypoint_module_path.cache_clear()
+  entrypoint = _module('qaboard.entrypoint')
+  if entrypoint is not None:
+    entrypoint.entrypoint_module_path.cache_clear()
 
   for name in ('qaboard.integrations.mlflow.recorder', 'qaboard.integrations.wandb._bridge'):
     said = _module(name)

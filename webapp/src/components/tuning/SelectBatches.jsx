@@ -14,9 +14,10 @@ import {
 } from "@blueprintjs/select";
 
 
-import { local_batch_user, pretty_label } from '../../utils'
+import { local_batch_user, pretty_label } from "../../utils/batchName";
+import { name_ends } from "../../comparison/names";
 import { NonIdealState } from "../states";
-import { misses_targets, missed_text, nb_missed } from "../../missed";
+import { misses_targets, missed_text, nb_missed } from "../../metrics/missed";
 
 
 const by_label = ([label1], [label2]) => {
@@ -122,7 +123,8 @@ const RunsStatus = ({ status }) => {
 }
 
 const BatchLabel = ({ item }) => <>
-  <div style={{ fontWeight: 500 }}>
+  {/* whole, on several lines if needed: people choose from it */}
+  <div style={{ fontWeight: 500, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
     {item.is_milestone && <Icon icon="star" size={12} color={Colors.GOLD5} title="Milestone" style={{ marginRight: '4px', verticalAlign: '-1px' }}/>}
     {item.title}
   </div>
@@ -134,11 +136,51 @@ const Username = ({ item, style }) => item.username
   : null
 
 
+// Without enough room, a long name loses its middle, "night/den…-gain-0.5", then more of it, "n…0.5": batches often
+// differ by their end only. Right-to-left lines overflow at their start: the end's line is one, not the name.
+// --start: room for a letter and its "…". The two parts are for the eyes: screen readers get the whole name
+const Name = styled.span`
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: pre;
+  font-weight: 500;
+  > :not(.qa-sr-only) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  > :first-child {
+    min-width: var(--start, 0);
+  }
+  > .qa-batch-name-end {
+    flex: none;
+    max-width: calc(100% - var(--start));
+    text-overflow: clip;
+    direction: rtl;
+  }
+`;
+const BatchName = ({ name }) => {
+  const [start, end] = name_ends(name, 16);
+  return <Name className="qa-batch-name" title={name} style={end ? { '--start': `min(22px, ${start.length}ch)` } : undefined}>
+    {end ? <>
+      <span aria-hidden="true">{start}</span><span aria-hidden="true" className="qa-batch-name-end"><bdi dir="ltr">{end}</bdi></span>
+      <span className="qa-sr-only">{name}</span>
+    </> : <span>{name}</span>}
+  </Name>;
+};
+
+// The batch asked for isn't among the commit's, or we don't know yet
+const MissingBatch = ({ batch, loading }) => loading
+  ? <span className={Classes.SKELETON}>{pretty_label(batch)}</span>
+  : <span className={Classes.TEXT_MUTED} style={{ display: 'flex', minWidth: 0, whiteSpace: 'pre' }}><BatchName name={pretty_label(batch)}/> (no results)</span>;
+
 // One line, for the rows of the comparison header: the batch, then how its runs are doing
 // (the row says it's a milestone, its batch doesn't need a star)
 // in_words: how the runs did in words, never cut: a long name is instead
 export const BatchLine = ({ item, in_words = false }) => <span style={{ display: 'flex', alignItems: 'baseline', gap: '6px', minWidth: 0, whiteSpace: 'nowrap' }}>
-  <span className="qa-batch-name" title={item.title} style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', flex: '0 1 auto' }}>{item.title}</span>
+  <BatchName name={item.title}/>
   <span className={Classes.TEXT_MUTED} style={{ fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', flex: in_words ? 'none' : '0 1 auto' }}>{in_words ? <RunsStatus status={item.status}/> : <BatchStatus status={item.status}/>}</span>
 </span>
 
@@ -155,8 +197,9 @@ export const batch_line_item = (batch, label) => ({
   },
 });
 
-// "+ ref" on the batches: adds them to the references. For the pointer, the keyboard has Ctrl+Enter
-const AddReference = styled.span`
+// "as ref", "+ ref" on the batches: put them in the other row, or add them to the references. For the pointer, the keyboard
+// has Shift+Enter and Ctrl+Enter
+const BatchButton = styled.span`
   flex: none;
   align-self: center;
   padding: 1px 6px;
@@ -172,8 +215,9 @@ const AddReference = styled.span`
 
 // milestone_batches: the labels of the commit's batches that are milestones. compact: on one line
 // onAdd(label), for the commit page's rows: compare with another batch too. The menu stays open, to add several
+// other: the row a batch can go in instead, {key, label, color, pick(label)}: from new, the reference compared; else new
 // shown: the batches compared already, {label: {label, color} of their row}
-const SelectBatchesNav = ({ commit, onChange, onAdd, shown = {}, batch, milestone_batches, compact = false }) => {
+const SelectBatchesNav = ({ commit, onChange, onAdd, other, shown = {}, batch, milestone_batches, compact = false }) => {
   const batches = commit?.batches;
   const milestones_key = (milestone_batches ?? []).join('\n');
   // Store updates (e.g. project data or commit re-fetched) give us new objects with the same content.
@@ -203,8 +247,9 @@ const SelectBatchesNav = ({ commit, onChange, onAdd, shown = {}, batch, mileston
 
   const select = useRef(null);
   const adds = event => !!onAdd && !!(event?.ctrlKey || event?.metaKey || event?.target?.closest?.('.qa-batch-add'));
+  const goes_to_other = event => !!other && !!(event?.shiftKey || event?.target?.closest?.('.qa-batch-other'));
   const onItemSelect = (item, event) => {
-    if (!adds(event)) return onChange({ target: { value: item.label } });
+    if (!adds(event)) return goes_to_other(event) ? other.pick(item.label) : onChange({ target: { value: item.label } });
     onAdd(item.label);
     // Ctrl+Enter: Blueprint's Select has just asked to close, and has no prop to stay open from the keyboard
     select.current?.setState({ isOpen: true });
@@ -228,16 +273,23 @@ const SelectBatchesNav = ({ commit, onChange, onAdd, shown = {}, batch, mileston
       intent={batchItem.label === selectedBatch?.label ? "primary" : undefined}
       text={
         <div style={{ lineHeight: '1.3', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px' }}>
-          <div><BatchLabel item={batchItem} /></div>
+          <div style={{ minWidth: 0 }}><BatchLabel item={batchItem} /></div>
           <Username item={batchItem} />
+          {/* as in the commits' picker: on the batch highlighted, its place kept on the others */}
+          {!!other && batchItem.label !== selectedBatch?.label && <BatchButton
+            className="qa-batch-other"
+            aria-hidden="true"
+            style={{ visibility: modifiers.active ? undefined : 'hidden' }}
+            title={`Put ${batchItem.title} in ${other.key === 'new' ? 'new' : `the reference ${other.label}`} instead (Shift+Enter, or Shift+click)`}
+          ><span style={{ display: 'inline-block', width: 7, height: 7, marginRight: 4, borderRadius: '50%', background: other.color }}/>as {other.key === 'new' ? 'new' : 'ref'}</BatchButton>}
           {!!onAdd && batchItem.label !== selectedBatch?.label && (shown[batchItem.label] ? <span
             style={{ flex: 'none', alignSelf: 'center', fontSize: 12 }}
             title={`Compared already: ${shown[batchItem.label].label}`}
-          ><Icon icon="tick" size={12} style={{ color: shown[batchItem.label].color, verticalAlign: '-1px', marginRight: 3 }}/>added</span> : <AddReference
+          ><Icon icon="tick" size={12} style={{ color: shown[batchItem.label].color, verticalAlign: '-1px', marginRight: 3 }}/>added</span> : <BatchButton
             className="qa-batch-add"
             aria-hidden="true"
             title={`Compare with ${batchItem.title} too: add it to the references (${ctrl_key}+Enter, or ${ctrl_key}+click)`}
-          >+ ref</AddReference>)}
+          >+ ref</BatchButton>)}
         </div>
       }
     />
@@ -281,7 +333,7 @@ const SelectBatchesNav = ({ commit, onChange, onAdd, shown = {}, batch, mileston
         {/* named by what it shows (WCAG 2.5.3), after what it picks */}
         <span className="qa-sr-only">Batch: </span>
         {selectedBatch ? <BatchLine item={selectedBatch} in_words/>
-          : <span className={loading ? Classes.SKELETON : Classes.TEXT_MUTED}>{pretty_label(batch)}{loading ? '' : ' (no results)'}</span>}
+          : <MissingBatch batch={batch} loading={loading}/>}
       </Button> : <Button
         endIcon="double-caret-vertical"
         disabled={!has_batches}
@@ -296,9 +348,7 @@ const SelectBatchesNav = ({ commit, onChange, onAdd, shown = {}, batch, mileston
                   {selectedBatch.is_milestone && <Icon icon="star" size={12} color={Colors.GOLD5} title="Milestone" style={{ marginRight: '4px', flex: 'none' }}/>}
                   <BatchLine item={selectedBatch} />
                 </span>
-              : loading
-                ? <div className={Classes.SKELETON}>{pretty_label(batch)}</div>
-                : <div className={Classes.TEXT_MUTED}>{pretty_label(batch)} (no results)</div>
+              : <MissingBatch batch={batch} loading={loading}/>
             }
           </div>
           {selectedBatch && <Username item={selectedBatch} style={{ marginRight: '4px' }} />}

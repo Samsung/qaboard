@@ -1,5 +1,5 @@
 """
-Reads trajectories, for `qa mcp` (evidence_outputs.py). The same reading as the web app's viewer
+Reads trajectories, for `qa mcp` (evidence/outputs.py). The same reading as the web app's viewer
 (webapp/src/viewers/slam/poses.js, which describes the formats: TUM, KITTI, tab-separated values with a header), both
 tested on tests/fixtures/trajectories/.
 """

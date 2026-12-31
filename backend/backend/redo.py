@@ -20,7 +20,7 @@ import uuid
 from backend import clock
 import subprocess
 
-from backend import db_session
+from backend.database import db_session
 from qaboard.conventions import Reason
 from .shell_utils import quote, is_shell_safe, safe_user_name, lsf_bridge_command
 from .storage import check_storage_path
@@ -91,8 +91,8 @@ def run_spec(output) -> dict:
     "extra_parameters": output.extra_parameters,
     "batch": data.get("batch"),
     "job_options": safe_job_options(data.get("job_options")),
-    # redone runs of a collection's inputs keep saying which version they used
-    **{key: data[key] for key in ("collection", "collection_version", "collection_id") if data.get(key) is not None},
+    # redone runs of a collection's inputs keep saying which version they used, and which annotations they're about
+    **{key: data[key] for key in ("collection", "collection_version", "collection_id", "annotations") if data.get(key) is not None},
   }
 
 

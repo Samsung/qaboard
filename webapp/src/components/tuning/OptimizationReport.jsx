@@ -8,9 +8,11 @@ import {
 } from "@blueprintjs/core";
 
 import Plot from "../Plot";
-import { format } from "../../utils";
-import { useIsDark } from "../../theme";
-import { updateSelected, useRefreshCommit, useSiteConfig } from "../../hooks";
+import { format } from "../../utils/numbers";
+import { useIsDark } from "../../design/theme";
+import { updateSelected } from "../../routing/selection";
+import { useRefreshCommit } from "../../hooks/commits";
+import { useSiteConfig } from "../../hooks/server";
 import { usePrefsStore } from "../../stores/prefs";
 import { formatDuration } from "../../activity/format";
 import {
@@ -19,12 +21,11 @@ import {
 } from "./optimization";
 import { from_batch } from "./optimize_config";
 import { untried_ci_tests } from "./analysis";
-import {
-  plot_config, num, value_text, category_labels, distinct_labels, hover_lines, hover_params, ParamValue, plural, Code, metric_label, metric_value, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar, ImportanceBar, useTryParameters, CopyMenu, InsightList, intents, untried_tests_content,
-} from "./report";
+import { plot_config, num, value_text, category_labels, distinct_labels, hover_lines, hover_params, ParamValue, Code, metric_label, metric_value, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar, ImportanceBar, useTryParameters, CopyMenu, InsightList, intents, untried_tests_content,  } from "./report";
 import Learn from "./learn";
 import ParallelCoordinatesPlot from "./ParallelCoordinatesPlot";
 import { Callout } from "../headings";
+import { plural } from "../../utils/plural";
 
 const StatusTag = ({ status }) => {
   const tags = {

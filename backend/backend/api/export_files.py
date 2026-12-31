@@ -13,7 +13,12 @@ With `windows` (the default), names must work on Windows: names that differ only
 paths, as Windows users see them (qaboard.compat.linux_to_windows), must be under 260 characters.
 
 The request: {project, runs: [{id, side, fields, regions}], files (a pattern), template, separator, windows, type
-(link|copy), folder: {name, id} or {path}, sides, file_in_names, whole_files, folders}.
+(link|copy), folder: {name, id} or {path}, sides, file_in_names, whole_files, folders, collection}.
+- `collection`: {name, description?, notes?, shared?}: the exported files are saved as a collection of the project, each
+  file an input with a lineage edge to its run (backend/export_collections.py, docs/design/export-to-collection.md).
+  Copies only, into files that aren't there yet. The preview says if it can (`collection_check`; without `name`, it
+  checks all but the name), the export answers `collection`: what was saved, or {error, reason} with the files
+  exported all the same.
 - `folders`: true (the default) exports the folders the pattern matches with the files in them, e.g. "dma_out": the
   folder is named with the template (its path is the {file}), and keeps its files' names and subfolders, e.g.
   "scenes_a__dma_out__new/frame_0.bin". Folders with files the pattern matches too (e.g. "**/*") export those files,
@@ -35,6 +40,8 @@ Copies are made as the user (fs_utils.as_user), so that they own them. Before co
 the user, that they can write in the folder (if it exists) and read a few runs' files of each side: `copy_check`
 {user, groups_known, nb_checked, folder_error, unreadable: [{side, error}], error}. The export refuses a folder they can't
 write in, not one the filesystem doesn't say (`error`): permission calls often fail on NFS (fs_utils.can_write). `groups_known`: false when QA-Board only knows the user's primary group (accounts.groups_known).
+The server itself only needs to see what's in the folder (check_server_sees), e.g. a folder of the user's that nobody else
+writes in. It makes the links: for them, it must write there (check_server_writes, `folder_not_writable`).
 
 Files that fail are grouped by kind of problem (backend/export_problems.py): `problems` [{step, actor, code, about,
 count, examples, message, hint}], `nb_failed`, `nb_not_attempted` (when the first files all fail, we stop), and a
@@ -80,7 +87,6 @@ import csv
 import io
 import sys
 import json
-import math
 import time
 import errno
 import shutil
@@ -99,19 +105,24 @@ from sqlalchemy.orm import joinedload
 from qaboard.compat import linux_to_windows, mapped_to_linux, is_windows_path, pasted_path, windows_roots
 from qaboard.conventions import Reason
 from qaboard.export_names import FIELDS, ExportNameError, file_name, input_fields, parse_template, render, split_extension
-from backend import app, db_session
+from qaboard.metrics import is_number
+from backend.flask_app import app
+from backend.database import db_session
 
 from backend.fs_utils import as_user, CannotActAsError, can_write, mkdir_shared, unix_identity, UnknownAccountError
-from backend.storage import check_storage_path, check_inside, UnsafePathError, shared_paths
-from backend.export_problems import Problems, DownloadError, RefusedFile, MISSING, REFUSED, what_about, user_error
+from backend.storage import check_storage_path, check_inside, UnsafePathError, shared_paths, all_storage_roots
+from backend.export_problems import Problems, DownloadError, NotACopyError, RefusedFile, MISSING, REFUSED, what_about, user_error
 from backend import buckets
+from backend import export_collections
 from backend.accounts import groups_known
+from backend.inputs.collections import CollectionError
 from backend.export_destinations import refused_offer
 from ..models import Batch, Output
 from ..public_ids import parse_ref, id_of, ref_of
 from .. import integer_ids
 from ..config import qaboard_url
 from .auth import login_required, require_project_access
+from .inputs import current_user_info
 
 logger = logging.getLogger(__name__)
 
@@ -213,10 +224,6 @@ def check_pattern(pattern: str) -> str:
   if invalid_globstar.search(pattern):
     raise ExportError("** must be a whole folder in patterns, like **/*.jpg")
   return pattern
-
-
-def is_number(value):
-  return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def check_regions(regions, index):
@@ -705,6 +712,13 @@ def describe_errors(plan):
   return [f"{message} ({count} files)" if count > 1 else message for message, count in plan['errors'].items()]
 
 
+def copy_new(source, dest):
+  """Copies a file, never over another: run as the user, who may see files the server doesn't (NFS caches, private folders)"""
+  if os.path.lexists(dest):
+    raise FileExistsError(errno.EEXIST, "File exists", str(dest))
+  shutil.copyfile(source, dest)
+
+
 def export_file(source, dest, type, user=None):
   """How it was exported: "link" (a hard link), "symlink" (hard links don't cross filesystems) or "copy"."""
   if type == "link":
@@ -717,7 +731,7 @@ def export_file(source, dest, type, user=None):
   elif type == "copy":
     if user is None:
       raise Exception("Need Login")
-    as_user(user.user_name, shutil.copyfile, str(source), str(dest))
+    as_user(user.user_name, copy_new, str(source), str(dest))
     return "copy"
   else:
     raise ValueError("Invalid type. Use 'link' or 'copy'.")
@@ -1114,6 +1128,14 @@ class FolderWriter(Writer):
       check_inside(dest, self.export_dir)
     if os.path.lexists(dest):
       same = not f.get('bucket') and os.path.exists(dest) and os.path.samefile(dest, f['source'])
+      if same and not f['region'] and self.type == 'copy':
+        # a link to the run's file (hard or symbolic), e.g. from an export of links into this folder: not a copy.
+        # Collections register copies (backend/export_collections.py): we copy it, in our exports' folders only
+        if not self.replace:
+          raise NotACopyError(f"{f['to']} is a link to the run's file, not a copy, in a folder QA-Board doesn't replace files in")
+        doing.step, doing.actor = 'replace', 'server'
+        dest.unlink()
+        return None
       if same and not f['region']:
         return EXPORTED
       if same:
@@ -1148,16 +1170,31 @@ class FolderWriter(Writer):
     """
     Next to the files, if they're not there (replaced in our exports' folders). In a folder with an export already:
     0.export-<key>.csv, 0.export-<key>.json...
+    The files are there by now: a report that can't be written is logged, it doesn't fail the export.
     """
     reports = [name for name in files if name.startswith('0.export')]
     if not self.replace and any(os.path.lexists(self.export_dir / name) for name in reports):
       key = self.key or os.urandom(4).hex()
       files = {(f"0.export-{key}{name[len('0.export'):]}" if name in reports else name): text for name, text in files.items()}
     for name, text in files.items():
-      write_new(self.export_dir / name, text, replace=self.replace)
+      try:
+        self.write_text(self.export_dir / name, text)
+      except Exception as e:
+        logger.warning("Could not write %s in the export %s: %s", name, self.export_dir, e, exc_info=e)
+        continue
       if name.endswith('.csv'):
         self.mapping = name
     return ()
+
+  def write_text(self, path, text):
+    """In a folder people chose, next to copies: written by the user, like them. The server may not write there"""
+    if self.type == 'copy' and not self.replace and self.user is not None:
+      try:
+        return as_user(self.user.user_name, write_new, path, text)
+      except Exception as e:
+        # e.g. their quota is full: the report says so, if the server can write it
+        logger.info("Could not write %s as %s, the server tries: %s", path, self.user.user_name, e)
+    return write_new(path, text, replace=self.replace)
 
 
 def write_files(plan, writer: Writer, items=None, tick=None):
@@ -1291,7 +1328,13 @@ def write_new(path, text, replace=False):
     # e.g. a link someone put there: we remove the link, we don't write where it points
     path.unlink()
   with path.open('x') as f:
-    f.write(text)
+    try:
+      f.write(text)
+      f.flush()
+    except OSError:
+      # e.g. a full quota: no empty file left
+      path.unlink()
+      raise
   return True
 
 
@@ -1419,8 +1462,8 @@ def count_of(problem):
 
 def new_folder(user_name, project_id, commit, name, key):
   """A new folder for each export: <date>-<name>-<id>, in storage.exports_root if admins chose it, else next to the commit's runs"""
-  from ..exports import default_dir, folder_name
-  return default_dir(user_name, project_id, key, name=name) or commit.repo_outputs_dir / 'share' / folder_name(name, key)
+  from ..exports import default_dir, dir_next_to_runs, folder_name
+  return default_dir(user_name, project_id, key, name=name) or dir_next_to_runs(commit, folder_name(name, key))
 
 
 def check_folder(export_dir):
@@ -1430,32 +1473,72 @@ def check_folder(export_dir):
   from .. import uploads
   try:
     check_storage_path(export_dir)
-  except UnsafePathError as e:
-    raise ExportError(f"ERROR: {e}", 403)
+  except UnsafePathError:
+    raise ExportError(f"QA-Board can't export to {export_dir}: it only writes in its storage. Choose a folder in {' or '.join(dict.fromkeys(map(str, all_storage_roots())))}.", 403)
   # the folders of the runs and artifacts sent to the server are its own (backend/uploads.py): nobody adds files there,
   # e.g. to another project's runs, whose folders are listed as theirs
   if any(uploads.project_of(p) for p in {os.path.normpath(export_dir), os.path.realpath(export_dir)}):
     raise ExportError(f"ERROR: '{export_dir}' is where the server keeps the files runs send it: exports can't go there.", 403)
-  created = not os.path.lexists(export_dir)
+  try:
+    os.lstat(export_dir)
+    created = False
+  except PermissionError:
+    # not "it doesn't exist": we'd take someone's folder for one of our exports
+    raise unseen_folder(export_dir)
+  except OSError:
+    created = True
   if not created:
     if not export_dir.is_dir() or export_dir.is_symlink():
       raise ExportError(f"ERROR: '{export_dir}' is not a folder", 403)
-    writable, e = can_write(export_dir)
-    if writable is False:
-      raise ExportError(f"The export folder need to be writable by all users. Call 'chmod a+w {export_dir}'", 403)
-    if writable is None:
-      # permission calls often fail on network filesystems: we try, files that fail say why
-      logger.warning("Could not check if the server can write in %s: %s", export_dir, e)
   tracked = None if created else Export.query.filter(Export.path == str(export_dir), Export.deleted_at.is_(None)).first()
   # an export a scan found in a folder someone chose isn't ours: users may have other files there
   ours = created or (tracked is not None and not in_chosen_folder(tracked))
   return created, ours
 
 
-def create_folder(export_dir):
+def unseen_folder(export_dir):
+  return ExportError(f"The QA-Board server can't open {export_dir}, so it can't tell what's there already. Let it look: "
+                     "chmod a+x this folder and those it's in, or export into a new folder.", 403)
+
+
+def check_server_writes(export_dir):
+  """Links are made by the server: it must write in the folder. Raises ExportError"""
+  writable, e = can_write(export_dir)
+  if writable is False:
+    raise ExportError(f"Links are made by the QA-Board server, and it can't write in {export_dir}. Export copies instead: they're made as you. "
+                      f"Or let everyone write there: chmod a+w '{export_dir}'", 403, reason=Reason.FOLDER_NOT_WRITABLE)
+  if writable is None:
+    # permission calls often fail on network filesystems: we try, files that fail say why
+    logger.warning("Could not check if the server can write in %s: %s", export_dir, e)
+
+
+def check_server_sees(export_dir):
+  """Copies are made by the user, but the server says which files are there already. Raises ExportError"""
+  try:
+    os.stat(os.path.join(export_dir, '.'))
+  except PermissionError:
+    raise unseen_folder(export_dir)
+  except OSError as e:
+    logger.warning("Could not check if the server sees what's in %s: %s", export_dir, e)
+
+
+def make_new_folder(path):
+  """Run as the user. A folder that was there isn't our export's: people can delete those from QA-Board"""
+  if os.path.lexists(path):
+    raise FileExistsError(errno.EEXIST, "File exists", str(path))
+  mkdir_shared(path)
+
+
+def create_folder(export_dir, type='link', user=None):
   try:
     # all users write their exports there
-    mkdir_shared(export_dir)
+    try:
+      mkdir_shared(export_dir)
+    except PermissionError:
+      # in a folder only the user writes in: they make it, like their copies
+      if type != 'copy' or user is None:
+        raise
+      as_user(user.user_name, make_new_folder, export_dir)
   except Exception as e:
     raise ExportError(f"ERROR: When creating '{export_dir}': {e}", 403)
 
@@ -1487,9 +1570,18 @@ def check_names(plan):
                       "shorten the names, or turn off Windows-compatible names", 409)
 
 
-def run_export(req, export_dir, dry_run):
-  """The plan of an export into a folder (dry run), or the export. Returns the response's body"""
+def run_export(req, export_dir, dry_run, collection=None, user_id=None):
+  """
+  The plan of an export into a folder (dry run), or the export. Returns the response's body.
+  `collection` (backend/export_collections.py CollectionSpec): saves the exported files as a collection, after
+  checking it can before anything is written (`collection_check`).
+  """
   created, ours = check_folder(export_dir)
+  if not created:
+    if req.export_type == 'copy':
+      check_server_sees(export_dir)
+    else:
+      check_server_writes(export_dir)
   # the preview and the export plan the same way: the export is what was previewed
   plan = make_plan(req.items, req.pattern, req.template, req.separator, export_dir=None if created else export_dir, folder=export_dir, windows=req.windows,
                    file_in_names=req.file_in_names, whole_files=req.whole_files, folders=req.folders)
@@ -1498,11 +1590,17 @@ def run_export(req, export_dir, dry_run):
   if req.export_type == 'copy':
     check_can_copy(g.actor.user)
     result["copy_check"] = check_copies(g.actor.user, None if created else export_dir, plan, req.items)
+  if collection is not None:
+    result["collection_check"] = export_collections.check(collection, req.project_id, req.export_type, len(plan['files']), user_id,
+                                                          nb_existing=len(plan['existing']))
   # downloads happen in this request: not a 200 GB one by mistake
   if dry_run:
     return result
   if result["limit"]["error"]:
     raise ExportError(result["limit"]["error"], 413)
+  if collection is not None and result["collection_check"]["error"]:
+    check = result["collection_check"]
+    raise ExportError(check["error"], export_collections.REFUSALS.get(check["reason"], 400))
   if req.export_type == 'copy' and result["copy_check"].get("server_error"):
     raise ExportError(result["copy_check"]["server_error"], 503)
   if req.export_type == 'copy' and result["copy_check"]["folder_error"]:
@@ -1510,14 +1608,14 @@ def run_export(req, export_dir, dry_run):
                       "Export links, or into a folder you can write in.", 403)
   check_names(plan)
   if created:
-    create_folder(export_dir)
+    create_folder(export_dir, req.export_type, g.actor.user)
   writer = FolderWriter(export_dir, req.export_type, g.actor.user, replace=ours, key=req.key)
   # admins get the tracebacks, in the logs and Sentry, users a reference
   exported, skipped, problems, reference = drain(write_with_report(req, plan, writer, destination='folder', where=export_dir, folder=export_dir,
                                                                    context=lambda: debug_context(export_dir, req.export_type, g.actor.user)))
   # users see their exports, and their size, in "Storage usage" (backend/exports.py), and can delete them:
   # not folders that were there before
-  export_id = None
+  export_id, export_public_id = None, None
   new = req.sides.get('new') or {}
   try:
     from ..exports import record
@@ -1527,10 +1625,19 @@ def run_export(req, export_dir, dry_run):
                                                            "windows": req.windows, "runs": plan['runs'], "nb_crops": plan['nb_crops']}) if ours else None
     db_session.commit()
     export_id = export.id if export else None
+    export_public_id = export.public_id if export else None
   except Exception as e:
     db_session.rollback()
     logger.warning("Could not track the export %s: %s", export_dir, e)
+  # the exported files, as a collection: in its own transaction, the files stay whatever happens
+  saved = None
+  if collection is not None:
+    saved = export_collections.save(collection, project_id=req.project_id, items=req.items, exported=exported, export_dir=export_dir,
+                                    user_id=user_id, export_id=export_id, export_public_id=export_public_id,
+                                    details={**req.details, "nb_crops": plan['nb_crops']}) if exported else \
+            {"error": "Nothing was exported: no collection was saved.", "reason": "nothing_exported", "name": collection.name}
   return {
+    **({"collection": saved} if saved is not None else {}),
     **result,
     "export_id": export_id,
     "nb_files_exported": len(exported),
@@ -1661,6 +1768,9 @@ def read_request(body, destination='folder'):
   project_id = body.get('project') or request.args.get('project')
   if not project_id:
     return None, (jsonify({"error": "Which project? `project`"}), 400)
+  # collections are of files in the server's folders (backend/export_collections.py): not zips, buckets or team machines
+  if destination != 'folder' and body.get('collection') is not None:
+    return None, (jsonify({"error": "Only exports into the server's folders can be saved as a collection.", "reason": "collection_needs_folder"}), 400)
   runs = body.get('runs')
   if not isinstance(runs, list) or not runs or not all(isinstance(r, dict) and parse_ref(r.get('id')) is not None for r in runs):
     return None, (jsonify({"error": "Which runs? `runs`: [{id, side, fields, regions}]"}), 400)
@@ -1740,9 +1850,15 @@ def export_runs():
     req, refused = read_request(body)
     if refused:
       return refused
+    # saved as a collection (backend/export_collections.py). The preview checks the name only if it has one: the web
+    # app checks it apart (GET /collections/name-check), so that typing it doesn't plan the export again
+    collection = export_collections.parse(body.get('collection'), name_required=not dry_run)
     export_dir = export_folder(body, g.user['user_name'], req.project_id, req.first.batch.ci_commit, req.key)
-    return jsonify(run_export(req, export_dir, dry_run))
+    return jsonify(run_export(req, export_dir, dry_run, collection=collection,
+                              user_id=current_user_info()[1] if collection is not None else None))
   except ExportNameError as e:
     return jsonify({"error": str(e)}), 400
+  except CollectionError as e:
+    return jsonify({"error": str(e), "reason": e.reason}), e.status
   except ExportError as e:
     return jsonify(e.body()), e.status

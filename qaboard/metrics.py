@@ -34,7 +34,6 @@ Docs: /docs/computing-quantitative-metrics
 import decimal
 import json
 import math
-import statistics
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -56,7 +55,7 @@ Change = Literal['relative', 'absolute']
 Intent = Literal['success', 'warning', 'danger', 'none']
 AGGREGATIONS = get_args(Aggregation)
 # In the web app: summary_aggregation in webapp/src/utils/compare.js, and src/trends/model.js. Not the quality gate's
-# default, the median (gate.py): its rules have their own `aggregate`.
+# default, the median (gate/command.py): its rules have their own `aggregate`.
 DEFAULT_AGGREGATION = 'average'
 CHANGES = get_args(Change)
 INTENTS = get_args(Intent)
@@ -87,7 +86,8 @@ def aggregate(values: Sequence[float], aggregation: str = DEFAULT_AGGREGATION) -
   if aggregation == 'geomean':
     return math.exp(math.fsum(math.log(value) for value in values) / len(values)) if min(values) > 0 else None
   if aggregation == 'median':
-    return statistics.median(values)
+    from statistics import median
+    return median(values)
   total = sum(values)
   return total if aggregation == 'sum' else total / len(values)
 
@@ -104,7 +104,7 @@ def _plain(value: Any) -> Any:
   return value
 
 
-def _is_number(value: Any) -> bool:
+def is_number(value: Any) -> bool:
   return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
@@ -129,7 +129,7 @@ def _clean_field(field: str, value: Any) -> tuple[bool, Any]:
       return True, value.lower() == 'true'
     return False, None
   if field in ('target', 'scale'):
-    return _is_number(value), value
+    return is_number(value), value
   if field == 'tolerance':
     tolerance = clean_tolerance(value)
     return tolerance is not None, tolerance

@@ -4,11 +4,13 @@ import { useInView } from "react-intersection-observer";
 import { Button, ButtonGroup, Checkbox, Colors, HTMLSelect, InputGroup, SegmentedControl, Slider, Spinner, Switch } from "@blueprintjs/core";
 
 import { fileQuery } from "../../api/queries";
+import { at_most } from "../../utils/atMost";
 import { run_file_url } from "../../utils/paths";
-import { plot_color } from "../../sideColors";
-import { useIsDark } from "../../theme";
-import { useLabels } from "../../hooks";
+import { plot_color } from "../../design/sideColors";
+import { useIsDark } from "../../design/theme";
+import { useLabels } from "../../comparison/useComparison";
 import { file_state, state_of_file } from "../fileState";
+import { px } from "../room";
 import { ViewerError } from "../ViewerStates";
 import { MAX_POINTS } from "./cloud";
 import { color_labels, color_normals, color_values, COLORMAPS, format_value, gradient_css, label_counts, label_css, lut_of, value_range } from "./colors";
@@ -20,7 +22,7 @@ const GROUNDTRUTH = Colors.GREEN4;
 const SAVE_DELAY = 400;
 
 // The clouds, drawn in this order. The new run and its reference have the names and colors of what we compare, like
-// in the other viewers (src/sideColors.js): blue and purple by default. The ground truth is green.
+// in the other viewers (src/design/sideColors.js): blue and purple by default. The ground truth is green.
 // color: for the 3D view, in the theme; css: for the page
 export const pointCloudLayers = (labels, is_dark) => {
   return [
@@ -82,7 +84,6 @@ export const auto_range_of = (mode, sources, shown_keys, distances) => {
 };
 
 const is_touch = () => !!window.matchMedia?.('(pointer: coarse)').matches;
-const px = (value, fallback) => parseFloat(String(value ?? fallback).replace(/px$/, ''));
 const minus = (a, b) => a.map((v, i) => v - b[i]);
 
 // Read in a Web Worker (tasks.js): only the cloud is cached, not the file's bytes
@@ -148,7 +149,6 @@ const PointCloudViewer = ({
   const layers = pointCloudLayers(labels, is_dark);
   // the width asked for, at most the room there is. On touch screens, the view also leaves room above and below, in both
   // orientations: people scroll the page from around it, a finger on it turns the clouds
-  const asked_width = px(style?.width, 840);
   const [box, setBox] = useState(null);
   const [box_width, setBoxWidth] = useState(null);
   const [page_height, setPageHeight] = useState(null);
@@ -167,7 +167,7 @@ const PointCloudViewer = ({
       window.removeEventListener('resize', measure);
     };
   }, [box]);
-  const width = Math.min(asked_width, box_width || Infinity);
+  const width = box_width || px(style?.width, 840);
   const asked_height = px(style?.height, 480);
   const height = page_height && is_touch() ? Math.min(asked_height, width, Math.max(200, page_height - 160)) : asked_height;
   const query_new = useCloud(run_file_url(output_new, path), output_new?.is_running);
@@ -305,7 +305,7 @@ const PointCloudViewer = ({
     else if (linked_camera) onControlsChange?.({ cloud_camera: undefined });
   };
   const computing = !!distance && distances.isFetching;
-  return <div ref={in_view_ref} className="pointcloud-viewer" data-state={is_ready ? 'ready' : 'loading'} style={{ width: '100%', maxWidth: asked_width }}>
+  return <div ref={in_view_ref} className="pointcloud-viewer" data-state={is_ready ? 'ready' : 'loading'} style={{ width: '100%', maxWidth: at_most(style?.width) ?? 840 }}>
     {query_reference.isError && <ViewerError path={path} error={query_reference.error}/>}
     {query_groundtruth.isError && <ViewerError path={path_groundtruth} error={query_groundtruth.error}/>}
     {webgl_error && <ViewerError path={path} error={new Error(`3D views need WebGL, which this browser doesn't give: ${webgl_error.message}`)}/>}

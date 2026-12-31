@@ -1,0 +1,30 @@
+{
+ "_": "Texts of layouts: how they are written once read, how many bytes an image has, and those that are refused, with a word of why",
+ "read": [
+  ["uint16 640x480", "uint16 640x480", 614400],
+  ["u16le, 640X480 +0x20", "uint16 640x480 +32", 614400],
+  ["float32be 64x48x3 planar", "float32be 64x48x3 planar", 36864],
+  ["f32 be 64x48", "float32be 64x48", 12288],
+  ["uint8 64x48 rgb", "uint8 64x48 rgb", 9216],
+  ["uint8 64x48x4 bgra flip", "uint8 64x48 bgra flip", 12288],
+  ["uint16 63x48 stride=128 skip=16 rggb", "uint16 63x48 +16 stride=128 rggb", 6144],
+  ["raw10 64x48", "raw10 64x48", 3840],
+  ["mipi12 62x4 rggb", "raw12 62x4 rggb", 372],
+  ["uint8 64x48 nv12", "uint8 64x48 nv12", 4608],
+  ["uint8 64x48 yuyv", "uint8 64x48 yuyv", 6144],
+  ["double 10x10 transpose", "float64 10x10 transpose", 800],
+  ["uint8be 4x4 planar", "uint8 4x4", 16],
+  ["bf16 +8", "bfloat16 +8", null]
+ ],
+ "refused": [
+  ["", "Which type"],
+  ["640x480", "Which type"],
+  ["uint16 640*480", "640*480"],
+  ["uint16 0x480", "empty"],
+  ["uint16 64x48 stride=64", "stride"],
+  ["uint8 64x48x2 rgb", "3 channels"],
+  ["uint16 64x48 nv12", "uint8"],
+  ["raw10 64x48x3", "one value per pixel"],
+  ["uint8 64x48x65", "64 channels"]
+ ]
+}

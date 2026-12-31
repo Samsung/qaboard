@@ -1,5 +1,6 @@
 // The commit page (docs-media/shots.yaml: commit/*), on the camera ISP project (examples/image-quality).
 // The story: a bilateral denoiser wins PSNR but adds halos along edges (merge-bilateral), against the isp-4.1 release.
+import { test } from '@playwright/test';
 import { clip, shot, type Demo, type Locator, type Page, type Ui } from './lib';
 import { diffMax, imageNames, imageRow, newImage, pixelValues, preset, stableBox, toolbar } from './imageViewer';
 
@@ -156,14 +157,13 @@ shot('commit/roi-histograms', {
 shot('commit/auto-roi', {
   project: IQ,
   url: d => halos(d, 'photos/facade base'),
-  alt: 'The regions of interest menu open over the facade run: Full image, the input\'s Presets, and the regions where '
-    + 'the images differ most, found by the server; above the images, thumbnails of the regions it found, labelled with '
-    + 'how much the images differ there.',
-  caption: 'Jump between the regions of interest preset for the input, or let QA-Board find where the images differ most.',
+  alt: 'The Layers menu open over the facade run: the input\'s 3 Presets, then Find regions, where the images differ most, searched by '
+    + 'the server; above the images, thumbnails of the regions it found, labeled with how much the images differ there.',
+  caption: 'Show the regions preset for the input, or let QA-Board find where the images differ most.',
   actions: async ui => {
     const scope = viewer(ui.page);
     await showCard(ui);
-    const menu = scope.getByRole('button', { name: 'Regions of interest' });
+    const menu = scope.getByRole('button', { name: /^Layers/ });
     await ui.click(menu);
     await ui.click(ui.page.getByRole('menuitem', { name: /^Where they differ: perceptual/ }));
     await scope.locator('.qiv-regions .qiv-region').nth(1).waitFor({ state: 'visible', timeout: 60_000 });
@@ -191,7 +191,7 @@ shot('commit/regions-all-runs', {
   actions: async ui => {
     const scope = viewer(ui.page);
     await showCard(ui);
-    await ui.click(scope.getByRole('button', { name: 'Regions of interest' }));
+    await ui.click(scope.getByRole('button', { name: /^Layers/ }));
     await ui.click(ui.page.getByRole('menuitem', { name: /^Where they differ, in all \d+ runs/ }));
     // the server reads each image once: the test wall (113 MP) takes a few seconds
     await ui.page.waitForFunction(() => {
@@ -443,8 +443,8 @@ shot('commit/video-differences', {
   project: IQ,
   url: videoBatch,
   storage: { 'qaboard:video-viewer:mode': '"side-by-side"' },
-  alt: 'The aisle video, new and reference side by side, on the frame where they differ most, a badge saying both show '
-    + 'it; above the timeline, a bar per frame, taller and darker where they differ more, and a summary of the '
+  alt: 'The aisle video, new and reference side by side, on the frame where they differ '
+    + 'most; above the timeline, a bar per frame, taller and darker where they differ more, and a summary of the '
     + 'comparison; the regions menu lists Differences, whole video.',
   caption: 'Differences compares every decoded frame on the server: how much each frame differs, over the timeline, and '
     + 'where and when they differ most.',
@@ -456,10 +456,10 @@ shot('commit/video-differences', {
     const summary = viewer.locator('.video-difference-summary');
     await summary.waitFor({ timeout: 60_000 });
     await ui.settle();
-    // "Differ in 72 of 72 frames · most at frame 12 (Δ 99, PSNR 31.0 dB)": both videos on that frame, as decoded
+    // "Differ in 72 of 72 frames · most at frame 12 (by 99, PSNR 31.0 dB)": both videos on that frame, as decoded
     const most = Number(/most at frame (\d+)/.exec(await summary.textContent() ?? '')?.[1] ?? 0);
     await stepFrames(ui, most);
-    await viewer.locator('.video-frame-badge', { hasText: new RegExp(`Frame ${most} · both`) }).waitFor();
+    await viewer.locator('.video-time[data-frames="exact"]', { hasText: new RegExp(`frame ${most} /`) }).waitFor();
     await mouseAway(ui);
     // the regions where and when they differ most, found by the same comparison
     await ui.click(viewer.getByRole('button', { name: 'Regions of interest' }));
@@ -500,14 +500,14 @@ shot('commit/video-properties', {
 });
 
 
-// The comparison header, fixed at the top of the page (webapp/src/components/ComparisonHeader.jsx): a row for the new
+// The comparison header, fixed at the top of the page (webapp/src/commitPage/ComparisonHeader.jsx): a row for the new
 // results, then one per reference. Each has its batch selector, then its filter box, which counts the runs that match.
 const filterBox = (page: Page, type: 'new' | 'ref') =>
   page.locator('.qa-row-filter', { has: page.locator(`input#filter-${type}-input`) });
 const barRight = (page: Page, type: 'new' | 'ref') =>
   page.locator('.qa-row', { has: page.locator(`input#filter-${type}-input`) });
 const comparisonHeader = (page: Page) => page.getByRole('region', { name: 'What we compare' });
-// What opens from a row's commit, and from + Reference (webapp/src/components/HeaderPickers.jsx)
+// What opens from a row's commit, and from + Reference (webapp/src/commitPage/HeaderPickers.jsx)
 const resultsPicker = (page: Page) => page.locator('.qa-picker');
 // The View options' Files to show: one entry per option, here the ISP stage
 const dynamicOptions = (page: Page) => controlsPanel(page).locator('section', { has: page.getByRole('button', { name: 'Files to show', exact: true }) });
@@ -562,8 +562,8 @@ shot('commit/export', {
   padding: 8,
 });
 
-// Several references (webapp/src/components/ComparisonHeader.jsx): a row per reference in the header, which says why it's
-// there, one compared at a time. The URL stacks them (webapp/src/selection.js): `reference` is the one compared, `compare`
+// Several references (webapp/src/commitPage/ComparisonHeader.jsx): a row per reference in the header, which says why it's
+// there, one compared at a time. The URL stacks them (webapp/src/routing/selection.js): `reference` is the one compared, `compare`
 // the others
 shot('commit/reference-rows', {
   project: IQ,
@@ -905,10 +905,14 @@ shot('commit/histogram-range', {
     await zoom(ui, scope, { x: 82, y: 42 }, 4);
     await openAnalysis(ui, scope, 'Histogram');
     await ui.click(analysisPanel(scope).getByRole('button', { name: 'Y', exact: true }));
+    // the panel opens under the window's bottom, where a drag does nothing
+    await panelInView(ui, scope);
     const plot = analysisPanel(scope).getByRole('slider', { name: /^Histograms of the displayed images/ });
     const box = await stableBox(plot);
     const at = (value: number) => ({ x: box.x + box.width * (value + 0.5) / 256, y: box.y + box.height * 0.6 });
     await ui.drag(at(0), at(RANGE_MAX));
+    // without it the capture would show the histogram alone, and pass
+    await analysisPanel(scope).getByText(/^Highlighted:/).waitFor();
     await blur(ui);
     await mouseOff(ui);
     await panelInView(ui, scope);
@@ -1000,10 +1004,6 @@ shot('commit/image-raw-values', {
     const panel = await stableBox(analysisPanel(viewer(page, 2)));
     const top = stage.y + stage.height - 200;
     return { x: panel.x - 4, y: top, width: panel.width + 8, height: panel.y + panel.height + 4 - top };
-  },
-});
-
-   await ui.settle();
   },
 });
 
@@ -1526,9 +1526,9 @@ shot('commit/run-menu', {
 // the rows of shelf bays (merge-loop-closure): on the fast figure-8, false loop closures pull the trajectory and the
 // map meters away from the truth, against the release before loop closure (fw-26-08). Visualizations, in
 // qaboard.yaml's order: 0 Trajectory, 1 Depth camera, 2 Position error, 3 Map from above, then hidden by default:
-// 4 Map in 3D, 5 Loop closures
+// 4 Map in 3D, 5 Recording, 6 Loop closures. The web app adds Events before them (the loop closures, read from the recording)
 const R3D = 'robotics-3d';
-const R3D_VIZ = ['Trajectory', 'Depth camera', 'Position error', 'Map, from above', 'Map in 3D', 'Loop closures'] as const;
+const R3D_VIZ = ['Trajectory', 'Depth camera', 'Position error', 'Map, from above', 'Map in 3D', 'Recording', 'Loop closures', 'Events'] as const;
 const showOnlyR3d = (name: (typeof R3D_VIZ)[number]) => ({ show: Object.fromEntries(R3D_VIZ.map(v => [v, v === name])) });
 const falseClosures = (d: Demo, show: (typeof R3D_VIZ)[number]) =>
   d.commitUrl(R3D, 'merge-loop-closure', { reference: 'fw-26-08', view: 'output-list', filter: 'figure8-fast', controls: showOnlyR3d(show) });
@@ -1547,7 +1547,8 @@ shot('commit/trajectory-6dof', {
     await ui.plots();
     await mouseAway(ui);
   },
-  target: page => viewer(page),
+  // the plots over time, then in 3D
+  target: page => [0, 1].map(i => cards(page).first().locator('.js-plotly-plot').nth(i)),
   padding: 4,
 });
 
@@ -1575,6 +1576,30 @@ shot('commit/pointcloud', {
     const box = await stableBox(page.locator('.pointcloud-viewer').first());
     return { x: box.x - 8, y: box.y, width: box.width + 16, height: box.height + 8 };
   },
+});
+
+shot('commit/recording', {
+  project: R3D,
+  url: d => falseClosures(d, 'Recording'),
+  alt: 'Two recordings of the fast figure-8, new and the firmware before, paused at the end and seen from above. In the new one, the map '
+    + 'the robot built is twisted away from the true walls, and its path leaves the true figure-8. In the other, both lie on the truth.',
+  caption: 'The robot\'s recording, new and reference at the same time, seen from the same place: false loop closures twist the new map '
+    + 'away from the true walls.',
+  // the Rerun viewer
+  window: true,
+  viewport: { width: 1440, height: 1100 },
+  actions: async ui => {
+    test.setTimeout(400_000);   // WebGL on the CPU
+    await showCard(ui);
+    const recording = ui.page.locator('.qa-recording[data-loaded]').first();
+    await recording.waitFor({ timeout: 240_000 });
+    await mouseAway(ui);
+    // the last frames of both viewers
+    await ui.page.waitForTimeout(4_000);
+  },
+  target: page => page.locator('.qa-recording').first(),
+  // the run's metrics are right above it
+  padding: 0,
 });
 
 clip('commit/video-sync', {
@@ -1855,7 +1880,7 @@ shot('commit/add-reference', {
   padding: 8,
 });
 
-// Names (webapp/src/selection.js: label, label_ref): the merge, named "bilateral", against the release before it,
+// Names (webapp/src/routing/selection.js: label, label_ref): the merge, named "bilateral", against the release before it,
 // a milestone: named after it. The page uses the names, in the sides' colors: the header's rows, the images' labels
 shot('commit/named-comparison', {
   project: IQ,

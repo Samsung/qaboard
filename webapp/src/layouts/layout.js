@@ -7,7 +7,7 @@
 // Design: docs/design/exploring-runs.md
 import { createContext, useContext } from "react";
 
-import { parse_query, updateSelected } from "../selection";
+import { parse_query, updateSelected } from "../routing/selection";
 import { run_layouts, usePrefsStore } from "../stores/prefs";
 
 export const is_dense = layout => layout === 'tiles' || layout === 'rows';

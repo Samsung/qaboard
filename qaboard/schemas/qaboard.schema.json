@@ -22,6 +22,17 @@
     "storage": {"$ref": "#/$defs/storage"},
     "ci_root": {"$ref": "#/$defs/storage", "deprecated": true, "description": "Old name of `storage`."},
     "runners": {"$ref": "#/$defs/runners"},
+    "pipelines": {
+      "type": "object",
+      "description": "Pipelines: batches of `type: pipeline`, that run batches and commands one after the other.",
+      "properties": {
+        "engine": {
+          "enum": ["builtin", "entrypoint"],
+          "description": "Who does the runs of type `pipeline`: QA-Board (builtin, opt-in for now) or your run() function (entrypoint, the default), for projects that had their own pipelines. $QABOARD_PIPELINES_ENGINE wins."
+        }
+      },
+      "additionalProperties": false
+    },
     "lsf": {"$ref": "batches.schema.json#/$defs/lsf_runner", "deprecated": true, "description": "Old place of `runners.lsf`."},
     "bit_accuracy": {"$ref": "#/$defs/bit_accuracy"},
     "gate": {"$ref": "#/$defs/gate"},
@@ -252,7 +263,7 @@
           "type": {
             "type": "string",
             "description": "The viewer. Default: guessed from the extension.",
-            "examples": ["image/*", "video/*", "plotly/json", "plotly/html", "text", "text/html", "flame/json", "6dof/txt", "pointcloud/pcd", "pointcloud/txt", "recording", "events", "csv", "field", "files/bit-accuracy"]
+            "examples": ["image/*", "video/*", "plotly/json", "plotly/html", "text", "text/html", "flame/json", "6dof/txt", "pointcloud/pcd", "pointcloud/txt", "recording", "events", "csv", "field", "binary", "files/bit-accuracy"]
           },
           "default_hidden": {"type": "boolean"},
           "cover": {"type": "boolean", "description": "The image or video that stands for each run in the Tiles and Rows layouts, instead of the one picked from the names. It can have `default_hidden: true`."},
@@ -260,6 +271,9 @@
           "style": {"type": "object", "description": "CSS for this visualization's container."},
           "path_groundtruth": {"type": "string", "description": "Texts, plots, point clouds, volumes and trajectories: a file of the new run's folder, the ground truth."},
           "label_names": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Volumes: the names of the label map's labels, by number.", "examples": [{"1": "Lesion", "2": "Liver"}]},
+          "layout": {"type": "string", "description": "Binary files: how to read them, the numbers' type, then width x height, and the bytes to skip. Docs: https://samsung.github.io/qaboard/docs/viewers#binary-files", "examples": ["uint16 640x480", "raw10 4000x3000 +64 rggb", "float32 512x512x3 planar", "uint8 1920x1080 nv12"]},
+          "struct": {"type": "string", "description": "Binary files: the C struct they are an array of.", "examples": ["uint32_t id; float x, y;"]},
+          "lens": {"description": "Binary files: what opens first.", "examples": ["overview", "image", "hex", "numbers", "records", "strings", "structure", "map"]},
           "unit": {"type": "string", "description": "Volumes: the unit of the voxels' sizes, when the file can't say it. Fields of numbers: the unit of the values. Flame graphs: the unit of the samples.", "examples": ["Å", "nm", "µm"]}
         },
         "additionalProperties": true
@@ -431,7 +445,7 @@
         "max_missed_runs": {"type": ["integer", "null"], "description": "How many runs may miss their targets (metrics with target_passfail, or `missed`). Default: not checked."},
         "max_missing_tests": {"type": ["integer", "null"], "minimum": 0, "description": "How many tests of the reference may not run in the new commit. Default: not checked, but always listed."},
         "require_bit_accuracy": {"enum": [true, false, "strict"], "description": "true: fail when a run's output files differ from its reference run's. strict: also when some of the reference's files are missing."},
-        "accept": {"enum": ["write", "others", "never", null], "description": "Who may accept a regression with `/qa accept` in a comment on the pull request: write (the default), anyone who can write to the repository. others: those of them who didn't open the pull request. never: nobody. The stricter of this and the project's settings wins."}
+        "accept": {"enum": ["write", "others", "never", null], "description": "Who may accept a regression with `/qa accept` in a comment on the pull request: write (the default), anyone who can write to the repository, or on GitLab merge into the target branch. others: those of them who didn't open the pull request. never: nobody. The stricter of this and the project's settings wins."}
       },
       "additionalProperties": false
     },

@@ -1,7 +1,7 @@
 import React from "react";
 import { AnchorButton, Button, Classes, MenuItem, Tag, Tooltip } from "@blueprintjs/core";
 
-import { useSharedPaths } from "../../hooks";
+import { useSharedPaths } from "../../hooks/server";
 import { folder_link, folder_url, hasPathMappings } from "../../utils/paths";
 import { linuxPath, pathFromUrl, windowsPath } from "../../files/logic";
 import { copyWithToast } from "../../utils/clipboard";

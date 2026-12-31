@@ -5,8 +5,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecordingViewer, formatSize } from '../RecordingViewer';
 
-const fakeRerun = ({ fail, stuck, ranges = {} } = {}) => {
+const fakeRerun = ({ fail, stuck, ranges = {}, starting } = {}) => {
   const started = [];
+  const asked = []; // the parents of the viewers that began to start
   class WebViewer {
     constructor() {
       this.ready = false;
@@ -16,6 +17,8 @@ const fakeRerun = ({ fail, stuck, ranges = {} } = {}) => {
       this.stop = vi.fn(() => { this.ready = false; });
     }
     async start(src, parent, options) {
+      asked.push(parent);
+      await starting?.[asked.length - 1];
       if (fail) throw new Error('WebGL 2 is not available');
       this.ready = true;
       this.parent = parent;
@@ -37,7 +40,7 @@ const fakeRerun = ({ fail, stuck, ranges = {} } = {}) => {
     async getBlueprint() { return { blueprint: {} }; }
     async setBlueprint() { return {}; }
   }
-  return { loader: async () => ({ WebViewer }), started };
+  return { loader: async () => ({ WebViewer }), started, asked };
 };
 
 const labels = { new: 'feature', reference: 'main', colors: { new: '#2d72d2', reference: '#9752fe' } };
@@ -82,6 +85,29 @@ describe('the recording viewer', () => {
     expect(screen.queryByRole('button', { name: 'Same timestamps' })).toBeNull();
     // the panels are hidden in the card
     expect(started[0].viewer.overridePanelState).toHaveBeenCalledWith('blueprint', 'hidden');
+  });
+
+  it('downloads Rerun once: the second viewer starts after the first', async () => {
+    let downloaded_rerun;
+    const { loader, asked } = fakeRerun({ starting: [new Promise(resolve => { downloaded_rerun = resolve; })] });
+    const { container } = render(<RecordingViewer {...pair} loader={loader}/>);
+    await waitFor(() => expect(asked).toHaveLength(1));
+    // the recordings don't wait for it
+    await waitFor(() => expect(downloaded).toHaveLength(2));
+    expect(asked).toHaveLength(1);
+    downloaded_rerun();
+    await settled(container);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('starts the second viewer when the first is closed before it started', async () => {
+    const { loader, asked, started } = fakeRerun({ starting: [new Promise(() => {})] });
+    const first = render(<RecordingViewer src={pair.src} labels={labels} loader={loader}/>);
+    await waitFor(() => expect(asked).toHaveLength(1));
+    const second = render(<RecordingViewer src={pair.src_ref} labels={labels} loader={loader}/>);
+    first.unmount();
+    await settled(second.container);
+    expect(started).toHaveLength(1);
   });
 
   it('plays from the start once both are loaded', async () => {

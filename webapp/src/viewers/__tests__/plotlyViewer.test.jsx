@@ -5,7 +5,7 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 
 import PlotlyViewer from '../plotly';
-import { side_color } from '../../sideColors';
+import { side_color } from '../../design/sideColors';
 import { copyWithToast } from '../../utils/clipboard';
 import { usePrefsStore } from '../../stores/prefs';
 import { renderWithProviders } from '../../test-utils';
@@ -122,6 +122,17 @@ describe('PlotlyViewer', () => {
     expect(new_.xaxis).not.toBe(ref.xaxis);
   });
 
+  it.each([['100%', 1000], ['50%', 500], ['600px', 600], [600, 600], ['auto', 840]])('draws figures of the width %s in a card of 1000px as %ipx', async (width, expected) => {
+    const room = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    try {
+      render({ style: { width } });
+      await screen.findByTestId('plot');
+      expect(layouts.at(-1).width).toBe(expected);
+    } finally {
+      room.mockRestore();
+    }
+  });
+
   it("on phones, draws figures no wider than the page, whatever width the configuration gives", async () => {
     vi.stubGlobal('innerWidth', 412);
     render({ style: { width: '1180px' } });
@@ -172,5 +183,37 @@ describe('PlotlyViewer', () => {
       expect(sandbox).toContain('allow-scripts');
       expect(sandbox).not.toContain('allow-same-origin');
     }
+  });
+
+  describe('plots by frame of a video', () => {
+    const by_frame = { data: [{ type: 'scatter', x: [1200, 1201], y: [1, 2] }], layout: { xaxis: { title: { text: 'Frame' } } } };
+    const click = x => act(() => last_props.onClick({ points: [{ x, fullData: { type: 'scatter' } }] }));
+    const with_video = { new: { 'camera.mp4': {} } };
+    beforeEach(() => {
+      delete last_props.onClick;
+      fetch.mockImplementation(async () => new Response(JSON.stringify(by_frame), { headers: { 'Content-Type': 'application/json' } }));
+    });
+
+    it('a click goes to the frame in the videos of the run, and the plot marks it', async () => {
+      const onControlsChange = vi.fn();
+      render({ output_new: { id: 1, output_dir_url: '/s/new' }, manifests: with_video, onControlsChange, moment: { run: 1, frame: 1200 } });
+      expect(await screen.findByText(/Click a point to show its frame in the video/)).toBeInTheDocument();
+      expect(layouts.at(-1).shapes).toEqual([expect.objectContaining({ xref: 'x', x0: 1200, x1: 1200 })]);
+      click(1201);
+      expect(onControlsChange).toHaveBeenCalledWith({ moment: { run: 1, frame: 1201 } });
+    });
+
+    it('nothing changes without a video', async () => {
+      render({ output_new: { id: 1, output_dir_url: '/s/new' }, manifests: { new: { 'a.gif': {} } }, onControlsChange: vi.fn() });
+      await screen.findByTestId('plot');
+      expect(last_props.onClick).toBeUndefined();
+      expect(screen.queryByText(/Click a point/)).toBeNull();
+    });
+
+    it("doesn't mark the frame of another run", async () => {
+      render({ output_new: { id: 1, output_dir_url: '/s/new' }, manifests: with_video, onControlsChange: vi.fn(), moment: { run: 2, frame: 1200 } });
+      await screen.findByText(/Click a point/);
+      expect(layouts.at(-1).shapes ?? []).toEqual([]);
+    });
   });
 });

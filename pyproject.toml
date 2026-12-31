@@ -8,9 +8,8 @@ authors = [
     {name = "Arthur Flam", email = "arthur.flam@samsung.com"},
 ]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
-    "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -40,10 +39,16 @@ dependencies = [
     # previews of inputs for servers that don't read their files (input_previews.py), thumbnails (thumbnails.py)
     "pillow",
 ]
-license = {text = "Apache-2.0"}
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+keywords = ["quality", "regression-testing", "benchmark", "metrics", "experiment-tracking", "visualization", "computer-vision", "machine-learning", "evaluation"]
 
 [project.urls]
-Homepage = "https://github.com/Samsung/qaboard"
+Homepage = "https://samsung.github.io/qaboard"
+Documentation = "https://samsung.github.io/qaboard/docs/introduction"
+Source = "https://github.com/Samsung/qaboard"
+Issues = "https://github.com/Samsung/qaboard/issues"
+"Release notes" = "https://samsung.github.io/qaboard/release-notes"
 
 [project.optional-dependencies]
 dev = [
@@ -139,6 +144,8 @@ exclude = [
 
 [tool.hatch.build.targets.sdist]
 include = ["/qaboard", "/qatools", "/tests", "/README.md", "/LICENSE"]
+# what the developers of this repository run by hand
+exclude = ["/tests/scripts", "/tests/realworld"]
 
 [tool.hatch.build.targets.wheel]
 packages = [
@@ -195,8 +202,8 @@ include = ["qaboard"]
 # Optional dependencies (extras, site packages, a user's project), imported where they're used, often not installed:
 # like mypy's --ignore-missing-imports, but other unresolved imports (a typo in a qaboard module) are still errors
 allowed-unresolved-imports = [
-    "anyio.**", "billiard.**", "cde.**", "celery.**", "celeryconfig", "dask.**", "dask_jobqueue.**",
-    "dask_kubernetes.**", "distributed.**", "faster_coco_eval.**", "git.**", "idb_client.**", "jsonschema.**", "kombu.**", "kubernetes.**",
+    "anyio.**", "billiard.**", "celery.**", "celeryconfig", "dask.**", "dask_jobqueue.**",
+    "dask_kubernetes.**", "distributed.**", "faster_coco_eval.**", "git.**", "jsonschema.**", "kombu.**", "kubernetes.**",
     "mcap.**", "mcap_protobuf.**", "mcp.**", "mcp_types", "mlflow.**", "pandas.**", "PIL.**", "pycocotools.**", "pydantic.**", "pynvml", "referencing.**", "rosbags.**",
     "starlette.**", "torch.**", "uvicorn.**", "wandb.**",
 ]

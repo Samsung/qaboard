@@ -3,7 +3,7 @@
  * Run with: cd webapp && npm test -- analysis
  */
 import { analyze, compare, insights, is_tuning, tuning_kind, varying_metrics, pareto_front, place_names, can_log, log_by_default, best_within, to_look_at, as_search_space, set_filter, flatten, params_to_run } from '../analysis';
-import { filter_batch } from '../../../utils';
+import { filter_batch } from '../../../utils/runFilters';
 
 let next_id = 1;
 const run = (input, params, metrics, extra = {}) => ({
@@ -16,6 +16,15 @@ const grid = () => [1, 2, 3].flatMap(threshold => ['fast', 'slow'].flatMap(mode 
 ))));
 
 describe('analyze', () => {
+  it("counts the tests whose sets weren't scored against the same annotations", () => {
+    const scored = (input, threshold, digest) => run(input, { threshold }, { loss: threshold }, { data: digest ? { annotations_used: { version: 1, digest, count: 1 } } : {} });
+    const mixed = analyze([scored('a.jpg', 1, 'car'), scored('a.jpg', 2, 'van'), scored('b.jpg', 1, 'car'), scored('b.jpg', 2, 'car'), scored('c.jpg', 1, null), scored('c.jpg', 2, 'car')]);
+    expect(mixed.relabeled).toBe(2);
+    expect(insights(mixed, compare(mixed, 'loss', 'min')).find(i => i.kind === 'relabeled')).toMatchObject({ tests: 2 });
+    // each test has its own annotations: that's fine
+    expect(analyze([scored('a.jpg', 1, 'car'), scored('a.jpg', 2, 'car'), scored('b.jpg', 1, 'van'), scored('b.jpg', 2, 'van')]).relabeled).toBe(0);
+  });
+
   it('groups runs by the parameters that change, and averages each set over its tests', () => {
     const analysis = analyze([...grid(), run('c.jpg', { threshold: 1, mode: 'fast' }, { loss: 100 }, { is_failed: true })]);
     expect(analysis.parameters.map(p => [p.name, p.type, p.values])).toEqual([
@@ -81,6 +90,10 @@ describe('analyze', () => {
     expect(Object.values(with_roi.names)).toContain('a.jpg · base · [5,5,10,10]');
     // even on a single image
     expect(analyze([run('a.jpg', { crop: { x: 0 } }, {}), run('a.jpg', { crop: { x: 9 } }, {})]).inputs).toEqual([{ name: 'crop.x', reason: 'region' }]);
+    // a collection's crops: `qa batch` gives each run its region (RunContext.annotation)
+    expect(analyze([run('a.jpg', { input_region: { x: 0, y: 0, w: 5, h: 5 } }, {}), run('a.jpg', { input_region: { x: 9, y: 0, w: 5, h: 5 } }, {})]).inputs).toEqual([{ name: 'input_region.x', reason: 'region' }]);
+    const crop = (x, labels, threshold) => ({ ...run('a.jpg', { input_region: { x, y: 0, w: 5, h: 5 }, threshold }, {}), extra_parameters: { input_region: { x, y: 0, w: 5, h: 5 }, threshold }, data: { annotations: [{ id: `${x}`, labels }] } });
+    expect(Object.values(analyze([crop(0, ['sky'], 1), crop(9, [], 1), crop(0, ['sky'], 2), crop(9, [], 2)]).names)).toEqual(['a.jpg · sky · base', 'a.jpg · 5×5 at (9, 0) · base']);
     // coordinates as their own settings, numbers or not
     const corners = analyze([run('a.jpg', { crop_x: 0, roi_width: 8, threshold: 1 }, {}), run('a.jpg', { crop_x: 9, roi_width: 4, threshold: 1 }, {}),
       run('a.jpg', { crop_x: 0, roi_width: 8, threshold: 2 }, {}), run('a.jpg', { crop_x: 9, roi_width: 4, threshold: 2 }, {})]);
@@ -116,6 +129,23 @@ describe('analyze', () => {
     expect(tuning_kind({ data: { optimization: true }, outputs: { 1: { output_type: 'optim_iteration' } } })).toEqual({ kind: 'automated', evaluations: 1 });
     expect(tuning_kind({ outputs: Object.fromEntries(grid().map(o => [o.id, o])) })).toMatchObject({ kind: 'manual', sets: 6, tests: 2, has_metrics: true });
     expect(tuning_kind({ outputs: {} })).toBeNull();
+  });
+});
+
+describe('pipelines', () => {
+  const pipeline = params => ({ ...run('PIPELINE', params, {}), output_type: 'pipeline' });
+
+  test('a pipeline is not a parameter set of the runs it started', () => {
+    const outputs = [run('a.jpg', {}, { loss: 3 }), run('b.jpg', {}, { loss: 1 }), pipeline({ batch: 'evaluation', label: 'x', run: 'python report.py' })];
+    const analysis = analyze(outputs);
+    expect(analysis.parameters).toEqual([]);
+    expect(analysis.sets).toHaveLength(1);
+  });
+
+  test('pipelines tuned together are compared', () => {
+    const analysis = analyze([pipeline({ gain: 1, run: 'report.py' }), pipeline({ gain: 2, run: 'report.py' })]);
+    expect(analysis.parameters.map(p => p.name)).toEqual(['gain']);
+    expect(analysis.sets).toHaveLength(2);
   });
 });
 

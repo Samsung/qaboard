@@ -6,7 +6,11 @@ import { act, fireEvent, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { renderWithProviders } from '../../test-utils';
 
+import { Menu } from '@blueprintjs/core';
 import { usePrefsStore } from '../../stores/prefs';
+import { without_steps } from '../../utils/runName';
+import { history } from '../../routing/router';
+import { RunInfoMenuItems } from '../RunInfoMenu';
 import { RunName, RunOriginsContext, databaseLabels, runNameShown, runOriginParts, runOrigins, runLabel } from '../runNames';
 
 
@@ -27,6 +31,14 @@ const origins_of = outputs => {
 
 afterEach(() => act(() => usePrefsStore.setState({ runNameOrigin: 'auto' })));
 
+
+test('a pipeline\'s steps are not settings', () => {
+  const configurations = ['base', { gain: 2 }, { batch: 'images', label: 'x' }, { run: 'python report.py' }];
+  expect(without_steps({ output_type: 'pipeline', configurations })).toEqual(['base', { gain: 2 }]);
+  // other runs can have such settings
+  expect(without_steps({ test_input_path: 'a.jpg', configurations })).toBe(configurations);
+  expect(without_steps({ output_type: 'pipeline', configurations: ['base'] })).toEqual(['base']);
+});
 
 describe('databaseLabels', () => {
   it('keeps the shortest ends of the paths that tell databases apart', () => {
@@ -140,4 +152,23 @@ describe('RunName', () => {
     act(() => usePrefsStore.getState().setRunNameOrigin('always'));
     expect(container.querySelector('.run-name')).toHaveTextContent('night › kitti › frames/0001.png');
   });
+});
+
+test("a run's menu goes to its input, where people annotate it", () => {
+  const items = output => renderWithProviders(<MemoryRouter><Menu><RunInfoMenuItems project="p" commit={{ id: 'abc' }} output={output}/></Menu></MemoryRouter>);
+  const { unmount } = items(run('night', '/data', 'a.jpg', { test_input_public_id: 'streetstreetstre' }));
+  const link = screen.getByRole('menuitem', { name: /Annotate this input/ });
+  expect(link).toHaveAttribute('href', '/p/inputs?input=a.jpg&in=/data');
+  fireEvent.click(link);
+  expect(history.location.pathname).toBe('/p/inputs');
+  unmount();
+  // sounds and videos too, not text
+  for (const [path, name] of [['a.wav', 'Annotate this input'], ['a.mp4', 'Annotate this input'], ['a.txt', 'Open this input']]) {
+    const shown = items(run('night', '/data', path, { test_input_public_id: 'streetstreetstre' }));
+    expect(screen.getByRole('menuitem', { name: new RegExp(name) })).toBeInTheDocument();
+    shown.unmount();
+  }
+  // a server that doesn't say which input it is
+  items(run('night', '/data', 'a.jpg'));
+  expect(screen.queryByRole('menuitem', { name: /this input$|Annotate|Open this/ })).toBeNull();
 });

@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 
 from backend.config import qaboard_url
 from qaboard.key_metrics import with_key_metrics
+from qaboard.matching import with_area
 from qaboard.targets import describe
 from backend.models import BatchNotification, Output, Batch
 from backend.missed import definitions_of
@@ -198,7 +199,7 @@ def command_runs(session, notification):
   return [{
     # what links to the run (filter=id:...): its public id, else its integer id (backend/public_ids.py)
     'id': output.public_id or output.id,
-    'input': shorten(output.test_input.path if output.test_input else None, 72),
+    'input': with_area(shorten(output.test_input.path if output.test_input else None, 72), {'extra_parameters': output.extra_parameters, 'data': output.data}),
     'platform': output.platform,
     'batch': label,
     'params': tuning_params(output.extra_parameters),

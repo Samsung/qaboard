@@ -14,7 +14,7 @@ from .base import BaseRunner
 from .job import Job
 from .. import stopped
 from ..run import RunContext
-from ..utils import interrupted_by_sigterm
+from ..signals import interrupted_by_sigterm
 from ..checks import Check
 
 

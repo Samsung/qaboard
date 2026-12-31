@@ -21,7 +21,8 @@ import os
 
 from flask import request, jsonify, g, send_file
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from qaboard.conventions import ExportFailure, Reason
 from .. import export_agents, export_jobs
 from ..models import Export, Output

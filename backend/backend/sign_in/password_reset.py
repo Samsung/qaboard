@@ -76,15 +76,15 @@ def offered() -> bool:
 # ——— Tokens ———
 
 def _serializer():
-  from backend import app
-  secret: Any = app.secret_key  # always set (backend/__init__.py)
+  from backend.flask_app import app
+  secret: Any = app.secret_key  # always set (backend/flask_app.py)
   return URLSafeTimedSerializer(secret, salt=SALT)
 
 
 def fingerprint(user) -> str:
   """Changes when the account's password or email does"""
-  from backend import app
-  secret: Any = app.secret_key  # always set (backend/__init__.py)
+  from backend.flask_app import app
+  secret: Any = app.secret_key  # always set (backend/flask_app.py)
   key = secret.encode() if isinstance(secret, str) else secret
   message = f"{user.id}\n{(user.email or '').lower()}\n{user.password or ''}".encode()
   return hmac.new(key, message, hashlib.sha256).hexdigest()[:32]
@@ -119,7 +119,7 @@ def _error(reason: str) -> ResetError:
 
 def account_for(token):
   """The account a token resets the password of. Raises ResetError."""
-  from backend import db_session
+  from backend.database import db_session
   from ..models import User
   try:
     data = _serializer().loads(token if isinstance(token, str) else '', max_age=int(LINK_MAX_AGE.total_seconds()))

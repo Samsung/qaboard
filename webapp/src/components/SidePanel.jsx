@@ -10,7 +10,7 @@ import { Button, Classes, Collapse, Icon, Tag, Tooltip } from "@blueprintjs/core
 
 import { is_typing } from "./HelpSheet";
 import { ResizeHandle } from "./ResizeHandle";
-import { isPhone, siderSpace, useIsPhone, useSiderSpace } from "../siderState";
+import { isPhone, siderSpace, useIsPhone, useSiderSpace } from "../sider/siderState";
 import { Heading } from "./headings";
 
 // wide enough for a short label under each icon

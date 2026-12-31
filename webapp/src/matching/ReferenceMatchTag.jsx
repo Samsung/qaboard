@@ -4,10 +4,11 @@
 import { lazy, Suspense, useEffect } from "react";
 import { Classes, Intent, PopoverNext, Spinner, Tag } from "@blueprintjs/core";
 
-import { useComparison } from "../hooks";
+import { usePage } from "../comparison/useComparison";
 import { useReferencePicker } from "./pickerStore";
 import { started_from_code } from "../viewers/runView";
-import { can_have_reference } from "./match";
+import { can_have_reference, is_new_area } from "./match";
+import { area_of } from "../utils/runArea";
 import { name_changes, paired_name, rule_of_change, similar_positions } from "./names";
 import { fact_text, run_facts } from "./rules";
 
@@ -23,6 +24,14 @@ export const describe_match = (output, match, reference, ref_lookup, rules) => {
   // Started from code, e.g. a sweep: other settings than the reference's are what people try, and the tags of its settings say
   // them. Its menu picks another reference run.
   if (started_from_code(output) && (!match || (match.by === 'input' && !match.preferred))) return null;
+  if (!match && ref_lookup && is_new_area(output, ref_lookup)) return !area_of(output) ? {
+    text: 'not run whole', icon: 'widget', quiet: true, clickable: true,
+    title: 'The reference only ran areas of this input. Click to pick any reference run.',
+  } : {
+    // never compared with another area of the input, however close
+    text: 'new area', icon: 'widget', quiet: true, clickable: true,
+    title: 'The reference has no run about this area: neither its annotation, nor the same box. Click to pick any reference run.',
+  };
   if (!match) {
     const similar = ref_lookup ? similar_positions(paired_name(output.test_input_path, rules.pairs), ref_lookup).length : 0;
     // with similar names, there's something to do: the tag is quiet, the row above the runs says it too
@@ -59,7 +68,7 @@ export const describe_match = (output, match, reference, ref_lookup, rules) => {
 };
 
 export const ReferenceMatchTag = ({ output }) => {
-  const comparison = useComparison();
+  const page = usePage();
   const is_open = useReferencePicker(state => state.open_for === String(output.id));
   const open = useReferencePicker(state => state.open);
   const close = useReferencePicker(state => state.close);
@@ -67,14 +76,14 @@ export const ReferenceMatchTag = ({ output }) => {
   useEffect(() => () => {
     if (useReferencePicker.getState().open_for === String(output.id)) close();
   }, [output.id, close]);
-  if (!comparison) return null;
-  const { ref_batch, ref_lookup, selected, unrelated_reference } = comparison;
+  if (!page) return null;
+  const { ref_batch, ref_lookup, reference_rules, unrelated_reference } = page;
   // nothing to compare with: no reference runs, or a run that has no reference by nature
   if (!ref_lookup?.outputs?.length || !can_have_reference(output)) return null;
 
   const reference = ref_batch?.outputs?.[output.reference_id];
   // no run has one: the page says it once (UnrelatedReference.jsx)
-  const tag = unrelated_reference ? null : describe_match(output, output.reference_match, reference, ref_lookup, selected.reference_rules);
+  const tag = unrelated_reference ? null : describe_match(output, output.reference_match, reference, ref_lookup, reference_rules);
   const target = tag
     ? <Tag
         minimal

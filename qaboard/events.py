@@ -159,3 +159,11 @@ def compare_events(new: Sequence[Event], ref: Sequence[Event]) -> Compared:
     pairs += both
   return (sorted(added, key=lambda event: event['time']), sorted(gone, key=lambda event: event['time']),
           sorted(pairs, key=lambda pair: pair[0]['time']))
+
+
+def format_time(seconds: float) -> str:
+  """00:12.4, 1:02:12.4: like format_time in webapp/src/viewers/events/events.js"""
+  tenths = math.floor(abs(seconds) * 10 + 0.5)
+  minutes, rest = divmod(tenths, 600)
+  hours, minutes = divmod(minutes, 60)
+  return ('-' if seconds < 0 and tenths else '') + (f"{hours}:" if hours else '') + f"{minutes:02}:{rest // 10:02}.{rest % 10}"

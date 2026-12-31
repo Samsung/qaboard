@@ -3,10 +3,11 @@ import {
   Button,
 } from "@blueprintjs/core";
 
-import { useComparison, useSiteConfig } from "../hooks";
+import { useLabels } from "../comparison/useComparison";
+import { useSiteConfig } from "../hooks/server";
 import { is_image } from "./images/utils"
 import { is_series } from "./series/series"
-import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_trajectory, is_events, is_volume, is_maybe_volume, is_field, is_maybe_field, is_tiff, is_csv, is_touchstone, is_maybe_spice } from "./fileTypes"
+import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_trajectory, is_events, is_volume, is_maybe_volume, is_field, is_maybe_field, is_tiff, is_csv, is_touchstone, is_maybe_spice, is_binary, is_surely_text } from "./fileTypes"
 import { LoadingRoom, is_plot } from "./loadingRoom"
 import { ErrorBoundary } from "../components/ErrorBoundary"
 import { ViewerErrorFallback } from "../components/ErrorFallback"
@@ -56,6 +57,8 @@ const LoadableLoggedMedia = viewer(() => import('./media/LoggedMedia'));
 const LoadableCsvViewer = viewer(() => import('./csv-viewer'));
 // Curves from the files of circuits: S-parameters (Touchstone), and SPICE's raw files
 const LoadableSignalsViewer = viewer(() => import('./signals-viewer'));
+// Any binary file: what it may be, what changed, and its bytes. Read by parts: large files aren't downloaded whole
+const LoadableBinaryViewer = viewer(() => import('./binary-viewer'));
 // Files named .raw: SPICE's, else `other`
 const LoadableRawViewer = viewer(() => import('./raw-viewer'));
 // Files named .tif: fields of numbers, else `other`
@@ -76,10 +79,10 @@ export const preloadViewers = views => {
 const OutputViewer = props_ => {
     const [image_viewer, setImageViewer] = useState('image')
     const { docs_root } = useSiteConfig();
-    const comparison = useComparison();
+    const labels = useLabels(props_.labels);
 
     const { type, output_ref, others, ...props_rest } = props_;
-    const props = { ...props_rest, labels: props_.labels ?? comparison?.labels };
+    const props = { ...props_rest, labels };
     const maybe_output_ref = (props_.show_reference === undefined || props_.show_reference) ? output_ref : undefined;
     const maybe_others = props_.show_reference === undefined || props_.show_reference ? others : undefined;
     let shown;
@@ -100,7 +103,7 @@ const OutputViewer = props_ => {
         shown =  <LoadableImageViewer {...props} output_ref={maybe_output_ref} others={others}/>
       }
     } else
-    // the types it knows: also VIEWER_TYPES in qaboard/evidence_outputs.py, for `qa doctor`
+    // the types it knows: also VIEWER_TYPES in qaboard/evidence/outputs.py, for `qa doctor`
     if (!!type) {
       if (type === "6dof/txt")
         shown =  <LoadableSlamViewer {...props} output_ref={maybe_output_ref}/>
@@ -140,6 +143,8 @@ const OutputViewer = props_ => {
         shown = <LoadableFieldViewer {...props} output_ref={maybe_output_ref}/>
       else if (type === 'csv' || type === 'text/csv')
         shown = <LoadableCsvViewer {...props} output_ref={maybe_output_ref} others={maybe_others}/>
+      else if (type === 'binary')
+        shown = <LoadableBinaryViewer {...props} output_ref={maybe_output_ref}/>
       else if (type === 'media')
         shown = <LoadableLoggedMedia {...props} output_ref={maybe_output_ref}/>
       else if (type === 'files/bit-accuracy')
@@ -181,6 +186,9 @@ const OutputViewer = props_ => {
         shown = <LoadableAudioViewer {...props} output_ref={maybe_output_ref}/>
       } else if (/\.(mp4|m4v|mov|webm|mkv|ogv|webp|gif)$/i.test(path)) {
         shown = <LoadableVideoViewer {...props} type={type} output_ref={maybe_output_ref}/>
+      } else if (is_binary(path) || !is_surely_text(path)) {
+        // names we don't know: its first bytes say whether it's text
+        shown = <LoadableBinaryViewer {...props} output_ref={maybe_output_ref} fallback_to_text/>
       } else {
         shown = <LoadableTextViewer {...props} type={type} output_ref={output_ref}/>
       }

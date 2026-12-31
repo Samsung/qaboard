@@ -1,7 +1,7 @@
 // In the header of a section of run cards, that stays in view: "3 of 6", and buttons to the previous and next run (k, j)
 import { Button, Classes, Tooltip } from "@blueprintjs/core";
 
-import { goToRun, useCurrentRunStore } from "../currentRun";
+import { goToRun, useCurrentRunStore } from "../routing/currentRun";
 import { stepCard } from "../viewers/runCards";
 
 const Kbd = ({ children }) => <kbd className={Classes.KEY} style={{ marginLeft: 6 }}>{children}</kbd>;

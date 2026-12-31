@@ -7,10 +7,15 @@ from typing import Any
 
 import click
 
+# INPUT_REGION: the extra parameter with the region of its input a run is about (RunContext.annotation)
+# INPUT_ANNOTATIONS: the one with what its batch asked of annotations: {"sets": [...], "labels": [...]} (qaboard/run_annotations.py)
+from .matching import INPUT_ANNOTATIONS, INPUT_REGION, is_region
 from .conventions import serialize_config, output_dirs_for_input_part
 from .attempts import latest_dir
 from .payloads import sent_input_metadata
-from .utils import merge, input_metadata
+from .utils import merge
+from .entrypoint import input_metadata
+from .pipelines import PIPELINE_INPUT, PIPELINE_TYPE, is_step
 
 def _win_normalize(p: Path) -> Path:
     """Strip Windows extended-length prefixes (`\\\\?\\UNC\\` -> `\\\\`, `\\\\?\\` -> ``) so resolved paths compare with .relative_to(); for path COMPARISON only (plain form may exceed MAX_PATH)."""
@@ -86,6 +91,23 @@ class RunContext:
     collection: str | None = None
     collection_version: int | None = None
     collection_id: int | str | None = None
+    # The annotation the run is about: of a batch with `one_run_per: annotation`, or whose collection has members about a region of their input.
+    # {region, labels, id, set, version, description?, color?}, only its region and no labels when a script made it. None for a run on its whole input.
+    # `region` is a box, {type: 'bbox', x, y, w, h} in the input's pixels (as shown: EXIF orientation and videos' rotation applied), or some time of a
+    # sound or a video, {type: 'interval', start, end} in seconds from its start (`end` excluded), with x, y, w, h when it's also a box in the picture.
+    # The region is in the run's extra parameters too, `input_region` (INPUT_REGION): it makes it another run than the whole input's, or another region's. For an annotation of a batch, with its id: two at the same place are two runs.
+    annotation: dict[str, Any] | None = None
+    # Those of the run's input that the batch's `annotations` keep, like the one above: [] when there are none. None when the batch didn't ask for any
+    # (qaboard/run_annotations.py)
+    annotations: list[dict[str, Any]] | None = None
+    # when QA-Board gave them, by its clock
+    annotations_at: str | None = None
+
+    def __post_init__(self):
+        region = (self.extra_parameters or {}).get(INPUT_REGION)
+        if self.annotation is None and is_region(region):
+            about = {key: value for key, value in region.items() if key != 'annotation'}
+            self.annotation = {**({'id': region['annotation']} if region.get('annotation') else {}), 'labels': [], 'region': about}
 
     @property
     def rel_input_path(self):
@@ -189,9 +211,12 @@ class RunContext:
             # (without the `\\?\UNC\` prefix resolve() can keep on Windows, or the server stores two names for one database)
             ctx.obj["database"] = _win_normalize(database)
         input_path_absolute = (database / input_path).resolve()
+        # pipelines that give no input work on what their steps say
+        is_pipeline_input = ctx.obj.get('input_type') == PIPELINE_TYPE and input_path_absolute.name == PIPELINE_INPUT
         # an input in a bucket: downloaded now, if this machine doesn't have it yet (qaboard/bucket_inputs.py)
-        _fetch_bucket_input(database, input_path)
-        if not input_path_absolute.exists():
+        if not is_pipeline_input:
+            _fetch_bucket_input(database, input_path)
+        if not input_path_absolute.exists() and not is_pipeline_input:
             from .ui import fail
             fail(f"The input {input_path} doesn't exist: no {input_path_absolute}",
                  hint=f"Inputs are relative to the database ({database}): give another --input, or --database.")
@@ -238,10 +263,16 @@ class RunContext:
             type=ctx.obj['input_type'],
             click_context=ctx,
         )
-        # FIXME: SIRC-specific workaround, inputs with /tv/ in their path skip metadata() and get no input_metadata.
-        #        It's an easy fix on SIRC's side, then we remove this special case.
+        if given := ctx.meta.get('annotations'):
+            from .run_annotations import told
+            annotation, run_context.annotations, run_context.annotations_at = given
+            run_context.annotation = annotation or run_context.annotation
+            # what `qa batch` said when it created the run
+            ctx.obj.update(told(run_context.annotation, run_context.annotations, run_context.annotations_at))
+        # FIXME: workaround for one project, inputs with /tv/ in their path skip metadata() and get no input_metadata.
+        #        It's an easy fix on its side, then we remove this special case (docs/todo/deployments.md).
         #        Nothing else in qaboard depends on it. Note that `qa batch` still calls metadata() for those inputs when filtering.
-        if "/tv/" not in str(input_path):
+        if "/tv/" not in str(input_path) and not (is_pipeline_input and not input_path_absolute.exists()):
             run_context.input_metadata = sent_input_metadata(input_metadata(run_context, config))
 
         # for backward compatibility we need obj to behave nicely as the run_context...
@@ -263,14 +294,16 @@ class RunContext:
 
     @property
     def configs(self):
-        _extra_parameters = copy.deepcopy(self.extra_parameters)
+        # what QA-Board adds to tell runs apart isn't for the project's code: it reads .annotation and .annotations
+        _extra_parameters = {key: value for key, value in copy.deepcopy(self.extra_parameters or {}).items()
+                             if key != INPUT_ANNOTATIONS and not (key == INPUT_REGION and is_region(value))}
         if _extra_parameters:
             if "_configs" in _extra_parameters:
                 _extra_parameters_configs = _extra_parameters.pop("_configs")
                 # the other tuning parameters, without _configs (also kept out of .params)
                 return [*self.configurations, *_extra_parameters_configs, *([_extra_parameters] if _extra_parameters else [])]
             else:
-                return [*self.configurations, self.extra_parameters]
+                return [*self.configurations, _extra_parameters]
         else:
             return self.configurations
 
@@ -279,7 +312,8 @@ class RunContext:
         # TODO: cache it in self._parameters? but needs to ensure sync..
         parameters = {}
         for c in self.configs:
-            if isinstance(c, dict):
+            # a pipeline's steps are not parameters: {run} would be a step's command
+            if isinstance(c, dict) and not (self.type == PIPELINE_TYPE and is_step(c)):
                 parameters = merge(c, parameters)
         return parameters
 
@@ -294,8 +328,10 @@ class RunContext:
             _obj["forwarded_args"] = self.forwarded_args
             return _obj
         else:
+            from .run_annotations import told
             return {
-                **self.asdict(),
+                **{key: value for key, value in self.asdict().items() if key not in ('annotation', 'annotations_at')},
+                **told(self.annotation, self.annotations, self.annotations_at),
                 "batch": self.batch,
                 "rel_input_path": self.rel_input_path,
                 # the API expects it to be relative for now... let's fix this when possible

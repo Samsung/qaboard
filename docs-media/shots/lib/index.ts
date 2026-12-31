@@ -9,6 +9,7 @@ import { callerFile, checkId, isSelected, outDir, outRoot, sourceSpec, type Shot
 import { anchorsInPercent, cursorInitScript, UiImpl, type Box, type Ui } from './overlay';
 import { Recorder } from './record';
 import { NetworkTracker, settle } from './waits';
+import { openWindow } from './window';
 
 export type { Demo, ProjectKey, View, CommitUrlOptions } from './demo';
 export type { ShotId } from './ids';
@@ -38,6 +39,7 @@ export interface ShotOptions {
   revision?: number;                                   // bump to publish a capture the dedupe would keep as unchanged
   dedupeTolerance?: number;                            // share of differing pixels still "unchanged", default 0.0005 (clips 0.002)
   themes?: Theme[];                                    // default both; e.g. ['light'] for a page that has no dark theme
+  window?: boolean;                                    // stills: in a real window (./window.ts), for WebGL viewers that need a real scale of 2
 }
 
 export interface ClipOptions extends Omit<ShotOptions, 'target'> {   // actions: before the recording starts, not drawn
@@ -136,10 +138,13 @@ function envFor(testInfo: TestInfo, specFile: string): CaptureEnv {
 }
 
 // The context options of docs-media/shots/playwright.config.ts, whatever the project
-function contextOptions(kind: Kind, base: BrowserContextOptions = {}, viewport?: { width: number; height: number }, scale?: number): BrowserContextOptions {
+function contextOptions(kind: Kind, base: BrowserContextOptions = {}, { viewport, scale, window }: Partial<ShotOptions> = {}): BrowserContextOptions {
   return {
-    viewport: viewport ?? base.viewport ?? VIEWPORT,
-    deviceScaleFactor: scale ?? base.deviceScaleFactor ?? 2,
+    // a window has its own size and scale (./window.ts). undefined: else Playwright's config gives its own
+    ...(window ? { viewport: null, deviceScaleFactor: undefined } : {
+      viewport: viewport ?? base.viewport ?? VIEWPORT,
+      deviceScaleFactor: scale ?? base.deviceScaleFactor ?? 2,
+    }),
     locale: base.locale ?? 'en-US',
     timezoneId: base.timezoneId ?? 'UTC',
     colorScheme: base.colorScheme ?? 'light',
@@ -190,7 +195,7 @@ async function setupContext(context: BrowserContext, demo: Demo, kind: Kind, sto
 }
 
 async function openPage(browser: Browser, kind: Kind, id: string, options: ShotOptions, env: CaptureEnv) {
-  const context = await browser.newContext(contextOptions(kind, env.contextOptions, options.viewport, options.scale));
+  const context = await browser.newContext(contextOptions(kind, env.contextOptions, options));
   context.setDefaultTimeout(ACTION_TIMEOUT);
   context.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT);
   await setupContext(context, env.demo, kind, { ...defaultStorage(env.demo), ...options.storage });
@@ -283,12 +288,25 @@ async function topBarsBottom(page: Page): Promise<number> {
 const isBox = (region: Region): region is Box =>
   !Array.isArray(region) && ['x', 'y', 'width', 'height'].every(k => typeof (region as Record<string, unknown>)[k] === 'number');
 
+// The target. A box that a function measures is read until it stops moving, e.g. a popover that opens: shotRegion does it for elements
+export async function stableTarget(page: Page, options: Pick<ShotOptions, 'target'>): Promise<Region | undefined> {
+  let target = await options.target?.(page);
+  for (let i = 0; i < 20 && target !== undefined && isBox(target); i++) {
+    await sleep(100);
+    const current = await options.target?.(page);
+    if (JSON.stringify(current) === JSON.stringify(target)) break;
+    target = current;
+  }
+  return target;
+}
+
 // The shot's box in viewport coordinates: the target and its padding, within the viewport and below the fixed top bars.
 // When the target isn't all visible, the page scrolls its top right under the bars. Scrolling moves what's under the
 // mouse, and closes the popovers that open on hover: to shoot one, scroll first, in the actions.
 // A box is taken as it is (no padding, no scrolling), within the viewport.
 export async function shotRegion(page: Page, target: Region | undefined, padding: number): Promise<Box> {
-  const viewport = page.viewportSize() ?? VIEWPORT;
+  // none in a window: its page's size
+  const viewport = page.viewportSize() ?? await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   if (target !== undefined && isBox(target)) {
     const x0 = Math.max(0, Math.round(target.x));
     const y0 = Math.max(0, Math.round(target.y));
@@ -360,6 +378,15 @@ async function failureScreenshot(page: Page, id: ShotId, env: CaptureEnv) {
 export async function captureStill(browser: Browser, id: ShotId, options: ShotOptions, env: CaptureEnv) {
   const dir = prepareDir(id, env);   // first: a shot that fails leaves no capture of an earlier run to publish
   checkOptions(id, options);
+  const window = options.window ? await openWindow(options.viewport ?? VIEWPORT) : undefined;
+  try {
+    return await captureStillIn(window?.browser ?? browser, dir, id, options, env);
+  } finally {
+    await window?.close();
+  }
+}
+
+async function captureStillIn(browser: Browser, dir: string, id: ShotId, options: ShotOptions, env: CaptureEnv) {
   const { context, page, tracker } = await openPage(browser, 'still', id, options, env);
   try {
     const ui = new UiImpl(page, env.demo, tracker, 'still', undefined, () => applyMasks(page, options));
@@ -368,7 +395,7 @@ export async function captureStill(browser: Browser, id: ShotId, options: ShotOp
       await applyMasks(page, options);
       await settle(page, tracker, { timeout: env.settleTimeout });
     }
-    const region = await shotRegion(page, await options.target?.(page), options.padding ?? DEFAULT_PADDING);
+    const region = await shotRegion(page, await stableTarget(page, options), options.padding ?? DEFAULT_PADDING);
     const anchors = await anchorsInPercent(ui.anchors, region, true);
     await applyMasks(page, options);
     const png = await stableScreenshot(page, region);

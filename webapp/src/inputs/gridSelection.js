@@ -11,6 +11,10 @@
 
 export const empty_selection = { selected: new Map(), anchor: null };
 
+// What selections are keyed by: the input's id, or for a collection's member about a region of its input (a crop),
+// its member_key (src/inputs/api.js): the same input with two regions is two tiles
+export const item_key = item => item?.member_key ?? item?.id;
+
 const range = (from, to) => {
   const [start, end] = from <= to ? [from, to] : [to, from];
   return Array.from({ length: end - start + 1 }, (_, i) => start + i);
@@ -24,18 +28,18 @@ export const click_selection = (state, index, item_at, { shift = false, toggle =
     const selected = toggle ? new Map(state.selected) : new Map();
     for (const i of range(state.anchor, index)) {
       const it = item_at(i);
-      if (it) selected.set(it.id, it);
+      if (it) selected.set(item_key(it), it);
     }
     // the anchor stays: shift+clicks change the end of the range
     return toggle && state.matching ? { selected, anchor: state.anchor, matching: state.matching } : { selected, anchor: state.anchor };
   }
   if (toggle) {
     const selected = new Map(state.selected);
-    if (selected.has(item.id)) selected.delete(item.id);
-    else selected.set(item.id, item);
+    if (selected.has(item_key(item))) selected.delete(item_key(item));
+    else selected.set(item_key(item), item);
     return state.matching ? { selected, anchor: index, matching: state.matching } : { selected, anchor: index };
   }
-  return { selected: new Map([[item.id, item]]), anchor: index };
+  return { selected: new Map([[item_key(item), item]]), anchor: index };
 };
 
 // The checkbox on a tile: adds or removes it, like ctrl+click
@@ -45,7 +49,7 @@ export const select_all = (count, item_at) => {
   const selected = new Map();
   for (let i = 0; i < count; i++) {
     const it = item_at(i);
-    if (it) selected.set(it.id, it);
+    if (it) selected.set(item_key(it), it);
   }
   return { selected, anchor: null };
 };

@@ -1,8 +1,8 @@
 // What feedback says about the page it was sent from, so that people don't have to: the page (without secrets in its
 // link), its project, the version, the window, and the last errors it saw. The server keeps the fields it knows
 // (backend/backend/feedback.py), and records the browser itself. People see it all before they send, and can leave it out.
-import { scrubUrl } from "../errors";
-import { current_project } from "../route_paths";
+import { scrubUrl } from "./errors";
+import { current_project } from "../routing/route_paths";
 import { recentErrors } from "./recentErrors";
 
 // The page, as a path on this server: what the admins open from the email

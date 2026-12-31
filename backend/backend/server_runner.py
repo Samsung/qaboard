@@ -84,6 +84,6 @@ def summary() -> dict:
   """
   For the web app (/api/v1/config's `batches`): why the server can't start batches, or redo runs, itself: codes, or
   None when it can. The web app says why, what to do and how servers are set up before people click
-  (webapp/src/batchSituation.js). Codes only: neither the runner nor where it runs.
+  (webapp/src/batches/batchSituation.js). Codes only: neither the runner nor where it runs.
   """
   return {"start": problem(), "redo": problem(redo=True)}

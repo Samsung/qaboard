@@ -10,9 +10,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 
-from .. import stopped
+from .. import region_use, stopped
+from ..matching import INPUT_REGION
 from ..run import RunContext 
-from ..utils import ignored_signals
+from ..signals import ignored_signals
 from ..api import url_to_dir, get_outputs, get_output, notify_qa_database
 from ..targets import misses
 
@@ -29,6 +30,12 @@ class Job:
       self.qaboard_output: dict[str, Any] | None = None # as returned by the API 
       # what its `qa run` exited with, when this process started it (the local runner)
       self.returncode: int | None = None
+      # why it failed, when its runner knows and the run couldn't say it: it was killed, or never started
+      self.why_failed: str | None = None
+      # why_failed is why its scheduler killed it: it says more than what the run could say, "stopped by SIGTERM"
+      self.killed_by_scheduler = False
+      # with --no-wait, what a runner's driver sends QA-Board if that happens (Runner.reports_failures)
+      self.failed_report: dict[str, Any] | None = None
 
       self.run_context = deepcopy(run_context)
       from . import runner_class
@@ -67,6 +74,15 @@ class Job:
       if output and 'missed' in output and not output.get('is_pending'):
         return output['missed'] or []
       return misses(saved_metrics(self.run_context), self.metrics_definitions())
+
+    def region_not_read(self) -> bool:
+      """Whether the run is about a region of its input that its code never read (qaboard/region_use.py), once it ended"""
+      if INPUT_REGION not in self.run_context.extra_parameters:
+        return False
+      output = self.qaboard_output
+      if output and not output.get('is_pending'):
+        return bool((output.get('data') or {}).get('region_not_read'))
+      return region_use.noted(self.run_context.output_dir)
 
 
 
@@ -153,15 +169,20 @@ class JobGroup:
     logger.info("runner %s: starting %d runs in %d groups%s", self.Runner.type, len(self.jobs), len(groups), '' if blocking else ', not waiting for them')
     for options, jobs in groups:
       logger.debug("runner %s: %d runs with %s", self.Runner.type, len(jobs), options)
+    if not blocking and self.Runner.reports_failures:
+      for job in self.jobs:
+        job.failed_report = self.failed_report(job, qa_context)
     started, self.started_at = time.monotonic(), time.time()
     try:
       self.Runner.start_groups(groups, blocking)
-    except BaseException:
+    except BaseException as e:
       # The runners stop the jobs when `qa batch` is stopped (SIGINT/SIGTERM), then exit. When waiting for them failed
       # (Celery lost a worker, LSF's bwait gave up...), what they didn't report stays pending forever: they're failed,
       # until they report themselves
       if blocking:
-        self.settle_pending_runs(qa_context)
+        # Ctrl-C, or the runner said why and exited
+        interrupted = isinstance(e, (KeyboardInterrupt, SystemExit))
+        self.settle_pending_runs(qa_context, stopped.reason(self.started_at) or ('stopped' if interrupted else None))
       raise
     if not blocking:
       return True
@@ -219,6 +240,8 @@ class JobGroup:
           failed.append(job)
         if job.qaboard_output['is_pending']:
           jobs_with_pending_outputs.append(job)
+        elif job.killed_by_scheduler and job.qaboard_output["is_failed"]:
+          self.settle_pending_run(job, qa_context)
 
     for job in jobs_with_pending_outputs:
       if self.settle_pending_run(job, qa_context) and job not in failed:
@@ -227,6 +250,14 @@ class JobGroup:
     if sends_files:
       self.unsent_jobs = self.find_unsent_jobs()
     return bool(failed) or (is_ci and bool(self.unsent_jobs))
+
+  @staticmethod
+  def failed_report(job: Job, qa_context: dict[str, Any] | None) -> dict[str, Any] | None:
+    """What tells QA-Board that a run failed, as JSON data. None when it doesn't know the run"""
+    if job.id is None:
+      return None
+    from ..api import as_json, data_to_send
+    return json.loads(as_json(data_to_send({**(qa_context or {}), **job.run_context.obj, "is_pending": False, "is_failed": True})))
 
   @staticmethod
   def sends_files(qa_context: dict[str, Any] | None) -> bool:
@@ -258,8 +289,9 @@ class JobGroup:
   def settle_pending_run(job: Job, qa_context: dict[str, Any] | None, stopped_batch: str | None = None) -> bool:
     """
     Tells QA-Board that a run QA-Board shows as pending ended, failed unless it saved successful metrics. Returns whether it failed.
-    `stopped_batch`: why the batch was stopped, that the run's card then says.
+    `stopped_batch`: why the batch was stopped. The run's card says why, when we know it: this, or job.why_failed.
     """
+    why = job.why_failed or stopped.killed_by(job.returncode) or (f"its batch was {stopped_batch}" if stopped_batch else None)
     # where the run said it was, if we found it by its id. Runs that send their files to the server (qaboard/upload.py)
     # are in this computer's output/ folder: the server's folder isn't ours
     from ..config import uploads_files
@@ -268,10 +300,12 @@ class JobGroup:
     if uploads_files:
       # metrics.json is written before the files are sent: the run may have been killed while it sent them
       from ..ui import error
-      error(f"The run of {job.run_context.rel_input_path} never told QA-Board it ended, it may not have all its files: marked as failed.")
+      # (its runner already said why it failed)
+      if not stopped_batch and not job.why_failed:
+        error(f"The run of {job.run_context.rel_input_path} never told QA-Board it ended{f' ({why})' if why else ''}, it may not have all its files: marked as failed.")
       job_is_failed = True
     else:
-      job_is_failed = job.run_context.is_failed(verbose=True)
+      job_is_failed = job.run_context.is_failed(verbose=not stopped_batch)
     if not job_is_failed:
       logger.info("Job status was 'pending': %s %s", job.run_context, job.qaboard_output)
     notify_qa_database(**{
@@ -281,11 +315,11 @@ class JobGroup:
       "is_failed": job_is_failed,
       # else the server saves no metrics: those the run saved would be lost
       **({"metrics": metrics} if (metrics := saved_metrics(job.run_context)) else {}),
-      **({"data": {"stopped": f"its batch was {stopped_batch}"}} if job_is_failed and stopped_batch else {}),
+      **({"data": {"stopped": why}} if job_is_failed and why else {}),
     })
     return job_is_failed
 
-  def settle_pending_runs(self, qa_context: dict[str, Any] | None):
+  def settle_pending_runs(self, qa_context: dict[str, Any] | None, stopped_batch: str | None = None):
     """
     When `qa batch` is stopped, the runs it stopped that QA-Board still shows as pending are marked as failed.
     Their `qa run` usually says so, but not if it was killed with SIGKILL, or never started.
@@ -296,11 +330,15 @@ class JobGroup:
       except Exception:
         return
       find_output = output_finder(outputs)
+      failed = 0
       for job in self.jobs:
         output = find_output(job)
         if output and output['is_pending']:
           job.qaboard_output = output
-          self.settle_pending_run(job, qa_context, stopped_batch=stopped.reason(self.started_at))
+          failed += self.settle_pending_run(job, qa_context, stopped_batch=stopped_batch)
+      if failed and stopped_batch:
+        from ..ui import error
+        error(f"The batch was {stopped_batch}: {failed} run{'s' if failed != 1 else ''} that hadn't ended marked as failed.")
 
   # Currently called onlt by the backend when it tries to stop a `qa batch` command
   # Sadly it only knows about the command_id, not jobs....

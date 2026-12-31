@@ -1,10 +1,12 @@
 // The metrics of a run in Rows and in the tiles without images: values and changes like the cards' tags
-import { delta_text, format_metric, from_text, tolerance_text } from "../components/metrics";
+import { delta_text, format_metric, from_text, tolerance_text } from "../metrics/metricFormat";
 import { relative_text } from "../attention/text";
 import { metric_change, misses_target } from "../selectors/attention";
-import { shown_metric_keys } from "../keyMetrics";
-import { metric_info } from "../utils";
-import { change_direction, is_absolute, is_number } from "../utils/compare";
+import { shown_metric_keys } from "../metrics/keyMetrics";
+import { metric_info } from "../metrics/metricDefinitions";
+import { change_direction, is_absolute } from "../utils/compare";
+import { compared_run } from "../utils/annotationsChange";
+import { is_number } from "../utils/types";
 
 // The metrics worth a column: those the project chose, else the first few, that these runs have
 const max_metrics = 6;
@@ -21,7 +23,7 @@ export const metric_cell = (output, output_ref, metric, reference = 'reference')
   const text = format_metric(value, metric);
   const title = `${metric.label ?? metric.key}: ${text}`;
   const cell = { value: text, misses: misses_target(value, metric), change: null, tone: null, title };
-  const compared = output_ref && output_ref.id !== output.id ? metric_change(metric.key, value, output_ref.metrics?.[metric.key], metric) : null;
+  const compared = compared_run(output, output_ref) && output_ref.id !== output.id ? metric_change(metric.key, value, output_ref.metrics?.[metric.key], metric) : null;
   if (!compared) return cell;
   const { delta, tolerated } = compared;
   const direction = change_direction(compared, metric);

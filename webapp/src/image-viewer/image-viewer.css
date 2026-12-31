@@ -313,6 +313,28 @@
   border: none;
   border-top: 1px solid var(--qiv-border);
 }
+.qiv-export {
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+}
+.qiv-export-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px 0 8px;
+}
+.qiv-export-row .qiv-swatch {
+  flex: none;
+  margin-right: 6px;
+}
+.qiv-export-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-right: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .qiv-hint {
   padding: 6px 8px 2px;
   color: var(--qiv-text-muted);
@@ -320,12 +342,19 @@
   line-height: 1.4;
 }
 .qiv-shortcuts {
+  width: 440px;
+  max-width: calc(100vw - 48px);
   border-collapse: collapse;
   font-size: 12px;
 }
 .qiv-shortcuts td {
   padding: 3px 6px;
   vertical-align: top;
+}
+.qiv-shortcuts th {
+  padding: 6px 6px 2px;
+  font-weight: 600;
+  text-align: left;
 }
 .qiv-shortcuts kbd {
   padding: 1px 4px;
@@ -472,6 +501,13 @@
 .qiv-osd {
   position: absolute;
   inset: 0;
+}
+.qiv-placeholder {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 0;
 }
 .qiv-pixel-values,
 .qiv-highlight,
@@ -753,6 +789,8 @@
   flex: 0 0 auto;
   flex-direction: column;
   align-items: center;
+  /* without thumbnails (an image server that can't), next to the names of the layers */
+  justify-content: center;
   gap: 2px;
   max-width: 120px;
   padding: 2px 4px;
@@ -781,6 +819,10 @@
   height: 40px;
   object-fit: contain;
   background: var(--qiv-pane);
+}
+.qiv-region .qiv-swatch,
+.qiv-region-details-label .qiv-swatch {
+  margin-right: 4px;
 }
 /* A thumbnail's place, until the image's size is known */
 .qiv-region-pending {
@@ -837,18 +879,34 @@
   stroke-width: 3;
 }
 .qiv-outline-line {
+  stroke: var(--qiv-accent);
   fill-opacity: 0;
   stroke-width: 1.5;
 }
-.qiv-outlines-focus .qiv-outline:not(.qiv-outline-active):not(.qiv-outline-hovered) {
+/* dotted and dashed: as visible as a solid line */
+.qiv-outline-line[stroke-dasharray] {
+  stroke-width: 2;
+}
+/* a dark color, that a dark image would hide */
+.qiv-outline-halo.qiv-outline-dark,
+.qiv-outline-dark .qiv-outline-halo {
+  stroke: rgba(255, 255, 255, 0.75);
+}
+.qiv-outlines-hovered {
+  position: absolute;
+  inset: 0;
+}
+.qiv-outlines-focus rect:not(.qiv-outline-active):not(.qiv-outline-hovered) {
   opacity: 0.55;
 }
-.qiv-outline-hovered .qiv-outline-line {
+.qiv-outline-line.qiv-outline-hovered {
   fill-opacity: 0.08;
 }
+.qiv-outline-halo.qiv-outline-active,
 .qiv-outline-active .qiv-outline-halo {
   stroke-width: 4.5;
 }
+.qiv-outline-line.qiv-outline-active,
 .qiv-outline-active .qiv-outline-line {
   stroke-width: 2.5;
   fill-opacity: 0.06;
@@ -879,6 +937,410 @@
 }
 .qiv-outlines-focus .qiv-outline-label:not(.qiv-active):not(:hover) {
   opacity: 0.75;
+}
+
+/* It has a description: point at the region, or select it */
+.qiv-outline-label.qiv-described::after {
+  margin-left: 4px;
+  content: "…";
+  opacity: 0.7;
+}
+/* What the region under the pointer is: its layer and its description, on the image users point at */
+.qiv-outline-tip {
+  position: absolute;
+  z-index: 2;
+  display: none;
+  width: max-content;
+  max-width: min(280px, 100%);
+  padding: 4px 7px;
+  border-radius: 2px;
+  background: rgba(17, 20, 24, 0.92);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.4;
+}
+:hover > .qiv-outlines > .qiv-outline-tip,
+:hover > .qiv-editor > .qiv-outline-tip {
+  display: block;
+}
+/* touch screens don't hover: what a tap says stays, like the pixel's values */
+@media (hover: none) {
+  .qiv-outline-tip.qiv-tapped {
+    display: block;
+  }
+}
+.qiv-outline-tip .qiv-muted {
+  color: rgba(255, 255, 255, 0.72);
+}
+.qiv-outline-description,
+.qiv-region-description {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+}
+.qiv-region-description {
+  display: block;
+  flex: 1 0 100%;
+  max-height: 9em;
+  max-width: 80ch;
+  overflow-y: auto;
+  user-select: text;
+}
+
+/* Layers: in the menu, and between their regions in the list */
+.qiv-layer-swatch {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 10px;
+  border: 2px solid var(--qiv-accent);
+  border-radius: 1px;
+}
+.qiv-line-dashed {
+  border-style: dashed;
+}
+.qiv-line-dotted {
+  border-style: dotted;
+}
+.qiv-layers-menu {
+  width: 320px;
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+}
+.qiv-popover:has(.qiv-layers-menu, .qiv-shortcuts) {
+  max-width: none;
+}
+.qiv-popover:has(.qiv-shortcuts) {
+  max-height: min(75vh, 640px);
+  overflow-y: auto;
+}
+/* phones: as wide as the viewer, wherever the button is */
+@media (max-width: 560px) {
+  .qiv-popover-root:has(.qiv-layers-menu) {
+    position: static;
+  }
+  .qiv-popover:has(.qiv-layers-menu) {
+    right: 0;
+    left: 0;
+    top: auto;
+    margin-top: 32px;
+  }
+  .qiv-layers-menu {
+    width: auto;
+  }
+}
+.qiv-layer {
+  cursor: pointer;
+}
+.qiv-layer input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--qiv-accent);
+}
+.qiv-layer:focus-within {
+  outline: 2px solid var(--qiv-accent);
+  outline-offset: -2px;
+}
+.qiv-layer .qiv-menu-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qiv-layer-empty > :not(input) {
+  opacity: 0.6;
+}
+.qiv-layer-group {
+  padding-left: 18px;
+}
+.qiv-layer-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.qiv-layer-label {
+  padding: 1px 6px;
+  border: 1px solid var(--qiv-border);
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.qiv-layer-label[aria-pressed="false"] {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.qiv-layers-menu .qiv-slider {
+  padding: 0 8px;
+}
+.qiv-layers-menu .qiv-slider-value {
+  width: 4ch;
+}
+/* What users hid: an image without boxes isn't one where nothing was found */
+.qiv-hidden-regions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  color: var(--qiv-warning);
+  font-size: 12px;
+}
+.qiv-regions-layer {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  align-self: center;
+  gap: 5px;
+  padding: 0 4px 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.qiv-regions-more {
+  align-self: center;
+  flex: 0 0 auto;
+  font-size: 11px;
+}
+
+/* Editable regions (regionEditor.jsx): only what's edited takes the pointer, else drags pan the image */
+.qiv-editor {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+.qiv-editor svg {
+  display: block;
+  pointer-events: none;
+}
+/* it takes the pointer over the whole picture: to draw, to pan with Space, during a drag */
+.qiv-editor-drawing,
+.qiv-editor-on {
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+.qiv-editor[data-dragging] * {
+  cursor: inherit !important;
+}
+[data-over-region],
+[data-over-region] .openseadragon-canvas {
+  cursor: pointer;
+}
+.qiv-edit-outlines,
+.qiv-edit-standing {
+  position: absolute;
+  inset: 0;
+}
+/* a region is selected: the others leave it the stage. On the group: hundreds of transparent boxes are slow to paint */
+.qiv-edit-outlines.qiv-dimmed {
+  opacity: 0.75;
+}
+.qiv-edit-outlines .qiv-outline-line {
+  stroke-width: 2;
+}
+.qiv-edit-outlines .qiv-outline-halo {
+  stroke-width: 3.5;
+}
+.qiv-outline-line.qiv-outline-readonly {
+  stroke-dasharray: 4 3;
+}
+.qiv-editor .qiv-outline-line.qiv-outline-ticked {
+  stroke-width: 2.5;
+  fill-opacity: 0.22;
+}
+.qiv-edit-standing .qiv-outline-hovered.qiv-outline-halo {
+  stroke-width: 4.5;
+}
+.qiv-edit-standing .qiv-outline-hovered.qiv-outline-line {
+  stroke-width: 2.5;
+  fill-opacity: 0.16;
+}
+.qiv-edit-standing.qiv-while-drawing .qiv-outline-line {
+  fill-opacity: 0;
+}
+.qiv-edit-drawn .qiv-outline-line {
+  stroke-width: 2;
+  fill-opacity: 0.12;
+}
+.qiv-editor .qiv-outline-label {
+  z-index: 1;
+  text-align: left;
+}
+.qiv-editor .qiv-outline-label:hover,
+.qiv-editor .qiv-outline-label.qiv-active {
+  z-index: 2;
+}
+.qiv-editor-on .qiv-outline-label {
+  cursor: inherit;
+}
+.qiv-outline-tick {
+  margin-right: 4px;
+  color: #72ca9b;
+  font-weight: 700;
+}
+.qiv-edit-parts > * {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+}
+.qiv-edit-body {
+  cursor: move;
+}
+.qiv-redo .qiv-icon {
+  transform: scaleX(-1);
+}
+/* what the pointer grabs is larger than what shows */
+.qiv-edit-handle {
+  z-index: 3;
+}
+.qiv-edit-handle::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 4px);
+  left: calc(50% - 4px);
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+}
+/* moved, or something else is drawn: they'd hide where it goes */
+.qiv-editor[data-dragging="move"] .qiv-edit-handle,
+.qiv-editor[data-dragging="draw"] .qiv-edit-handle {
+  visibility: hidden;
+}
+.qiv-edit-handle:hover::before {
+  background: currentColor;
+  box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgba(0, 0, 0, 0.45);
+}
+.qiv-coarse .qiv-edit-handle::before {
+  top: calc(50% - 6px);
+  left: calc(50% - 6px);
+  width: 12px;
+  height: 12px;
+}
+/* white with dark edges: they read on any image */
+.qiv-edit-guides {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.qiv-edit-guide-x,
+.qiv-edit-guide-y {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  will-change: transform;
+}
+.qiv-edit-guide-x {
+  height: 1px;
+}
+.qiv-edit-guide-y {
+  width: 1px;
+}
+/* the guides already say where the pointer is, and over regions the cursor says what it does */
+.qiv-editor-drawing ~ .qiv-crosshair,
+.qiv-editor[data-dragging] ~ .qiv-crosshair,
+[data-over-region] > .qiv-crosshair,
+.qiv-editor:has(.qiv-edit-parts > :hover) ~ .qiv-crosshair {
+  display: none;
+}
+.qiv-edit-next {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 180px;
+  padding: 1px 6px;
+  overflow: hidden;
+  border-left: 3px solid;
+  border-radius: 2px;
+  background: rgba(17, 20, 24, 0.88);
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.qiv-editor .qiv-edit-next-label {
+  pointer-events: none;
+}
+.qiv-edit-size {
+  position: absolute;
+  z-index: 3;
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: rgba(17, 20, 24, 0.88);
+  color: #fff;
+  font-family: var(--qiv-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* the app's, next to the region selected: it has its own style */
+.qiv-edit-panel {
+  position: absolute;
+  z-index: 4;
+  width: max-content;
+  max-width: calc(100% - 12px);
+  cursor: auto;
+  pointer-events: auto;
+  touch-action: auto;
+  user-select: auto;
+}
+/* the map of the picture makes room for what's edited under it */
+.qiv-stage:has(.qiv-edit-panel[data-corner], .qiv-editor[data-corner], .qiv-editor:is([data-dragging="draw"], [data-dragging="move"], [data-dragging="resize"])) .qiv-minimap {
+  visibility: hidden;
+}
+.qiv-edit-hint {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  max-width: calc(100% - 16px);
+  padding: 3px 10px;
+  border-radius: 3px;
+  background: rgba(17, 20, 24, 0.82);
+  color: #fff;
+  font-size: 12px;
+  text-align: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.qiv-edit-hint kbd,
+.qiv-draw kbd {
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-family: inherit;
+  font-size: 10px;
+  opacity: 0.75;
+}
+.qiv-draw kbd {
+  margin-left: 5px;
+}
+.qiv-edit-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.qiv-muted-label {
+  font-style: italic;
 }
 
 /* The analysis panel: histogram, profiles, statistics */

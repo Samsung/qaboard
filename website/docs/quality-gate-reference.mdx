@@ -125,7 +125,7 @@ Limits on values, like `max`, don't fail when a run lost its value: they say it.
 | `max_missed_runs` | none | How many runs may [miss their targets](/docs/computing-quantitative-metrics#missed-targets) in each label's results: they worked, and the result isn't good enough. Failed runs don't count here. Without it, the gate says how many there are and doesn't fail for them. |
 | `max_missing_tests` | none | How many of the reference's tests the commit may not run. Without it, the gate says which ones and doesn't fail for them. |
 | `require_bit_accuracy` | `false` | `true`: fail when an output file that a run and its reference run both have [differs](/docs/bit-accuracy#in-the-gate). `strict`: also when one of the reference's files is missing. New files don't fail. |
-| `accept` | `write` | Who may [accept a regression](/docs/quality-gate-pull-requests#accept) with `/qa accept` on the pull request. `write`: people who can write to the repository. `others`: those of them who didn't open the pull request. `never`: nobody. The stricter of this and the project's settings wins, and nobody can accept what breaks the project's rules until its settings have it. |
+| `accept` | `write` | Who may [accept a regression](/docs/quality-gate-pull-requests#accept) with `/qa accept` on the pull request. `write`: people who can write to the repository, or on GitLab who can merge into the target branch. `others`: those of them who didn't open the pull request. `never`: nobody. The stricter of this and the project's settings wins, and nobody can accept what breaks the project's rules until its settings have it. |
 
 **In the web app**, a project's owners can set `rules`, the limits on runs and tests, `require_bit_accuracy` and
 `expect_batches` too, and what happens when a commit loosens its rules: see
@@ -141,6 +141,9 @@ Limits on values, like `max`, don't fail when a run lost its value: they say it.
   worked, and when every test of the reference on this input ran. Otherwise it may be one of them, renamed: it stays paired. The **Metrics diff** still
   compares new tests with the closest run.
 - **`min`, `max` and the other limits on values** are over all the commit's runs, with or without a reference run.
+- **Runs that didn't get the same [annotations](/docs/batches-running-on-multiple-inputs#annotations) as their reference run**, or whose region was redrawn since, aren't compared with it: the gate
+  names them, says why and what to run. When none is left to compare, the rule is `unknown`. `max_missed_runs` and `require_bit_accuracy` still count them, with a note: the
+  annotations can be why, rather than the code.
 - **Failed runs** don't count in medians and other aggregates: `max_failed_runs` is about them. The project's owners can
   [count them](/docs/user-guide/project-gate#count-failed-runs), with the metrics they returned before they failed. The per-test limits
   always check them.
@@ -226,6 +229,7 @@ Each entry of `batches` has its `verdict`, `messages`, `url` (the Metrics diff),
 - `over_limit` and `over_limit_tests`: how many runs break a per-test limit, and the 10 worst. `allowed_count`: how many may.
 - `worst_tests`, when a median or another aggregate fails: the runs to open first.
 - `lost_values`: the runs that no longer return the metric, `count` and `tests`. `diverged`: those whose series ended NaN or infinite.
+- `not_comparable`: the runs that didn't get the same annotations as their reference run, or whose region was redrawn, `count` and `tests`. `note` says why.
 - `over_limit_ways`, for `per_test_max_change`: which ways the runs over the limit moved, `lower`, `higher` or both.
 - `"scale_changed": true`: the reference doesn't have the metric's `scale`, or doesn't say.
 - `direction_unknown`: nothing says which way is better for this metric, that a pattern matches. It then has a `change`, and no `regression`.

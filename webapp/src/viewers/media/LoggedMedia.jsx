@@ -7,13 +7,13 @@
 //   on, and the evolution strip, are the card's (controls.media_focus, with the run's id): the address shares them
 // While the run goes on, new steps show up.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { is_running } from "../../runStatus";
+import { is_running } from "../../runs/runStatus";
 import { useInView } from "react-intersection-observer";
 import { Button, Classes, Dialog, DialogBody, Tag, Tooltip } from "@blueprintjs/core";
 
-import { useLabels } from "../../hooks";
-import { plot_colors } from "../../sideColors";
-import { useIsDark } from "../../theme";
+import { useLabels } from "../../comparison/useComparison";
+import { plot_colors } from "../../design/sideColors";
+import { useIsDark } from "../../design/theme";
 import { usePrefsStore } from "../../stores/prefs";
 import { ViewerError, ViewerLoading } from "../ViewerStates";
 import { parse_series, sorted_keys } from "../series/series";
@@ -23,6 +23,8 @@ import { slotSize } from "./ImageGrid";
 import { SERIES_VIEW_NAME } from "../runView";
 import Timeline from "./Timeline";
 import Contents, { FILTER_FROM, KeysFilter } from "./Contents";
+import AnnotationSets from "./AnnotationSets";
+import { useCardLayers } from "./cardLayers";
 import { MediaKey } from "./keys";
 import { cleanFocus, formatStep, groupKeys, itemAt, mediaStepFor, mediaSteps, nextStep, orderedItems, previewAt, sampleKey, summary } from "./media";
 import { useMediaModel, useRunText } from "./useMediaModel";
@@ -170,6 +172,11 @@ const LoggedMedia = ({ output_new, output_ref, path = 'media.jsonl', path_ref, l
     flip, onFlip, fullscreen, openHelp: () => setHelp(true),
   });
 
+  const names = { new: labels?.new ?? 'new', reference: labels?.reference ?? 'reference' };
+  const colors = plot_colors(labels, is_dark);
+  const images_at = model => Object.keys(model?.keys ?? {}).filter(key => model.keys[key].kind === 'image').flatMap(key => itemAt(model, key, step).items);
+  const layers = useCardLayers({ output_new, project: project_key, items: images_at(model_new), items_ref: images_at(model_ref), names, colors: { new: labels?.colors?.new?.hex, reference: labels?.colors?.reference?.hex }, run_views: props.run_views });
+
   if (query_new.isError) return <ViewerError path={path} error={query_new.error}/>;
   // isLoading, not isPending: a reference whose file can't be asked for (no URL) is never fetched, and stays pending
   if (!model_new || (compared && query_ref.isLoading)) return <ViewerLoading height={style?.height}/>;
@@ -182,8 +189,6 @@ const LoggedMedia = ({ output_new, output_ref, path = 'media.jsonl', path_ref, l
   for (const key of new_keys) entries[key] = model_new.keys[key];
   for (const key of ref_only) entries[key] = { ...model_ref.keys[key], only_ref: true };
 
-  const names = { new: labels?.new ?? 'new', reference: labels?.reference ?? 'reference' };
-  const colors = plot_colors(labels, is_dark);
   const pinned = new Set(Object.keys(pins).filter(key => entries[key]));
   const needle = filter.trim().toLowerCase();
   const matching = needle ? keys.filter(key => key.toLowerCase().includes(needle)) : keys;
@@ -226,7 +231,7 @@ const LoggedMedia = ({ output_new, output_ref, path = 'media.jsonl', path_ref, l
   />;
   const key_props = {
     model_new, model_ref, step, output_new, output_ref: compared ? output_ref : undefined, labels, names, colors, onStep: choose,
-    focus, setFocus, flip, onFlip, onPin: key => togglePin(project_key, key), width: wide ? width - 236 : width,
+    project: project_key, annotations_on: layers.regions_on, focus, setFocus, flip, onFlip, onPin: key => togglePin(project_key, key), width: wide ? width - 236 : width,
     viewer_props: { ...props, labels: labels_, manifests, style, onControlsChange },
   };
   const following = chosen === undefined;
@@ -256,6 +261,7 @@ const LoggedMedia = ({ output_new, output_ref, path = 'media.jsonl', path_ref, l
       {ref_only.length > 0 && <Tooltip content={ref_only.join(', ')} compact>
         <Tag minimal size="small" intent="warning" icon="warning-sign">{ref_only.length} {ref_only.length === 1 ? 'key' : 'keys'} not logged by {names.new}</Tag>
       </Tooltip>}
+      {image_keys.length > 0 && <AnnotationSets {...layers}/>}
     </div>
     <div ref={sticky} style={{ position: 'sticky', top: 'var(--qa-sticky-top, 0px)', zIndex: 6, background: 'var(--qa-surface, #fff)', padding: '4px 0 6px', marginBottom: 8, borderBottom: '1px solid var(--qa-border, rgba(128, 128, 128, 0.18))' }}>
       <Timeline

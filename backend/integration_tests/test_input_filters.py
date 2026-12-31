@@ -63,7 +63,7 @@ def python_matches(only=None, exclude=None):
 
 
 def sql_matches(inputs, only=None, exclude=None):
-  from backend import input_catalog as catalog
+  from backend.inputs import catalog
   filters = catalog.InputFilters(live=False, only=only, exclude=exclude)
   found = catalog.list_input_ids([PROJECT], filters, sort='path')
   paths = {id: path for path, id in inputs.items()}

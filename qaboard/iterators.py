@@ -17,14 +17,17 @@ from contextvars import ContextVar
 from typing import Any, cast
 from collections.abc import Callable, Iterator, Sequence
 
-import yaml
 import click
 
 from . import bucket_inputs
 from .conventions import NUMERIC_TEXT, pretty_hash, get_settings, location_from_spec
-from .utils import input_metadata, entrypoint_module
+from .entrypoint import input_metadata, entrypoint_module
 from .compat import cased_path
-from .run import RunContext
+from .run import RunContext, INPUT_REGION
+from .run_annotations import annotation_of, asked_by, with_annotations
+from .matching import MAX_TIME, knows_region
+from . import pipelines
+from .yaml_files import safe_load
 
 
 # Keys of batch files that are settings for their batches, not batches
@@ -159,7 +162,7 @@ class BatchError(click.ClickException, ValueError):
     super().__init__(message)
     self.batch = batch
     self.input_index = input_index
-    self.key = key # where input_index is: 'inputs', or 'collections'
+    self.key = key # where input_index is: 'inputs', 'collections', or another key of the batch
 
   def located(self, batches_file):
     """The same error, starting with the file (and line) where the batch is defined."""
@@ -171,6 +174,7 @@ class BatchError(click.ClickException, ValueError):
 
 def _yaml_get(node, key):
   """The node for `key` in a YAML mapping node (the last one, like PyYAML), or None."""
+  import yaml
   found = None
   if isinstance(node, yaml.MappingNode):
     for k, v in node.value:
@@ -181,6 +185,7 @@ def _yaml_get(node, key):
 
 def _input_line(batches_file, batch, index, key='inputs') -> int | None:
   """The line of a batch's input (or collection, with key='collections') in a batches file, if we can find it."""
+  import yaml
   try:
     with open(batches_file, encoding='utf-8') as f:
       root = yaml.compose(f, Loader=yaml.SafeLoader)
@@ -428,7 +433,15 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
         sys.exit(1)
       click.secho(f'WARNING: The input "{input_.path}" of the collection "{entry.ref}" (version {collection.version}) was not found under {database}', fg='yellow', err=True)
       continue
-    contexts.append(replace(run_context, input_path=input_path, database=database, collection=entry.ref, collection_version=collection.version, collection_id=collection.id))
+    if input_.region is not None and not knows_region(input_.region):
+      kind = f' (of type {input_.region.get("type")})' if isinstance(input_.region, dict) else ''
+      raise BatchError(f'The collection "{entry.ref}" has a region this version of qa can\'t read on {input_.path}{kind}: '
+                       'its run would be about something else. Upgrade it: pip install -U qaboard.', run_context.batch, key='collections')
+    context = replace(run_context, input_path=input_path, database=database, collection=entry.ref, collection_version=collection.version, collection_id=collection.id)
+    if region := region_of(input_.region):
+      # a member about a region of its input (a crop): the run's (RunContext.annotation), another run than the input's
+      context = replace(context, extra_parameters={**context.extra_parameters, INPUT_REGION: region}, annotation=annotation_of(input_.region, input_.annotation))
+    contexts.append(context)
   if only or exclude or 'QA_BATCH_ALWAYS_GET_METADATA' in os.environ:
     for context, metadata in zip(contexts, filter_metadata(contexts, qatools_config), strict=True):
       if only and not match(metadata, only): continue
@@ -440,6 +453,55 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
     click.secho(f'WARNING: The collection "{entry.ref}" (version {collection.version}) has no inputs.', fg='yellow', err=True)
   elif not contexts and 'QA_BATCH_FAIL_IF_EMPTY' in os.environ:
     raise ValueError(f'No inputs of the collection "{entry.ref}" were found.')
+
+
+def pixels(value) -> int | float:
+  """A coordinate, written like the server does (clean_pixels in backend/inputs/collections.py): to 1/100th of a pixel, 12 and not 12.0"""
+  if isinstance(value, (bool, str)):
+    raise TypeError("a coordinate is a number")
+  number = round(float(value), 2)
+  return int(number) if number % 1 == 0 else number
+
+
+def _box(region: dict) -> dict:
+  box = {key: pixels(region[key]) for key in ('x', 'y', 'w', 'h')}
+  if not (box['x'] >= 0 and box['y'] >= 0 and box['w'] > 0 and box['h'] > 0):  # nor NaN
+    raise ValueError("a box is in the picture, and isn't empty")
+  return box
+
+
+def region_of(region) -> dict | None:
+  """
+  The region of a collection's member as runs get it, None for a whole input: {type: 'bbox', x, y, w, h} (the input's pixels), or
+  {type: 'interval', start, end} in seconds, with x, y, w, h when it has a box. Without a `type`, `start` or `end` make it an interval
+  """
+  if not isinstance(region, dict):
+    return None
+  # the type is part of the run's parameters, so of its identity, like the numbers: always written the same way
+  kind = region.get('type') or ('interval' if region.get('start') is not None or region.get('end') is not None else 'bbox')
+  try:
+    if kind != 'interval':
+      return {'type': kind, **_box(region)}
+    if any(isinstance(region[k], (bool, str)) for k in ('start', 'end')):
+      return None
+    start, end = (round(float(region[k]), 6) for k in ('start', 'end'))
+    if not (0 <= start < end <= MAX_TIME):
+      return None
+    has_box = any(region.get(k) is not None for k in ('x', 'y', 'w', 'h'))
+    return {'type': kind, 'start': start, 'end': end, **(_box(region) if has_box else {})}
+  except (KeyError, TypeError, ValueError, OverflowError):
+    return None
+
+
+def annotation_in(run: dict[str, Any]) -> dict[str, Any] | None:
+  """The annotation a run of a runs file is about, as QA-Board kept it (payloads.RUN_DATA_FIELDS): the one the run's region names, else the first with this region"""
+  parameter = (run.get('extra_parameters') or {}).get(INPUT_REGION)
+  region = region_of(parameter)
+  if region is None or not isinstance(parameter, dict):
+    return None
+  said = [a for a in run.get('annotations') or [] if isinstance(a, dict)] if isinstance(run.get('annotations'), list) else []
+  found = next((a for a in said if a.get('id') is not None and a['id'] == parameter.get('annotation')), None) or next((a for a in said if region_of(a.get('region')) == region), None)
+  return {'labels': [], **found} if found else None
 
 
 def _only_filter(batch: dict):
@@ -510,7 +572,7 @@ def iter_inputs(
       from .config import project, subproject
       batches_file_path = location_from_spec(batches_file, {"project": project, "subproject": subproject})
       with open(batches_file_path, encoding='utf-8') as f:
-        new_batches = yaml.load(f, Loader=yaml.SafeLoader)
+        new_batches = safe_load(f)
       if new_batches is None:
         from .ui import warning
         warning(f"No batches in {batches_file}: it's empty.")
@@ -522,9 +584,13 @@ def iter_inputs(
       if not new_batches:
         continue
     except Exception as e:
+      from yaml import YAMLError
       from .ui import fail, yaml_problem, verbose
-      if isinstance(e, yaml.YAMLError) and not verbose():
-        fail(f"{batches_file} is not valid YAML: {yaml_problem(e)}", hint="Fix the YAML syntax at that line. `qa doctor` checks the batches files.")
+      if isinstance(e, YAMLError) and not verbose():
+        # often a command with ": " or " #" in it
+        fail(f"{batches_file} is not valid YAML: {yaml_problem(e)}",
+             hint='Fix the YAML syntax at that line. In a command, ": " and " #" are YAML syntax: put the command on the next line, after ">-",'
+                  ' or quote it (https://samsung.github.io/qaboard/docs/pipelines#faq-yaml-colon). `qa doctor` checks the batches files.')
       if isinstance(e, OSError) and not verbose():
         fail(f"Can't read the batches file {batches_file}: {e.strerror or e}", hint="Check inputs.batches in qaboard.yaml, or --batches-file.")
       raise e
@@ -537,7 +603,7 @@ def iter_inputs(
       if new_batch.startswith('.') or new_batch in BATCH_FILE_SETTINGS:
         continue
       is_batch = isinstance(new_batches[new_batch], dict) # vs e.g. aliases
-      is_pipeline = is_batch and new_batches[new_batch].get("type") == "pipeline"
+      is_pipeline = is_batch and (new_batches[new_batch].get("type") == "pipeline" or "steps" in new_batches[new_batch])
       if is_batch and not is_pipeline:
         # Allow setting defaults for database/platform at the YAML level
         # But pipelines need their own special database, everything is hardcoded for them...
@@ -612,6 +678,10 @@ def iter_inputs(
     except BatchError as e:
       raise e.located(batches_sources.get(batch)) from None
 
+  def annotated(batch, contexts):
+    definition = available_batches[batch]
+    return with_annotations(asked_by(definition, batch) if isinstance(definition, dict) else None, contexts, qatools_config)
+
   def check_batch(batch):
     if available_batches[batch] is None:
       from .ui import warning
@@ -654,7 +724,7 @@ def iter_inputs(
       check_batch(batch)
       batch_run_context = deepcopy(run_context)
       batch_run_context.batch = batch
-      yield from located(batch, lambda: iter_batch(parse_batch(batch, available_batches[batch]), batch_run_context, qatools_config, inputs_settings, debug, cli_runner_overrides, collections_cache))
+      yield from located(batch, lambda: annotated(batch, iter_batch(parse_batch(batch, available_batches[batch]), batch_run_context, qatools_config, inputs_settings, debug, cli_runner_overrides, collections_cache)))
       continue
     
     # 2. Batches can be specified using wildcards
@@ -664,7 +734,7 @@ def iter_inputs(
         batch_run_context = deepcopy(run_context)
         batch_run_context.batch = b
         check_batch(b)
-        yield from located(b, lambda: iter_batch(parse_batch(b, available_batches[b]), batch_run_context, qatools_config, inputs_settings, debug, cli_runner_overrides, collections_cache))
+        yield from located(b, lambda: annotated(b, iter_batch(parse_batch(b, available_batches[b]), batch_run_context, qatools_config, inputs_settings, debug, cli_runner_overrides, collections_cache)))
       continue
 
     # 3. Batch can be directly paths to inputs (semi-deprecated...) 
@@ -758,6 +828,18 @@ def iter_batch(batch: dict, default_run_context: RunContext, qatools_config, def
     run_context = deepcopy(default_run_context)
     run_context.configurations = batch.get('configs', batch.get('configurations', batch.get('configuration', run_context.configurations)))
     run_context.configurations = list(flatten(run_context.configurations))
+    if 'steps' in batch:
+      # Pipelines (qaboard/pipelines.py): their steps are carried by the runs' configurations
+      if batch.get('type', pipelines.PIPELINE_TYPE) != pipelines.PIPELINE_TYPE:
+        raise BatchError(f'The batch "{run_context.batch}" has steps, it must have type: pipeline (or no type), not "{batch["type"]}"', run_context.batch)
+      if pipelines.engine(qatools_config) != 'builtin':
+        # `steps:` is QA-Board's syntax: the pipelines projects run in their own run() list them in configurations
+        raise BatchError(f'The batch "{run_context.batch}" has steps: to run pipelines with QA-Board, {pipelines.OPT_IN}', run_context.batch)
+      try:
+        run_context.configurations = [*run_context.configurations, *pipelines.steps_of(batch, run_context.batch)]
+      except pipelines.PipelineError as e:
+        raise BatchError(str(e), run_context.batch)
+      batch = {**{k: v for k, v in batch.items() if k != 'steps'}, "type": pipelines.PIPELINE_TYPE}
     if 'platform' in batch:
       run_context.platform = batch['platform']
     runner = run_context.job_options.get('type', 'local')
@@ -850,7 +932,9 @@ def iter_batch(batch: dict, default_run_context: RunContext, qatools_config, def
             if matrix_run_context.configurations and not run_context_uses_default_config:
               matrix_run_context.configurations.append(matrix_config)
             else:
-              matrix_run_context.configurations = matrix_config
+              # a pipeline's steps are not default configurations: they stay
+              steps = [c for c in matrix_run_context.configurations if pipelines.is_step(c)]
+              matrix_run_context.configurations = [matrix_config, *steps] if steps else matrix_config
           for param, value in matrix.items():
             if param in ['configuration', 'configurations', 'configs', 'platform']:
               continue
@@ -867,6 +951,16 @@ def iter_batch(batch: dict, default_run_context: RunContext, qatools_config, def
       yield from iter_collection(entry, collection_run_context, qatools_config, only=_only_filter(batch), exclude=batch.get('exclude'), cache=collections_cache, debug=debug)
 
     locations = batch.get('inputs', batch.get('tests'))
+    if pipelines.is_builtin(run_context.type, qatools_config):
+      try: # mistakes are said now, not when the pipeline's run starts
+        if not pipelines.validate(run_context.configurations):
+          raise pipelines.PipelineError('it has no steps. Add them under "steps:", each starting with "-", like "- batch: my-batch" or "- run: python my_script.py"')
+      except pipelines.PipelineError as e:
+        raise BatchError(f'Pipeline "{run_context.batch}": {e}', run_context.batch)
+    if run_context.type == pipelines.PIPELINE_TYPE and not locations and not pipelines.has_own_inputs(qatools_config):
+      # no input: the pipeline works on what its steps say
+      yield replace(run_context, input_path=run_context.database / pipelines.PIPELINE_INPUT)
+      return
     if not locations and collections:
       return # only collections: not every input of the database
     if not locations:
@@ -956,7 +1050,7 @@ def load_runs_file(path) -> list[dict[str, Any]]:
   """
   Reads the runs listed for `qa batch --runs-file`, e.g. when QA-Board redoes runs:
     {"runs": [{"input_path", "database", "type", "platform", "configurations", "extra_parameters", "job_options", "batch",
-               "collection", "collection_version", "collection_id"}]}
+               "collection", "collection_version", "collection_id", "annotations"}]}
   input_path is relative to the database. Only input_path and database are required.
   """
   try:
@@ -1006,6 +1100,7 @@ def iter_runs(runs: list[dict[str, Any]], default_type: str, default_platform: s
       collection=run.get('collection') if isinstance(run.get('collection'), str) else None,
       collection_version=_int_or_none(run.get('collection_version')),
       collection_id=_int_or_none(run.get('collection_id')),
+      annotation=annotation_in(run),
     )
 
 

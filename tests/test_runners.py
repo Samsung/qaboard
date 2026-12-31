@@ -213,7 +213,7 @@ class TestLsfConcurrency(unittest.TestCase):
     (output_dir / 'previous' / 'nested').mkdir(parents=True)
     (output_dir / 'previous' / 'nested' / 'old.txt').write_text('old')
     (output_dir / 'log.txt').write_text('old')
-    qa_run = f"{sys.executable} -c \"from pathlib import Path; from qaboard.utils import clean_output_dir; print('before', flush=True); clean_output_dir(Path('{output_dir}')); print('after')\""
+    qa_run = f"{sys.executable} -c \"from pathlib import Path; from qaboard.streams import clean_output_dir; print('before', flush=True); clean_output_dir(Path('{output_dir}')); print('after')\""
     jobs = make_jobs('lsf', [qa_run, 'echo b', 'echo c'], Path(tmp.name), queue='q', concurrency=2)
     bsub = FakeBsub()
     with mock.patch('qaboard.runners.lsf.subprocess.run', bsub), has_bsub():
@@ -669,7 +669,7 @@ class TestCleanOutputDir(unittest.TestCase):
       (output_dir / 'a').mkdir(parents=True)
       (output_dir / 'a' / 'b.txt').write_text('b')
       (output_dir / 'log.lsf.txt').write_text('old')
-      code = f"from pathlib import Path; from qaboard.utils import clean_output_dir; clean_output_dir(Path('{output_dir}'))"
+      code = f"from pathlib import Path; from qaboard.streams import clean_output_dir; clean_output_dir(Path('{output_dir}'))"
       # not redirected: neither stdout nor stderr is a file (they are when the tests' output is)
       subprocess.run([sys.executable, '-c', code], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
       self.assertFalse(output_dir.exists())
@@ -682,7 +682,7 @@ class TestCleanOutputDir(unittest.TestCase):
       (output_dir / 'other').mkdir()
       (output_dir / 'other' / 'x.txt').write_text('x')
       (output_dir / 'logs' / 'y.txt').write_text('y')
-      code = f"from pathlib import Path; from qaboard.utils import clean_output_dir; clean_output_dir(Path('{output_dir}')); print('ok')"
+      code = f"from pathlib import Path; from qaboard.streams import clean_output_dir; clean_output_dir(Path('{output_dir}')); print('ok')"
       with (output_dir / 'logs' / 'log.dask.txt').open('w') as log:
         subprocess.run([sys.executable, '-c', code], check=True, stdout=log, stderr=subprocess.STDOUT)
       self.assertEqual([str(p.relative_to(output_dir)) for p in output_dir.rglob('*')], ['logs', 'logs/log.dask.txt'])

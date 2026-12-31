@@ -1,5 +1,7 @@
+import classNames from "classnames";
+import { shallow } from "zustand/shallow";
 import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { is_running, why_failed } from "../runStatus";
+import { is_running, why_failed } from "../runs/runStatus";
 import { useInView } from 'react-intersection-observer'
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -13,6 +15,7 @@ import {
   Button,
 } from "@blueprintjs/core";
 
+import { PutAwayContext } from "./putAway";
 import { OutputViewer } from "./OutputViewer";
 import { LoadingRoom } from "./loadingRoom";
 import DynamicOptionControl from "../components/DynamicOptionControl";
@@ -21,24 +24,29 @@ import { config_visualizations } from "./controls";
 import { is_visualization_shown, run_shown, with_run_files } from "./runView";
 import { useEventFiles } from "./useEventFiles";
 import { view_options_of } from "./viewOptions";
+import { order_views } from "./viewOrder";
 import { added_view, suggest_views } from "./addedViews";
-import { MetricsTags, card_metric_keys } from "../components/metrics";
+import { MetricsTags } from "../metrics/MetricTag";
+import { card_metric_keys } from "../metrics/metricFormat";
 import { is_test_report } from "./fileTypes";
 import { OutputActions, OutputTags, RunBadges, style_skeleton } from '../components/tags'
 import { StatusTag } from '../components/StatusTag'
 import { RunName } from '../components/runNames'
-import { runName } from '../utils/runName'
+import { is_pipeline, runName } from '../utils/runName'
+import { PipelineSteps } from '../components/PipelineSteps'
 import { ReferenceMatchTag } from '../matching/ReferenceMatchTag'
-import { useCardsFullWidth } from '../stores/prefs'
+import { useCardsFullWidth, useVisualizationsOrder } from '../stores/prefs'
 import { useContactSheet } from '../layouts/layout'
 
-import { updateSelected, useReferencesTogether, useSides } from "../hooks";
+import { updateSelected } from "../routing/selection";
+import { useReferencesTogether, useSides } from "../comparison/useComparison";
 import { several_shown } from "../comparison/sides";
 import { RunComparison } from "../comparison/RunComparison";
-import { track } from "../analytics";
+import { track } from "../telemetry/analytics";
 import { errorMessage } from "../api/http";
 import { invalidateOutputFiles, manifestQuery, manifest_url } from "../api/queries";
-import { at_most, is_same_data } from '../utils'
+import { at_most } from "../utils/atMost";
+import { is_same_data } from "../utils/sameData";
 import { is_image } from "./images/utils"
 import {
   compute_options,
@@ -49,8 +57,9 @@ import {
 import { option_changes } from "../utils/optionChanges";
 import { Heading, HeadingLevel } from "../components/headings";
 import { Reason } from "../attention/Reason";
-import { useIsCurrentRun } from "../currentRun";
+import { useIsCurrentRun } from "../routing/currentRun";
 import { ref as run_ref } from "../publicIds";
+import { compared_run } from "../utils/annotationsChange";
 
 
 
@@ -248,46 +257,98 @@ export const EmptyCardHint = ({ views, is_shown, has_files, onShow, manifest, on
 };
 
 
-const OutputCard = memo(function OutputCard(props) {
-  const {
-    project, commit, config, metrics, type, output_new, output_ref, files_filter, no_header,
-    show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly,
-    onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files, in_pane, attention,
-  } = props;
-  const controls = props.controls ?? {};
+// Why the run has no results, or fewer: the same before its files are listed and after
+const RunProblems = ({ output_new, output_ref, no_header, onOpenLogs }) => {
+  const failed_because = why_failed(output_new);
+  return <>
+    {/* History shows cards as hover previews, without a logs view */}
+    {output_new.is_failed && (no_header
+      ? <Tag intent={Intent.DANGER} title={failed_because}>Failed</Tag>
+      : <Button size="small" variant="minimal" intent={Intent.DANGER} icon="error" text={`Failed: ${failed_because ?? 'see the logs'}`} title={failed_because && 'See the logs'} style={{ textAlign: 'left' }} onClick={() => onOpenLogs ? onOpenLogs() : updateSelected({ selected_views: 'logs' })}/>
+    )}
+    {output_ref?.is_failed && <Tag intent={Intent.WARNING}>Reference failed</Tag>}
+    {output_new.deleted && <Tag intent={Intent.DANGER}>Deleted</Tag>}
+    {output_ref?.deleted && <Tag intent={Intent.WARNING}>Reference deleted</Tag>}
+  </>;
+};
+
+// Its name and its problems, before the visualizations
+const RunHeader = ({ project, commit, type, output_new, output_ref, in_pane, viewable, manifests }) => <OutputHeader
+  project={project}
+  commit={commit}
+  output={output_new}
+  output_ref={output_ref}
+  viewable={viewable}
+  manifests={manifests}
+  type={type}
+  in_pane={in_pane}
+  style={condensed_header_style}
+  prefix={is_running(output_new) && <StatusTag output={output_new} style={{ marginRight: '5px' }}/>}
+/>;
+
+// Why it's where it is among the runs, when the page knows
+const RunReason = ({ attention, in_kind, metrics, labels, sides, shown_metrics }) => <Reason
+  attention={attention}
+  in_kind={in_kind}
+  available_metrics={metrics?.available_metrics}
+  reference={labels?.reference}
+  versus={several_shown(sides) ? `${labels?.new} vs ${labels?.reference}` : undefined}
+  shown_metrics={shown_metrics}
+/>;
+
+const no_manifests = {};
+// a visualization's usual height: the page barely moves when cards open
+const min_height = 400;
+
+// A card people haven't scrolled to: what Ctrl+F looks for, and its room. There are hundreds: no query, no effect, no listener
+const UnseenCard = props => {
+  const { type, no_header, output_new } = props;
   const contact_sheet = useContactSheet();
+  const sides = useSides();
+  const shows_nothing = output_new.is_failed && !output_new.is_pending;
+  return <SlimCard
+    compact
+    className="output-card"
+    style={{
+      ...is_running(output_new) ? style_skeleton : {},
+      paddingBottom: 100,
+      minHeight: type !== 'bit_accuracy' && !contact_sheet && !shows_nothing ? min_height : undefined,
+    }}
+  >
+    {!no_header && <RunHeader {...props} viewable={false} manifests={no_manifests}/>}
+    <RunReason {...props} sides={sides}/>
+    {is_pipeline(output_new) && <PipelineSteps output={output_new} viewable={false}/>}
+    <RunProblems {...props}/>
+  </SlimCard>;
+};
+
+const card_style = ({ config, style, full_width }) => {
+  const { width: configured_width, ...config_style } = config?.outputs?.style ?? {};
+  const result = {
+    ...config_style,
+    ...(full_width ? {} : { width: configured_width }),
+    ...style,
+  }
+  if (result.width === undefined) delete result.width;
+  return result;
+};
+
+// put_away: its run isn't shown now (its section is folded, a filter leaves it out). If people saw the card it stays, hidden
+const OutputCard = memo(function OutputCard({ put_away = false, ...props }) {
+  const { project, config, output_new, in_pane } = props;
   // users can see the cards as wide as the page, whatever width qaboard.yaml gives them (the button above the cards)
   const cards_full_width = useCardsFullWidth(project);
-  // the run pane has its own width, and shows the run's name above the card
-  const full_width = cards_full_width || in_pane;
   const run = run_ref(output_new);
   const is_current = useIsCurrentRun(run);
-  const sync_prefs = controls.dynamic_options_sync ?? no_options;
-  const synced_values = controls.dynamic_options ?? no_options;
 
   // We wait until the card comes into view to fetch the output manifest and render the viewers
-  const { ref: in_view_ref, inView } = useInView({ triggerOnce: true, rootMargin: '100%', skip: !!props.viewable, fallbackInView: true });
-  const viewable = !!props.viewable || inView;
-  // Usage analytics: an output someone opened, i.e. took full screen (the cards of a list are all shown: showing
-  // them says nothing about what people looked at). Viewers have their own full screen (images, videos, logged
-  // media): once per card, when one of its viewers takes the screen.
-  const card_ref = useRef(null);
-  const opened = useRef(false);
-  const onOpen = useEffectEvent(() => track('output_open', { viewer: type ?? 'files' }, { project_id: project }));
-  useEffect(() => {
-    if (!viewable) return;
-    const onChange = () => {
-      const element = document.fullscreenElement;
-      if (!element || opened.current || !card_ref.current?.contains(element)) return;
-      opened.current = true;
-      onOpen();
-    };
-    document.addEventListener('fullscreenchange', onChange);
-    return () => document.removeEventListener('fullscreenchange', onChange);
-  }, [viewable]);
-  // values selected in this card for the options that are not synced across outputs
+  const { ref: in_view_ref, inView } = useInView({ triggerOnce: true, rootMargin: '100%', skip: !!props.viewable || put_away, fallbackInView: true });
+  // Once seen it stays, on the screen or not, also when it's no longer among the first: people zoomed, scrolled, picked options in it
+  const [seen, setSeen] = useState(false);
+  if (!seen && (props.viewable || inView)) setSeen(true);
+
+  // values selected in this card for the options that are not synced across outputs. Here: people keep them when the run is redone
   const [local_selected, setLocalSelected] = useState({});
-  const [registration_error, setRegistrationError] = useState();
 
   // When a run that was redone finishes, its files changed
   const queryClient = useQueryClient();
@@ -298,12 +359,70 @@ const OutputCard = memo(function OutputCard(props) {
     was_pending.current = output_new?.is_pending;
   }, [queryClient, output_new?.is_pending, output_new?.output_dir_url]);
 
+  if (!output_new || (output_new.is_pending && !is_running(output_new)))
+    return <span key="loading" />
+
+  if (put_away && !seen)
+    return null;
+
+  // the run pane has its own width, and shows the run's name above the card
+  const style = card_style({ config, style: props.style, full_width: cards_full_width || in_pane });
+  const container_style = {
+    flex: "0 0 auto",
+    // the whole row: one card under the other. With outputs.style.width in qaboard.yaml, at most that wide: narrow
+    // cards then sit side by side, as many as fit
+    width: at_most(style.width) ?? '100%',
+    // wider when a viewer needs it, e.g. a plot wider than outputs.style.width: it would spill out of the card
+    minWidth: 'min-content',
+  }
+  // among the others, people go to it with j and k (runCards.js). In the run pane, the run is the table's row
+  const run_props = in_pane ? undefined : { 'data-run': run, 'aria-current': is_current || undefined, role: 'group', 'aria-label': runName(output_new), tabIndex: -1 };
+  // put away, nobody finds it: neither the keyboard, nor what looks for the run on the page
+  const shown_props = put_away ? { inert: true } : { 'data-output-id': output_new.id, ...run_props };
+  return <div style={container_style} className={classNames('output-card', { 'qa-unseen': !seen, 'qa-put-away': put_away })} {...shown_props} ref={in_view_ref}>
+    {seen
+      ? <PutAwayContext value={put_away}><SeenCard {...props} put_away={put_away} style={style} local_selected={local_selected} setLocalSelected={setLocalSelected}/></PutAwayContext>
+      : <UnseenCard {...props}/>}
+  </div>
+});
+
+// Put away, a card doesn't render: nobody sees it, and measuring what's hidden is slow. Shown again, for what changed since
+const SeenCard = memo(function SeenCard(props) {
+  const {
+    project, config, metrics, type, output_new, output_ref, files_filter, no_header,
+    show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly,
+    onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files, style, local_selected, setLocalSelected,
+  } = props;
+  const controls = props.controls ?? {};
+  const contact_sheet = useContactSheet();
+  const views_order = useVisualizationsOrder(project);
+  const sync_prefs = controls.dynamic_options_sync ?? no_options;
+  const synced_values = controls.dynamic_options ?? no_options;
+
+  // Usage analytics: an output someone opened, i.e. took full screen (the cards of a list are all shown: showing
+  // them says nothing about what people looked at). Viewers have their own full screen (images, videos, logged
+  // media): once per card, when one of its viewers takes the screen.
+  const card_ref = useRef(null);
+  const opened = useRef(false);
+  const onOpen = useEffectEvent(() => track('output_open', { viewer: type ?? 'files' }, { project_id: project }));
+  useEffect(() => {
+    const onChange = () => {
+      const element = document.fullscreenElement;
+      if (!element || opened.current || !card_ref.current?.contains(element)) return;
+      opened.current = true;
+      onOpen();
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+  const [registration_error, setRegistrationError] = useState();
+
   const has_output_dir = !!output_new?.output_dir_url;
   // keep_files: the card shows another run in place (By parameters' sliders): until the run's files are listed, we keep
   // the previous run's list, so that its viewers stay, with their zoom, instead of disappearing for a moment
   const placeholder = keep_files ? { placeholderData: keepPreviousData } : {};
-  const query_new = useQuery({ ...manifestQuery(output_new), enabled: viewable && has_output_dir, ...placeholder });
-  const query_ref = useQuery({ ...manifestQuery(output_ref), enabled: viewable && has_output_dir && !!output_ref?.output_dir_url, ...placeholder });
+  const query_new = useQuery({ ...manifestQuery(output_new), enabled: has_output_dir, ...placeholder });
+  const query_ref = useQuery({ ...manifestQuery(output_ref), enabled: has_output_dir && !!output_ref?.output_dir_url, ...placeholder });
   const manifest_new = manifest_of(query_new);
   const manifest_ref = manifest_of(query_ref);
   const manifests = useMemo(() => ({ new: manifest_new, reference: manifest_ref }), [manifest_new, manifest_ref]);
@@ -314,7 +433,7 @@ const OutputCard = memo(function OutputCard(props) {
   const [opened_files, setOpenedFiles] = useState(false);
   if (!opened_files && manifest_new !== undefined && !lists_reference) setOpenedFiles(true);
   // projects' own files can be named like the events' too: we show those that are events, once we read them
-  const { not_events, reads_events } = useEventFiles({ outputs: config?.outputs, manifest: viewable ? manifest_new : undefined, output: output_new, show: controls.show });
+  const { not_events, reads_events } = useEventFiles({ outputs: config?.outputs, manifest: manifest_new, output: output_new, show: controls.show });
   const is_opening = lists_files || (!opened_files && lists_reference) || reads_events;
 
   // The references shown together with the one compared, for the viewers that show them (images and plots): their run
@@ -328,7 +447,7 @@ const OutputCard = memo(function OutputCard(props) {
     combine: manifests_of,
     queries: runs_others.urls.map(url => ({
       ...manifestQuery(runs_others.runs.find(run => !!run?.output_dir_url && manifest_url(run) === url)),
-      enabled: viewable && has_output_dir,
+      enabled: has_output_dir,
     })),
   });
   const others = useMemo(() => {
@@ -416,16 +535,6 @@ const OutputCard = memo(function OutputCard(props) {
     : setLocalSelected(local_selected => ({ ...local_selected, [name]: value }));
 
 
-  if (!output_new || (output_new.is_pending && !is_running(output_new)))
-    return <span key="loading" />
-
-  const { width: configured_width, ...config_style } = config?.outputs?.style ?? {};
-  const style = {
-    ...config_style,
-    ...(full_width ? {} : { width: configured_width }),
-    ...props.style,
-  }
-  if (style.width === undefined) delete style.width;
   const error = { new: query_new.error, reference: query_ref.error, parse: parse_errors.length > 0 ? parse_errors : undefined, registration: registration_error };
 
   // what users chose in the view options, else what the run asks to show (its `view`), else the project's defaults
@@ -439,13 +548,15 @@ const OutputCard = memo(function OutputCard(props) {
   const has_files = view => generateViewPaths(view, selected_options, manifests).some(in_new_run);
 
   // the card says why it shows nothing: it doesn't need a viewer's room
-  const failed_because = why_failed(output_new);
   const shows_nothing = type !== 'bit_accuracy' && !is_opening && (query_new.isSuccess || output_new.is_failed) && !output_new.is_pending
     && !views.some(view => is_shown(view) && has_files(view));
 
+  // in people's order. Views are keyed by their place in the default one: moved, their viewers keep their zoom, their moment...
+  const ordered_views = order_views(views, views_order);
   // we display the input for each option before the first visualization that uses it
   const already_shown_options = new Set();
-  const render_view = (view, idx) => {
+  const render_view = view => {
+    const idx = views.indexOf(view);
     if (!is_shown(view))
       return null;
 
@@ -552,10 +663,12 @@ const OutputCard = memo(function OutputCard(props) {
     </Fragment>
   }
 
+  // with the metrics' tags, when the card has them
+  const reason = shown_metrics => <RunReason key="reason" {...props} sides={sides} shown_metrics={shown_metrics}/>;
+  let reason_with_tags = false;
+
   let content;
-  if (!viewable) {
-    content = <span key="none-viewable"/>
-  } else if (type === 'bit_accuracy') {
+  if (type === 'bit_accuracy') {
     content = <OutputViewer
       key="bit-accuracy"
       type="files/bit-accuracy"
@@ -583,7 +696,9 @@ const OutputCard = memo(function OutputCard(props) {
     const shows_junit = views.some(view => is_shown(view) && is_test_report(view.path));
     const card_keys = card_metric_keys(metrics, output_new.metrics ?? {});
     const tag_keys = shows_junit ? card_keys.filter(key => !is_tests_metric(available_metrics?.[key])) : card_keys;
+    reason_with_tags = !several_shown(sides) && tag_keys.length > 0;
     content = <>
+      {reason_with_tags && reason(new Set(tag_keys))}
       {/* with one reference shown, the metrics' tags and their change; with more, a line per run and its matrices */}
       {several_shown(sides)
         ? <RunComparison key="content-comparison" sides={sides} output_new={output_new} output_ref={output_ref} metrics={metrics}/>
@@ -593,10 +708,10 @@ const OutputCard = memo(function OutputCard(props) {
             available_metrics={available_metrics}
             metrics_new={output_new.metrics ?? {}}
             added_metrics={output_new.added_metrics}
-            metrics_ref={output_ref?.metrics && output_ref.id !== output_new.id ? output_ref.metrics : {}}
+            metrics_ref={compared_run(output_new, output_ref)?.metrics && output_ref.id !== output_new.id ? output_ref.metrics : {}}
           />}
       {/* one visualization under the other, with room between them */}
-      <div className="output-card-views">{views.map(render_view)}</div>
+      <div className="output-card-views">{ordered_views.map(render_view)}</div>
       {/* the run's files are loaded, and there is nothing to show: say why and where its results are, rather than an empty card */}
       {query_new.isSuccess && !is_opening && !output_new.is_pending && !output_new.is_failed && <EmptyCardHint
         views={views}
@@ -612,82 +727,48 @@ const OutputCard = memo(function OutputCard(props) {
     </>
   }
 
-  const container_style = {
-    flex: "0 0 auto",
-    // the whole row: one card under the other. With outputs.style.width in qaboard.yaml, at most that wide: narrow
-    // cards then sit side by side, as many as fit
-    width: at_most(style.width) ?? '100%',
-    // wider when a viewer needs it, e.g. a plot wider than outputs.style.width: it would spill out of the card
-    minWidth: 'min-content',
-  }
-  const maybe_style_skeleton = is_running(output_new) ? style_skeleton : {};
-
-  // among the others, people go to it with j and k (runCards.js). In the run pane, the run is the table's row
-  const run_props = in_pane ? undefined : { 'data-run': run, 'aria-current': is_current || undefined, role: 'group', 'aria-label': runName(output_new), tabIndex: -1 };
-  return <div style={container_style} className="output-card" data-output-id={output_new.id} {...run_props} ref={in_view_ref}>
-    <SlimCard
-      compact
-      ref={card_ref}
-      className="output-card"
-      style={{
-        ...maybe_style_skeleton,
-        paddingBottom: !viewable ? "100px" : undefined,
-        // a contact sheet's rows are as high as their images
-        minHeight: type !== 'bit_accuracy' && !contact_sheet && !shows_nothing ? "400px" : undefined,
-      }}
-    >
-      {/* the run's name first, then what went wrong with its files */}
-      {!no_header && <OutputHeader
-        key="header"
-        project={project}
-        commit={commit}
-        output={output_new}
-        output_ref={output_ref}
-        viewable={viewable}
-        manifests={manifests}
-        type={type}
-        in_pane={in_pane}
-        style={condensed_header_style}
-        prefix={is_running(output_new) && <StatusTag output={output_new} style={{ marginRight: '5px' }}/>}
-      />}
-      {/* why it's where it is among the runs, when the page knows */}
-      <Reason key="reason" attention={attention} available_metrics={metrics?.available_metrics} reference={labels?.reference} versus={several_shown(sides) ? `${labels?.new} vs ${labels?.reference}` : undefined}/>
-      {error.new && <span key="error-new">
-        <Tooltip content={<span>{errorMessage(error.new)}</span>}>
-          <Tag style={{ margin: '5px' }} intent={Intent.DANGER}>Could not list the run's files</Tag>
-        </Tooltip>
-        <Button size="small" variant="minimal" icon="refresh" text="Retry" onClick={() => query_new.refetch()}/>
-      </span>}
-      {error.reference && <span key="error-ref">
-        <Tooltip content={<span>{errorMessage(error.reference)}</span>}>
-          <Tag style={{ margin: '5px' }} intent={Intent.DANGER}>Could not list the reference's files</Tag>
-        </Tooltip>
-        <Button size="small" variant="minimal" icon="refresh" text="Retry" onClick={() => query_ref.refetch()}/>
-      </span>}
-      {error.parse && <Tooltip key="error-parse" content={<>
-        <ul>{error.parse.map(e => <li key={e.path}><strong>{e.path}:</strong> {e.message}</li>)}</ul>
-        Check <code>outputs.visualizations</code> in qaboard.yaml
-      </>}>
-        <Tag style={{ margin: '5px' }} intent={Intent.DANGER}>Invalid visualization path</Tag>
-      </Tooltip>}
-      {error.registration && <Tooltip key="error-registration" content={<span>{error.registration}</span>}>
-        <Tag style={{ margin: '5px' }} intent={Intent.WARNING}>Could not read the visualization options</Tag>
-      </Tooltip>}
-      {/* History shows cards as hover previews, without a logs view */}
-      {output_new.is_failed && (no_header
-        ? <Tag key="new-failed" intent={Intent.DANGER} title={failed_because}>Failed</Tag>
-        : <Button key="new-failed" size="small" variant="minimal" intent={Intent.DANGER} icon="error" text={`Failed: ${failed_because ?? 'see the logs'}`} title={failed_because && 'See the logs'} style={{ textAlign: 'left' }} onClick={() => props.onOpenLogs ? props.onOpenLogs() : updateSelected({ selected_views: 'logs' })}/>
-      )}
-      {output_ref?.is_failed && <Tag key="ref-failed" intent={Intent.WARNING}>Reference failed</Tag>}
-      {output_new.deleted && <Tag key="new-deleted" intent={Intent.DANGER}>Deleted</Tag>}
-      {output_ref?.deleted && <Tag key="ref-deleted" intent={Intent.WARNING}>Reference deleted</Tag>}
-      {/* the viewers' headings are under the run's name */}
-      {/* other references (a milestone picked in the header...): the card keeps its size while their files load,
-          so that the cards above don't move people on the page */}
-      <HeadingLevel><KeepHeight id={references_shown} settled={references_loaded}>{content}</KeepHeight></HeadingLevel>
-    </SlimCard>
-  </div>
-})
+  return <SlimCard
+    compact
+    ref={card_ref}
+    className="output-card"
+    style={{
+      ...is_running(output_new) ? style_skeleton : {},
+      // a contact sheet's rows are as high as their images
+      minHeight: type !== 'bit_accuracy' && !contact_sheet && !shows_nothing ? min_height : undefined,
+    }}
+  >
+    {/* the run's name first, then what went wrong with its files */}
+    {!no_header && <RunHeader {...props} viewable manifests={manifests}/>}
+    {!reason_with_tags && reason()}
+    {is_pipeline(output_new) && <PipelineSteps output={output_new} viewable/>}
+    {error.new && <span key="error-new">
+      <Tooltip content={<span>{errorMessage(error.new)}</span>}>
+        <Tag style={{ margin: '5px' }} intent={Intent.DANGER}>Could not list the run's files</Tag>
+      </Tooltip>
+      <Button size="small" variant="minimal" icon="refresh" text="Retry" onClick={() => query_new.refetch()}/>
+    </span>}
+    {error.reference && <span key="error-ref">
+      <Tooltip content={<span>{errorMessage(error.reference)}</span>}>
+        <Tag style={{ margin: '5px' }} intent={Intent.DANGER}>Could not list the reference's files</Tag>
+      </Tooltip>
+      <Button size="small" variant="minimal" icon="refresh" text="Retry" onClick={() => query_ref.refetch()}/>
+    </span>}
+    {error.parse && <Tooltip key="error-parse" content={<>
+      <ul>{error.parse.map(e => <li key={e.path}><strong>{e.path}:</strong> {e.message}</li>)}</ul>
+      Check <code>outputs.visualizations</code> in qaboard.yaml
+    </>}>
+      <Tag style={{ margin: '5px' }} intent={Intent.DANGER}>Invalid visualization path</Tag>
+    </Tooltip>}
+    {error.registration && <Tooltip key="error-registration" content={<span>{error.registration}</span>}>
+      <Tag style={{ margin: '5px' }} intent={Intent.WARNING}>Could not read the visualization options</Tag>
+    </Tooltip>}
+    <RunProblems {...props}/>
+    {/* the viewers' headings are under the run's name */}
+    {/* other references (a milestone picked in the header...): the card keeps its size while their files load,
+        so that the cards above don't move people on the page */}
+    <HeadingLevel><KeepHeight id={references_shown} settled={references_loaded}>{content}</KeepHeight></HeadingLevel>
+  </SlimCard>;
+}, (previous, next) => next.put_away || shallow(previous, next));
 
 
 export { OutputCard };

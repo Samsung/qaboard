@@ -31,6 +31,33 @@ def test_the_document_is_valid_openapi():
   validator.validate(load())
 
 
+# What describes a value, in the document. Not: `{description: A path, relative to its folder}`, where the comma ends the
+# description, and starts the key "relative to its folder"
+KEYWORDS = set("""type format description properties items additionalProperties enum const allOf oneOf anyOf not $ref required default example
+examples deprecated minimum maximum exclusiveMinimum minLength maxLength minItems maxItems uniqueItems minProperties maxProperties pattern title readOnly writeOnly""".split())
+
+
+def schemas_in(node, where=''):
+  """(where, schema): those of the parameters, bodies and answers, and what they are made of"""
+  if isinstance(node, list):
+    for i, child in enumerate(node):
+      yield from schemas_in(child, f"{where}[{i}]")
+  if not isinstance(node, dict):
+    return
+  for key, child in node.items():
+    if key in ('schema', 'items', 'additionalProperties') and isinstance(child, dict):
+      yield f"{where}.{key}", child
+    if key in ('schemas', 'properties') and isinstance(child, dict):
+      yield from ((f"{where}.{name}", schema) for name, schema in child.items())
+    if key not in ('example', 'examples', 'default'):
+      yield from schemas_in(child, f"{where}.{key}")
+
+
+def test_descriptions_with_commas_are_quoted():
+  unknown = [f"{where}: {key!r}" for where, schema in schemas_in(load()) for key in schema if key not in KEYWORDS]
+  assert not unknown, f"Not keywords of schemas: quote the description before them: {unknown}"
+
+
 def test_documented_paths_are_routes():
   spec = load()
   routes = source_routes()

@@ -27,11 +27,11 @@ from .input_collections import CollectionError, CollectionInput, current_project
 if TYPE_CHECKING:
   from .run import RunContext
 
-# inputs per request: the server takes at most 10,000 (backend/input_collections.py MAX_ADDED_INPUTS)
+# inputs per request: the server takes at most 10,000 (backend/inputs/collections.py MAX_ADDED_INPUTS)
 CHUNK = 5000
 # and characters of JSON per request: nginx takes at most 10 MB (services/nginx/conf.d/qaboard.conf)
 CHUNK_SIZE = 5_000_000
-# characters of JSON per input: the server refuses the whole request past it (backend/input_collections.py MAX_INPUT_METADATA)
+# characters of JSON per input: the server refuses the whole request past it (backend/inputs/collections.py MAX_INPUT_METADATA)
 MAX_METADATA = 20_000
 
 InputLike = Union[str, Path, Tuple[Any, Any], Dict[str, Any]]
@@ -103,11 +103,68 @@ def _chunks(items: List[Dict[str, Any]]) -> Iterator[List[Dict[str, Any]]]:
     yield chunk
 
 
+def _databases_of(project: str, server: Optional[str], token: Optional[str]) -> List[Tuple[str, Path]]:
+  """
+  Where the project's inputs are, [(as QA-Board names it, its folder here)]: the databases of those QA-Board has, the most used first, then the one of
+  the qaboard.yaml here. Relative ones (`database: data`) are folders of the repository: known here only for its project
+  """
+  from .input_collections import _call
+  databases = []
+  try:
+    answer, _ = _call(f"list the inputs of {project}", 'inputs', params={"project": project, "limit": 1}, project=project, server=server, token=token)
+    databases = [str(d['database']) for d in answer.get('databases') or [] if isinstance(d, dict) and d.get('database')]
+  except CollectionError as e:
+    if e.status is None:
+      raise
+    # adding them says why it's refused
+  root = None
+  if project == current_project():
+    from .config import config, default_input_type, get_default_database, root_qatools
+    from .conventions import get_settings
+    root = root_qatools
+    databases.append(get_default_database(get_settings(default_input_type, config)).as_posix())
+  found = []
+  for d in dict.fromkeys(databases):
+    if Path(d).is_absolute():
+      found += [(d, Path(d))] if d != '/' else []
+    elif root and '://' not in d:
+      found.append((d, (Path(root) / d).resolve()))
+  return found
+
+
+def _named_in(databases: List[Tuple[str, Path]], path: Path) -> Optional[Tuple[str, str]]:
+  """(database, path) of an absolute path as the project's runs name it, None when it's in none of its databases"""
+  # as given, or as it is once the links to its folder are followed
+  for name, folder in databases:
+    for p in (path, path.parent.resolve() / path.name):
+      if p.is_relative_to(folder):
+        return name, p.relative_to(folder).as_posix()
+  return None
+
+
+def _in_their_databases(items: List[Dict[str, Any]], project: str, server: Optional[str], token: Optional[str]) -> None:
+  """
+  Absolute paths given without a database: in the project's, like its runs', else they would be other inputs than theirs, under "/".
+  Changes `items` ({"database": "/", "path"...}), and says on stderr what it chose.
+  """
+  databases = _databases_of(project, server, token)
+  counts: Dict[str, int] = {}
+  for item in items:
+    if named := _named_in(databases, Path('/') / item['path']):
+      item['database'], item['path'] = named
+    counts[item['database']] = counts.get(item['database'], 0) + 1
+  for database, count in counts.items():
+    inputs = f"{count} input{'s' if count != 1 else ''}"
+    click.echo(f"qaboard: {inputs} in {database}, a database of {project}" if database != '/' else
+               f"qaboard: {inputs} in the database /, as no database of {project} has {'it' if count == 1 else 'them'}. If its runs use another, give it: database=\"/folder\"", err=True)
+
+
 def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = None, project: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None, server: Optional[str] = None, token: Optional[str] = None) -> AddedInputs:
   """
   Adds inputs to the project, before any run: its Inputs page lists them, collections can have them.
   `inputs`: paths relative to `database` (or absolute), (database, path) pairs, or {path, database?, metadata?}.
+  Absolute paths without a database are found in those the project uses, so that they're the inputs of its runs.
   `metadata`: for every input, merged into theirs, like runs' input metadata (qaboard.yaml inputs.metadata).
   `project`: by default the project of the current directory's qaboard.yaml. `server`/`token`: by default those `qa` uses.
   Inputs the project already has stay as they are (their metadata is merged). Raises CollectionError when it can't.
@@ -116,10 +173,15 @@ def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = N
   if not project:
     raise CollectionError("To add inputs, give the project: qaboard.inputs.add(paths, project=\"group/repo\"), "
                           "or run from the folder of a project's qaboard.yaml.")
+  inputs = list(inputs)
   items = [as_input(item, database, metadata) for item in inputs]
   result = AddedInputs(project=project)
   if not items:
     return result
+  # those as_input() put under "/", which nobody asked for
+  asked = (item[0] if isinstance(item, tuple) else item.get('database', database) if isinstance(item, dict) else database for item in inputs)
+  if elsewhere := [made for made, asked_for in zip(items, asked, strict=True) if made['database'] == '/' and str(asked_for) != '/']:
+    _in_their_databases(elsewhere, project, server, token)
   from .credentials import default_server
   from .results import _request, ResultsError
   server = (server or default_server()[0]).rstrip('/')
@@ -139,7 +201,7 @@ def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = N
   return result
 
 
-# inputs per page of find(): the server gives at most 5,000 (backend/input_collections.py MAX_LIMIT)
+# inputs per page of find(): the server gives at most 5,000 (backend/inputs/collections.py MAX_LIMIT)
 PAGE = 2000
 
 
@@ -201,7 +263,7 @@ def entrypoint_metadata(contexts: List['RunContext'], config: Dict[str, Any]) ->
   that's said on stderr). Inputs of a bucket are downloaded first (iterators.filter_metadata).
   """
   from .iterators import filter_metadata
-  from .utils import entrypoint_module
+  from .entrypoint import entrypoint_module
   # asked first: entrypoint_module() reports an error without an entrypoint, and projects that only use the SDK have none
   if not (config.get('project') or {}).get('entrypoint') or not hasattr(entrypoint_module(config), 'metadata'):
     return [{} for _ in contexts]

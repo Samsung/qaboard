@@ -71,9 +71,21 @@ const sidebars: SidebarsConfig = {
           items: ['user-guide/reference-runs'],
         },
         'user-guide/milestones',
-        'user-guide/inputs-and-collections',
         'user-guide/trends',
         'user-guide/local-changes',
+      ],
+    },
+    {
+      // Data in the project's sidebar: what's possible, from images to a test set, then a page per tool. The scripts' page
+      // is in Project integration
+      type: 'category',
+      label: 'Data',
+      collapsed: false,
+      items: [
+        'user-guide/data',
+        'user-guide/inputs-and-collections',
+        'user-guide/annotations',
+        {type: 'link', label: 'Data from scripts', href: '/docs/data-lifecycle'},
       ],
     },
     {
@@ -237,6 +249,8 @@ const sidebars: SidebarsConfig = {
             'coming-from-other-tools',
           ],
         },
+        // Batches and scripts, one after the other
+        'pipelines',
         // What code local runs ran: their changes compared with their commit
         'local-changes',
         'using-the-qa-cli',
@@ -266,7 +280,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Storage & Artifacts',
       link: {type: 'doc', id: 'storage/where-is-the-data'},
-      items: ['storage/uploads', 'storage/buckets', 'storage/artifacts', 'storage/deleting-old-data'],
+      items: ['storage/uploads', 'storage/buckets', 'storage/s3-servers', 'storage/artifacts', 'storage/deleting-old-data'],
     },
     {
       // Results read from scripts, CI jobs and agents: Python and qa, then any language, then MCP clients

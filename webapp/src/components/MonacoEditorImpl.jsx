@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import * as monaco from "monaco-editor";
 import { Editor, loader } from "@monaco-editor/react";
-import { useIsDark } from "../theme";
+import { useIsDark } from "../design/theme";
 // Vite resolves `?worker` imports to worker constructors
 // oxlint-disable-next-line import/default
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";

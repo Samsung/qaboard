@@ -41,7 +41,10 @@ def serialize_paths(data: Any) -> Any:
 # as the batch wrote it (`night/hard@2`, `a/b:night/hard`), the version it resolved to when the batch started, and
 # its id. `qa batch` sends them when it creates its runs, nulls for runs of plain inputs (the server then forgets the
 # collection of before); `qa run` never sends them.
-RUN_DATA_FIELDS = ('collection', 'collection_version', 'collection_id')
+# `annotations`: those the run used, as it got them, [{id, set, project, labels, description, color, version, region: {type, ...}}]: the one it's
+# about first, then those its batch gave it, at most 100. `annotations_used`: {version, digest, count, sets, at} of them all (qaboard/run_annotations.py). What run() can
+# read is in the hash of the run's folder, but for them: when they change, `qa batch` does the run again, in its place.
+RUN_DATA_FIELDS = ('collection', 'collection_version', 'collection_id', 'annotations', 'annotations_used')
 
 
 # Where the client saved results: the server chooses the folder of runs that send it their files (qaboard/upload.py)
@@ -90,7 +93,7 @@ def results_payload(fields: Mapping[str, Any], *, is_ci: bool, run_context: Mapp
   if default_branch:
     payload['project_default_branch'] = default_branch
   if config is not None:
-    payload['qaboard_config'] = serialize_paths(_plain(config))
+    payload['qaboard_config'] = serialize_paths(plain(config))
     payload['qaboard_metrics'] = metrics_file
   return payload
 
@@ -104,10 +107,10 @@ def sent_input_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
   return {key: value for key, value in metadata.items() if not str(key).startswith('_') and key not in ('input_path', 'rel_input_path')}
 
 
-def _plain(value: Any) -> Any:
+def plain(value: Any) -> Any:
   """A copy with plain dicts and lists: configurations are read-only for us"""
   if isinstance(value, Mapping):
-    return {key: _plain(v) for key, v in value.items()}
+    return {key: plain(v) for key, v in value.items()}
   if isinstance(value, (list, tuple)):
-    return [_plain(v) for v in value]
+    return [plain(v) for v in value]
   return value

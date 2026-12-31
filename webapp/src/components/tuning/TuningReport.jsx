@@ -9,23 +9,23 @@ import {
 } from "@blueprintjs/core";
 
 import Plot from "../Plot";
-import { format, metric_info } from "../../utils";
-import { useIsDark } from "../../theme";
-import { updateSelected, useSelected, useSiteConfig } from "../../hooks";
+import { format } from "../../utils/numbers";
+import { metric_info } from "../../metrics/metricDefinitions";
+import { useIsDark } from "../../design/theme";
+import { updateSelected, useSelected } from "../../routing/selection";
+import { useSiteConfig } from "../../hooks/server";
 import { usePrefsStore } from "../../stores/prefs";
 import { analyze, against, compare, insights as get_insights, untried_ci_tests, varying_metrics, pareto_front, place_names, can_log, log_by_default, best_within, to_look_at, as_search_space, set_filter, params_to_run } from "./analysis";
 import { from_space } from "./optimize_config";
 import { explorable } from "./explore";
-import {
-  plot_config, num, value_text, category_labels, distinct_label, distinct_labels, hover_lines, ParamValue, plural, Code, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar,
-  ImportanceBar, useTryParameters, CopyMenu, InsightList, intents, untried_tests_content,
-} from "./report";
+import { plot_config, num, value_text, category_labels, distinct_label, distinct_labels, hover_lines, ParamValue, Code, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar, ImportanceBar, useTryParameters, CopyMenu, InsightList, intents, untried_tests_content,  } from "./report";
 import Learn from "./learn";
 import ParallelCoordinatesPlot from "./ParallelCoordinatesPlot";
 import { MetricsScript } from "../../plugins/ScriptPlugin";
 import { Callout } from "../headings";
 import CouldBeChance from "../CouldBeChance";
 import { could_be_chance } from "../../utils/signTest";
+import { plural } from "../../utils/plural";
 
 const goal_options = [
   { value: 'max', label: 'Higher is better' },
@@ -111,6 +111,12 @@ const insight_content = (insight, { metric_name, label_of, value, onOpenLogs, on
       icon: 'warning-sign', title: 'Each test ran with a single parameter set',
       text: <>The parameters differ from test to test, so a difference in {metric_name} can come from the test as much as from
         the parameters. To compare parameters, run the same tests with each set: <strong>Run tests / tuning</strong> does it.</>,
+    };
+  if (kind === 'relabeled')
+    return {
+      icon: 'warning-sign', title: `${plural(insight.tests, 'test')} ${insight.tests === 1 ? "wasn't" : "weren't"} always scored against the same annotations`,
+      text: <>Someone changed them between two runs, so the ranking can be wrong: a difference in {metric_name} can come from the annotations as much as from the parameters.
+        Start the batch again with <strong>Overwrite</strong> off: only the runs whose annotations changed start.</>,
     };
   if (kind === 'partial')
     return {

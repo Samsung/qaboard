@@ -1,6 +1,6 @@
 // A commit and its reference with one run each, for the specs of the viewers that read small files: they give the
 // visualization of qaboard.yaml, and the files of the new and the reference runs.
-import { test as base, expect } from '@playwright/test';
+import { test as base, expect } from './test';
 
 // Every test checks that the browser's console has no error
 export const test = base.extend({
@@ -70,7 +70,12 @@ export const openCommit = async (page, { qatools_config = {}, files, input_files
     if (folder && path === 'manifest.outputs.json') return route.fulfill({ json: manifest(folders[folder]) });
     const body = folders[folder]?.[path];
     if (body === undefined) return route.fulfill({ status: 404, body: 'Not found' });
-    return route.fulfill({ body, contentType: path.endsWith('.png') ? 'image/png' : 'application/octet-stream' });
+    const contentType = path.endsWith('.png') ? 'image/png' : 'application/octet-stream';
+    // a part of a file, like nginx: viewers of large files ask for those
+    const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(route.request().headers().range ?? '') ?? [];
+    if (from === undefined) return route.fulfill({ body, contentType });
+    const part = Buffer.from(body).subarray(Number(from), Number(to) + 1);
+    return route.fulfill({ status: 206, body: part, contentType, headers: { 'Content-Range': `bytes ${from}-${Number(from) + part.length - 1}/${body.length}` } });
   });
   await page.goto(`/${project}/commit/new?reference=ref&selected_views=${view}`);
 };

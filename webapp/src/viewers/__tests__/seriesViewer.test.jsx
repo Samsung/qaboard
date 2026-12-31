@@ -6,7 +6,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 
 import SeriesViewer, { series_traces } from '../series';
 import { OutputViewer } from '../OutputViewer';
-import { side_color } from '../../sideColors';
+import { side_color } from '../../design/sideColors';
 import { renderWithProviders } from '../../test-utils';
 
 // Plotly doesn't run in jsdom: we only check what would be plotted

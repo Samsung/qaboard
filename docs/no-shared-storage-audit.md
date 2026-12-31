@@ -59,7 +59,7 @@ exports run by an agent on a team's machine are built (§3), on the same record.
 ### Inputs
 | Feature | What it assumes | Proposal |
 |---|---|---|
-| Inputs tab's "out of reach" filter, hiding by default (`backend/input_catalog.py` `InputFilters.reach`, `input_files.unreachable_folders`) | Inputs the server can't read are the exception | Without shared paths, default to `show` and drop the filter: nothing is in reach, and that's normal [S] |
+| Inputs tab's "out of reach" filter, hiding by default (`backend/inputs/catalog.py` `InputFilters.reach`, `input_files.unreachable_folders`) | Inputs the server can't read are the exception | Without shared paths, default to `show` and drop the filter: nothing is in reach, and that's normal [S] |
 | Thumbnails, `/inputs/<id>/file`, "Check files" | The server reads the inputs | Previews sent by runs (`inputs.previews`) are the only source; hide "Check files" and the raw file link [S] |
 | The tests of a batch in Run Tests / Tuning (`api/tuning.py` `get_group`: `iter_inputs` globbing the database on the server) | The inputs database is mounted on the server | Lists nothing and warns "can't see the database". Batches still run (agents expand them from their checkout): what's lost is the form's preview. Options: list from the input catalog (what runs reported), or have agents send the list [M] |
 | Moving input data | — | Not QA-Board's job on a cloud instance: the teams' compute sits next to their data |

@@ -4,11 +4,11 @@
  */
 import { screen } from '@testing-library/react';
 
-import { track } from '../../analytics';
+import { track } from '../../telemetry/analytics';
 import { renderWithProviders } from '../../test-utils';
 import RecordingFileViewer from '../recording-viewer';
 
-vi.mock('../../analytics', async original => ({ ...await original(), track: vi.fn() }));
+vi.mock('../../telemetry/analytics', async original => ({ ...await original(), track: vi.fn() }));
 
 it('sends the format and a range of sizes', async () => {
   const path = 'secret-robot/drive.mcap';

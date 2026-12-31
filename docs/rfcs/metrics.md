@@ -224,8 +224,8 @@ the metrics file move to a "Projects with a metrics file" page.
 ## Order of work
 | Step | What | Size |
 |---|---|---|
-| 1 | Direction of owners' rules from the reference (**done**, for the targets of their limit on missed targets too: `direction_changes`, `target_changes` in `qaboard/gate.py`) | S |
-| 2 | One function that picks the metrics to show, used by every page, emails and `qa mcp`; old lists as input (**done**: `webapp/src/keyMetrics.js`, `qaboard/key_metrics.py`) | M |
+| 1 | Direction of owners' rules from the reference (**done**, for the targets of their limit on missed targets too: `direction_changes`, `target_changes` in `qaboard/gate/command.py`) | S |
+| 2 | One function that picks the metrics to show, used by every page, emails and `qa mcp`; old lists as input (**done**: `webapp/src/metrics/keyMetrics.js`, `qaboard/key_metrics.py`) | M |
 | 3 | `project_settings.metrics`, the recap endpoint, the Quality page, `key=True` (**done**: `backend/backend/metrics_recap.py`, `webapp/src/projectAdmin/MetricsTable.jsx`) | L |
 | 4 | *metrics.json* with fields, patterns, one normalization; the docs page (**done**: `normalize` in `qaboard/metrics.py`, `website/docs/metrics-file.mdx`) | M |
 | 5 | `tolerance`, in the web app, the compare API and the gate, set in code or on the Quality page, with what the metric usually moves by next to it (**done**: `qaboard/tolerance.py`, `webapp/src/utils/tolerance.js`) | M |

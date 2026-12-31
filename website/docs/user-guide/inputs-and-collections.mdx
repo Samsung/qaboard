@@ -2,12 +2,12 @@
 id: inputs-and-collections
 title: Inputs and collections
 sidebar_label: Inputs and collections
-description: "Browse your project's inputs, pick some, and save them as a versioned collection that batches and scripts run on."
+description: "Browse your project's inputs, find the ones you need, and save them as a versioned collection that batches and scripts run on."
 ---
 The **Inputs** page, under **Data** in the project's sidebar, shows every input your project's runs used. There is nothing to set
 up: an input shows as soon as a run uses it. When you want everyone to run on the same chosen inputs, save them as a
-**collection**, like `night/hard-cases`: a named list that batches and scripts can use. For the whole path of your data, see
-[managing data](/docs/data-lifecycle).
+**collection**, like `night/hard-cases`: a named list that batches and scripts can use. For what you can do with your data from there, see
+[work with your data](/docs/user-guide/data).
 
 <Shot id="inputs/metadata-filters" />
 
@@ -18,16 +18,181 @@ up: an input shows as soon as a run uses it. When you want everyone to run on th
 | The inputs of a folder | The **Folder** tree |
 | What was recorded, or modified, last week | **Date**: see [where dates come from](#dates) |
 | Night scenes, high ISO, one sensor | **Metadata**, sent by runs or when you [add inputs](#add-inputs) |
+| What people marked, e.g. regions labeled *flare* | **Annotations**: the sets and their labels ([annotations](/docs/user-guide/annotations)) |
+| Files that runs made | **N from runs**, above the grid: see [made from runs](#made-from) |
 | What an image shows, e.g. *a pedestrian at night* | [Smart search](#smart-search), if your server has it |
 | The inputs used the most, or the most recently | **Sort** |
 | Whose files they are | **Sort** by **File owner**: see [who owns a file](#owner) |
 
-In **Metadata**, tick values to keep them, or click ⊘ to leave them out. Filters on several keys keep the inputs that match them
-all. When each input has its own value, like a capture id, search it. The page's link keeps your filters: copy it to share what you see.
+In **Date**, drag the slider's handles under the timeline to keep a range, click a bar to keep only its days, or pick exact days.
+
+In **Metadata**, tick values to keep them, or click ⊘ to leave them out. Keys with more than a few values also have a text box: type part of the
+value to keep the inputs that have it. Every word must match, in any order:
+
+| Type | To keep the inputs whose value |
+|---|---|
+| `night street` | has both words |
+| `night -rain` | has *night*, not *rain* |
+| `"parking lot"` | has these words together |
+| `imx*v2` | has *imx*, then *v2* somewhere after |
+
+The box also lists the values it found. Tick some to keep only those.
+
+Filters on several keys keep the inputs that match them all. The page's link keeps your filters: copy it to share what you see.
 
 **An input is missing?** The page hides those whose [file is gone](#missing-files), or that are
 [not on the server](#not-on-the-server): above the grid, click how many are hidden to show them. It also hides those whose runs were
 deleted, until you turn off **Hide inputs whose runs were deleted**.
+The search box looks in the paths: when none has your text but an [annotation's](/docs/user-guide/annotations) label does, it offers the inputs with that label.
+
+### Open an input {/* #open-an-input */}
+Double-click an input to open it full screen, next to what uses it: the collections that have it, the batches that ran it, and
+its recent runs. The page's address says its path, like `?input=night/street.png`: you can write such links by hand. **Files with it** lists the files that come with it, like `0001.metadata.yaml` next to `0001.raw`, and those your
+site configured ([sidecar files](/docs/backend-admin/thumbnails#sidecars)).
+
+### Smart search {/* #smart-search */}
+When your administrators [set it up](/docs/backend-admin/smart-search), the main search box finds images by **what they show**:
+*wet road with reflections*, *lens flare*. To find more like an input, open it and click **Find similar**. To search the paths,
+use the box above the folders.
+
+- **It ranks, it doesn't filter**: all the inputs that match your other filters are listed, the closest first. Look at the first rows, and select what you want.
+- **It knows scenes, objects, weather and light** better than image quality (*slight noise*) or counts (*three cars*). Describe
+  the scene, then narrow with folders and metadata.
+- **New inputs are indexed within minutes.** Those the server has no image of are never ranked.
+
+## Save a collection {/* #save-a-collection */}
+1. Filter the inputs, then select some, with <kbd>Shift</kbd>-click for a range. To take every input that matches, also those not
+   loaded yet, click **Select all N matching**.
+2. Click **Save as collection**, or **Add to collection…** if it exists. When you filter by [annotations](/docs/user-guide/annotations#find), choose what to
+   save: the images, or **Their regions**.
+3. Type a name: `/` makes groups, e.g. `night/hard-cases`. The **Notes** already say how you chose the inputs.
+4. Click **Save**.
+
+**Who sees it**: only you, unless you choose otherwise when you save it. To let everyone on the project use it later, click **Share with the
+project** in its page's <kbd>…</kbd> menu. Share those your CI runs on. That needs the [developer role](/docs/user-guide/project-access), and developers can then change it. Only
+you can make it personal again.
+
+A collection holds at most 50,000 inputs. To sample inputs, or balance several groups,
+[use Python](/docs/data-lifecycle#curate).
+
+### Versions {/* #versions */}
+Collections never change behind your back: each change saves a new **version**, and older versions stay as they were. To change a
+collection, open it and click **Edit**. Under **Versions**, each says who saved it, when, and what it changed: click **+1 −2** to see which inputs.
+
+### Regions of inputs {/* #crops */}
+A collection can also hold regions of inputs, rather than whole ones: a defect, a face, a flat area. You make them from annotations:
+see [run tests on regions](/docs/user-guide/annotations#crops). Its page shows each region cut out of its input, and the same input can be there
+several times, once per region. When someone redraws or relabels a region, the page says so, and updates it [in one click](/docs/user-guide/annotations#redrawn).
+
+### The Collections page {/* #find-collections */}
+**Collections**, under **Data**, lists those your project can use, also those of its parent projects.
+
+- **To find yours quickly**, click their **heart**: they show in your sidebar. **Pin** one to show it in the sidebar of one of your
+  groups, or of everyone on the project if you own it.
+- **To retire one**, **Archive** it: it's hidden from the lists, and the batches and scripts that use it keep working.
+  **Undo**, or **Unarchive** on its page, brings it back.
+
+## Use a collection {/* #use-a-collection */}
+The collection's page shows the code to copy, in its **Python** and **Batch file** tabs.
+
+In a batch, list it under `collections`, next to the batch's `inputs`:
+
+```yaml title="qa/batches.yaml"
+hard-cases:
+  configurations: [base]
+  collections:
+    - night/hard-cases@2   # version 2
+```
+
+Without `@2`, batches use the latest version when they start. Pin a version in CI, so that results stay comparable. On the commit page, the
+batch says which version it ran on, and the latest.
+More in [running on many inputs](/docs/batches-running-on-multiple-inputs#collections).
+
+From Python:
+
+```python
+import qaboard
+
+collection = qaboard.collections.get("night/hard-cases@2")
+print(collection.version, len(collection))
+for item in collection:
+    print(item.absolute_path, item.metadata)
+```
+
+Each `item` has the input's `id`, `database` and `path`, its `metadata`, and `absolute_path`: where the machine
+that runs the script finds the file (on Windows, the share's path). For a [region](/docs/user-guide/annotations#run-on-regions), `item.region` says which. Scripts
+also find inputs and save collections: see [data from scripts](/docs/data-lifecycle#curate).
+
+From the shell: `qa collections show night/hard-cases@2` prints the inputs, one per line, and each region with its labels, size and position.
+Outside of the project's folder, start with its name: `kitefin/detector:night/hard-cases@2`.
+
+## Add inputs before any run {/* #add-inputs */}
+New data doesn't need runs to show here, once the project has had its first one. From the project's folder, add the inputs a batch would run on, or paths relative to the
+database:
+
+```bash
+qa inputs add night-captures
+qa inputs add 'night/*.raw'
+qa --dryrun inputs add night-captures   # only lists them
+```
+
+Inputs get the [metadata](/docs/metadata-integration-external-databases) your entrypoint's `metadata()` returns, so you
+can read it next to the image and filter by it at once. Add inputs again to update it. `--no-metadata` skips it, when
+your `metadata()` is slow or your inputs are in a bucket: they're downloaded for it.
+
+From Python, you give the metadata: `qaboard.inputs.add(["night/0001.raw"], database="/mnt/data", metadata={"sensor": "imx766"})`. Adding
+inputs needs the [developer role](/docs/user-guide/project-access). When runs use them later, they show next to them.
+
+<details>
+<summary>Why an input shows a placeholder instead of a thumbnail</summary>
+
+Hover the placeholder for the reason. What to do about it:
+- **No preview**: QA-Board reads the image formats of browsers and Pillow, videos' frames, and folders with images. Raw
+  sensor files need a small plugin your administrators install ([an image reader](/docs/backend-admin/thumbnails)).
+- **Folder not readable**: administrators add your data's folder in **Admin → Storage → Data folders**
+  ([data folders](/docs/backend-admin/storage#data-folders)).
+- **File not found**: the file moved, or its folder isn't mounted on the server.
+- **Not a file path**: the input is [in the project's repository](#inputs-in-the-repository).
+
+</details>
+
+## More about inputs {/* #more-about-inputs */}
+### Audio, text, folders: inputs that aren't images {/* #kinds-of-inputs */}
+Inputs open in the viewer of their kind:
+
+| Input | Its tile | Full screen |
+|---|---|---|
+| An image | Its thumbnail; raw formats need your site's [image reader](/docs/backend-admin/thumbnails) | The [image viewer](/docs/user-guide/image-viewer): zoom, pixel values, histograms. [At its full size](#full-size) |
+| A folder (`use_parent_folder`): a sequence, several cameras, a slice of a test set | [What's in it](#folders), and how many | Its files, one at a time: a slider goes through the frames, buttons switch between cameras |
+| Audio: `.wav`, `.flac`, `.mp3`... | **Audio** | The [audio viewer](/docs/user-guide/other-viewers#audio): waveform and spectrogram, to play |
+| Video: `.mp4`, `.mov`, `.webm`... | Its first frame | The browser's player |
+| Text: `.json`, `.yaml`, `.csv`, `.txt`... | **Text** | The text, highlighted, up to 5 MB |
+
+Inputs the server doesn't read, like those in your repository, show the preview their runs sent: images, and the first
+image of folders. Their other files can't open here: open them from a run's files, or keep them on a storage the
+server reads.
+
+### The image itself, or a smaller copy? {/* #full-size */}
+You see the image itself, at its full size, when your browser or an image server reads its format. Raw formats use the image server your
+administrators [chose for them](/docs/viewers#images), like in runs' outputs, and TIFFs use QA-Board's. Folders too.
+
+Otherwise you see a JPEG of at most 1024 pixels, and a **preview** tag says so:
+- **preview**: no image server reads this format. This includes TIFFs of floats or 32-bit integers, or rotated by their EXIF orientation.
+- **preview: the image server failed**: point at the tag for the reason, and tell your administrators.
+
+### Folders of images {/* #folders */}
+A folder's tile has a stacked edge, and says what's in it: **240 frames**, **4 cameras**, **24 images**. QA-Board tells from the
+files' names, and a look at a few of them:
+- **A sequence** (`frame_1.png`, `frame_2.png`...) shows a frame from its middle, or another one when that one is black or blank.
+- **Several cameras** (`cam0/`, `cam1/`, or `left_001.png`, `right_001.png`) show side by side, at the same moment.
+- **Images that have nothing in common**, folders of them, and videos show four, spread over the folder.
+
+Masks, depth maps, labels and calibration images are left out when there are other images. **To choose the picture yourself**, put an
+image named `cover`, `thumbnail` or `preview` in the folder, e.g. `cover.jpg`.
+
+Move the pointer across the tile to see a few of the frames, or cameras. Open the folder to see them all: `,` and `.` go to the
+previous and next frame, and the zoom stays. Of folders with more than 1,000 files, it opens 1,000, evenly spaced. **20,000+ frames**
+means QA-Board stopped counting there.
 
 ### Where dates come from {/* #dates */}
 - **Recorded** is the first of these that QA-Board knows:
@@ -57,40 +222,14 @@ The job that reads dates reads owners too. Inputs without a known owner come las
 those the server can't read, like those in your repository, those whose account it doesn't know (it tries again every day), and
 those it hasn't read yet.
 
-### Open an input {/* #open-an-input */}
-Double-click an input to open it full screen, next to what uses it: the collections that have it, the batches that ran it, and
-its recent runs. **Files with it** lists the files that come with it, like `0001.metadata.yaml` next to `0001.raw`, and those your
-site configured ([sidecar files](/docs/backend-admin/thumbnails#sidecars)).
+### Made from runs {/* #made-from */}
+Inputs can be outputs of runs: a simulator's ground truth, parts of a reviewed batch's images. When you save runs' files as a
+collection from the commit page's [Export](/docs/user-guide/sharing#export-to-collection), each file becomes an input
+that remembers what made it. Open such an input: **Made from** links to the input of the run and to the run, on its
+commit page, with the file it was in the run and the region for crops. The run's input, in turn, lists under **Used to
+make** the inputs made from it. A run of a project you can't see is only counted.
 
-### Audio, text, folders: inputs that aren't images {/* #kinds-of-inputs */}
-Inputs open in the viewer of their kind:
-
-| Input | Its tile | Full screen |
-|---|---|---|
-| An image | Its thumbnail; raw formats need your site's [decoders](/docs/backend-admin/thumbnails) | The [image viewer](/docs/user-guide/image-viewer): zoom, pixel values, histograms |
-| A folder (`use_parent_folder`): a sequence, several cameras, a slice of a test set | [What's in it](#folders), and how many | Its files, one at a time: a slider goes through the frames, buttons switch between cameras |
-| Audio: `.wav`, `.flac`, `.mp3`... | **Audio** | The [audio viewer](/docs/user-guide/other-viewers#audio): waveform and spectrogram, to play |
-| Video: `.mp4`, `.mov`, `.webm`... | Its first frame | The browser's player |
-| Text: `.json`, `.yaml`, `.csv`, `.txt`... | **Text** | The text, highlighted, up to 5 MB |
-
-Inputs the server doesn't read, like those in your repository, show the preview their runs sent: images, and the first
-image of folders. Their other files can't open here: open them from a run's files, or keep them on a storage the
-server reads.
-
-### Smart search {/* #smart-search */}
-When your administrators [set it up](/docs/backend-admin/smart-search), the main search box finds images by **what they show**:
-*wet road with reflections*, *lens flare*. To find more like an input, open it and click **Find similar**. To search the paths,
-use the box above the folders.
-
-- **It ranks, it doesn't filter**: all the inputs that match your other filters are listed, the closest first. Look at the first rows, and select what you want.
-- **It knows scenes, objects, weather and light** better than image quality (*slight noise*) or counts (*three cars*). Describe
-  the scene, then narrow with folders and metadata.
-- **New inputs are indexed within minutes.** Those the server has no image of are never ranked.
-
-### Inputs in your repository {/* #inputs-in-the-repository */}
-When *qaboard.yaml* gives a relative `database` (e.g. `tests/data`), inputs show **in the repository** under their name. The server
-doesn't read them: you see the [preview their runs sent](#previews-sent-by-runs). In **Recent runs**, a tag marks the runs whose
-input wasn't committed as it was: they can't be reproduced from their commit ([inputs in qaboard.yaml](/docs/inputs)).
+QA-Board records where the files came from, nothing more: it doesn't make them again when the run changes.
 
 ### Missing files {/* #missing-files */}
 When an input's file is deleted or moved, QA-Board notices as you scroll past it, and hides the input. **Check files**, for
@@ -119,112 +258,15 @@ files are.
 **With a server in the cloud**, your inputs are usually out of its reach. That's expected: they are all shown, with the small
 previews their runs sent. To open the files themselves, the project keeps its [inputs in a bucket](/docs/inputs-in-buckets).
 
-### Folders of images {/* #folders */}
-A folder's tile has a stacked edge, and says what's in it: **240 frames**, **4 cameras**, **24 images**. QA-Board tells from the
-files' names, and a look at a few of them:
-- **A sequence** (`frame_1.png`, `frame_2.png`...) shows a frame from its middle, or another one when that one is black or blank.
-- **Several cameras** (`cam0/`, `cam1/`, or `left_001.png`, `right_001.png`) show side by side, at the same moment.
-- **Images that have nothing in common**, folders of them, and videos show four, spread over the folder.
-
-Masks, depth maps, labels and calibration images are left out when there are other images. **To choose the picture yourself**, put an
-image named `cover`, `thumbnail` or `preview` in the folder, e.g. `cover.jpg`.
-
-Move the pointer across the tile to see a few of the frames, or cameras. Open the folder to see them all: `,` and `.` go to the
-previous and next frame, and the zoom stays. Of folders with more than 1,000 files, it opens 1,000, evenly spaced. **20,000+ frames**
-means QA-Board stopped counting there.
+### Inputs in your repository {/* #inputs-in-the-repository */}
+When *qaboard.yaml* gives a relative `database` (e.g. `tests/data`), inputs show **in the repository** under their name. The server
+doesn't read them: you see the [preview their runs sent](#previews-sent-by-runs). In **Recent runs**, a tag marks the runs whose
+input wasn't committed as it was: they can't be reproduced from their commit ([inputs in qaboard.yaml](/docs/inputs)).
 
 ### Previews sent by runs {/* #previews-sent-by-runs */}
 When the server can't read an input, QA-Board asks the run for a small preview when it starts. `qa run`, `qa batch` and
 `qaboard.start_run()` send it by themselves, without slowing the run: for images, a picture of folders, and the formats your
-site's [thumbnail decoders](/docs/backend-admin/thumbnails) read, when they're installed where runs run.
+site's [image readers](/docs/backend-admin/thumbnails) read, when they're installed where runs run.
 
 To send none, set `inputs.previews: false` in *qaboard.yaml*, or `QA_INPUT_PREVIEWS=0`. Administrators can
 [turn them off](/docs/backend-admin/thumbnails#previews-sent-by-runs) for the whole server.
-
-### Add inputs before any run {/* #add-inputs */}
-New data doesn't need runs to show here. From the project's folder, add the inputs a batch would run on, or paths relative to the
-database:
-
-```bash
-qa inputs add night-captures
-qa inputs add 'night/*.raw'
-qa --dryrun inputs add night-captures   # only lists them
-```
-
-Inputs get the [metadata](/docs/metadata-integration-external-databases) your entrypoint's `metadata()` returns, so you
-can read it next to the image and filter by it at once. Add inputs again to update it. `--no-metadata` skips it, when
-your `metadata()` is slow or your inputs are in a bucket: they're downloaded for it.
-
-From Python, you give the metadata: `qaboard.inputs.add(["night/0001.raw"], database="/mnt/data", metadata={"sensor": "imx766"})`. Adding
-inputs needs the [developer role](/docs/user-guide/project-access). When runs use them later, they show next to them.
-
-<details>
-<summary>Why an input shows a placeholder instead of a thumbnail</summary>
-
-Hover the placeholder for the reason. What to do about it:
-- **No preview**: QA-Board reads the image formats of browsers and Pillow, videos' frames, and folders with images. Raw
-  sensor files need a small plugin your administrators install ([thumbnail decoders](/docs/backend-admin/thumbnails)).
-- **Folder not readable**: administrators add your data's folder in **Admin → Storage → Data folders**
-  ([data folders](/docs/backend-admin/storage#data-folders)).
-- **File not found**: the file moved, or its folder isn't mounted on the server.
-- **Not a file path**: the input is [in the project's repository](#inputs-in-the-repository).
-
-</details>
-
-## Save a collection {/* #save-a-collection */}
-1. Filter the inputs, then select some, with <kbd>Shift</kbd>-click for a range. To take every input that matches, also those not
-   loaded yet, click **Select all N matching**.
-2. Click **Save as collection**, or **Add to collection…** if it exists.
-3. Type a name: `/` makes groups, e.g. `night/hard-cases`. The **Notes** already say how you chose the inputs.
-4. Click **Save**.
-
-**Who sees it**: only you, at first. To let everyone on the project use it, click **Share with the project** in its
-page's <kbd>…</kbd> menu. That needs the [developer role](/docs/user-guide/project-access), and developers can then change it. Only
-you can make it personal again.
-
-A collection holds at most 50,000 inputs. To sample inputs, or balance several groups,
-[use Python](/docs/data-lifecycle#curate).
-
-### Versions {/* #versions */}
-Collections never change behind your back: each change saves a new **version**, and older versions stay as they were. To change a
-collection, open it and click **Edit**. Its version picker shows what each version had, who saved it, and when.
-
-### The Collections page {/* #find-collections */}
-**Collections**, under **Data**, lists those your project can use, also those of its parent projects.
-
-- **To find yours quickly**, click their **heart**: they show in your sidebar. **Pin** one to show it in the sidebar of one of your
-  groups, or of everyone on the project if you own it.
-- **To retire one**, **Archive** it: it's hidden from the lists, and the batches and scripts that use it keep working.
-  **Undo**, or **Unarchive** on its page, brings it back.
-
-## Use a collection {/* #use-a-collection */}
-The collection's page shows the code to copy, in its **Python** and **Batch file** tabs.
-
-In a batch, list it under `collections`, next to the batch's `inputs`:
-
-```yaml title="qa/batches.yaml"
-hard-cases:
-  configurations: [base]
-  collections:
-    - night/hard-cases@2   # version 2
-```
-
-Without `@2`, batches use the latest version when they start. Pin a version in CI, so that results stay comparable.
-More in [running on many inputs](/docs/batches-running-on-multiple-inputs#collections).
-
-From Python:
-
-```python
-import qaboard
-
-collection = qaboard.collections.get("night/hard-cases@2")
-print(collection.version, len(collection))
-for item in collection:
-    print(item.absolute_path, item.metadata)
-```
-
-Each `item` has the input's `id`, `database` and `path`, its `metadata`, and `absolute_path`: where the machine
-that runs the script finds the file (on Windows, the share's path). Scripts also find inputs and save collections:
-see [managing data](/docs/data-lifecycle#curate).
-
-From the shell: `qa collections show night/hard-cases@2` prints the inputs, one per line.

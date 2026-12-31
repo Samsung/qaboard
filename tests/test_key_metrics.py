@@ -1,4 +1,4 @@
-"""The metrics shown first: the same cases as the web app's (webapp/src/__tests__/keyMetrics.test.js)"""
+"""The metrics shown first: the same cases as the web app's (webapp/src/metrics/__tests__/keyMetrics.test.js)"""
 import json
 import unittest
 from pathlib import Path

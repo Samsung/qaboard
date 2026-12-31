@@ -1,5 +1,5 @@
 // The "Test lists" view, that edits the files defining batches, against a mocked API.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const qatools_config = { inputs: { batches: ['qa/batches.yaml'], database: { linux: '/mnt/database' } } };
@@ -31,7 +31,7 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
 });
 
-test('edit, check and save batches', async ({ page }) => {
+test('edit, check and save batches', async ({ page, mod }) => {
   const errors = [];
   page.on('console', msg => msg.type() === 'error' && errors.push(msg.text()));
   page.on('pageerror', error => errors.push(error.message));
@@ -67,13 +67,13 @@ test('edit, check and save batches', async ({ page }) => {
   const editor = page.locator('.monaco-editor').first();
   await expect(editor.locator('.view-lines')).toContainText('my batches');
   await editor.click();
-  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press(`${mod}+End`);
   // (typing would close the bracket)
   await page.keyboard.insertText('\nbroken: [a');
   await expect(page.getByRole('button', { name: '1 error' })).toBeVisible();
   await expect(page.getByText('Unsaved changes')).toBeVisible();
 
-  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press(`${mod}+a`);
   await page.keyboard.press('Delete');
   await page.keyboard.insertText('my-batch: {inputs: [images/A.jpg, images/B.jpg]}');
   await expect(page.getByRole('button', { name: /error/ })).toHaveCount(0);
@@ -86,7 +86,7 @@ test('edit, check and save batches', async ({ page }) => {
   await expect(outline.getByText('my-new-batch')).toBeVisible();
   await expect(outline.getByText('1 input', { exact: true })).toBeVisible();
 
-  await page.keyboard.press('ControlOrMeta+s');
+  await page.keyboard.press(`${mod}+s`);
   await expect(page.getByText('Saved just now')).toBeVisible();
   expect(saved).toEqual(['alice']);
   expect(files.alice).toBe('my-batch: {inputs: [images/A.jpg, images/B.jpg]} # a/b?\n\nmy-new-batch:\n  inputs:\n  - path/to/an/input\n');

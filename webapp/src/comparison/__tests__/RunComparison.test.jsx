@@ -4,9 +4,9 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 
 import { RunComparison } from '../RunComparison';
 import { shown_sides } from '../sides';
-import { side_color } from '../../sideColors';
+import { side_color } from '../../design/sideColors';
 import { usePrefsStore } from '../../stores/prefs';
-import { metrics_fill_defaults } from '../../utils';
+import { metrics_fill_defaults } from '../../metrics/metricDefinitions';
 
 const run = (id, metrics, extra) => ({ id, test_input_path: 'low_light/0412.png', configurations: ['base'], extra_parameters: {}, platform: 'linux', metrics, ...extra });
 const available_metrics = metrics_fill_defaults({

@@ -23,11 +23,23 @@ triggers on a site's project names, paths or files), but could become settings.
 - webapp: the WebCDE button when outputs contain a `cde.sh` (`components/tags.jsx`), with `QABOARD_WEBCDE_INSTALLER`.
 - webapp: projects with `data.legacy` (set by a one-off migration script) are hidden from the projects
   lists (`is_listed` in `explore/tree.js`).
-- CLI: `CDE-Users/HW_ALG` manifest rules (`utils.py`), `WEBCDE_CONNECTION_ID` (`runners/celery_app.py`), `idb.py`.
+- CLI: `WEBCDE_CONNECTION_ID` (`runners/celery_app.py`, `api/tasks.py`). Inputs with `/tv/` in their path get no metadata
+  (`run.py`): it's to be fixed in the project.
+- backend: commits of projects that end with `tests/products` don't save their artifacts (`CiCommit.save_artifacts`).
+- Images: the `CDE_PACKAGE` build argument (`backend/Dockerfile`, `services/flower.Dockerfile`, CI's stand-in). The site
+  packages depend on `cde` already, so it could go: the backend's build would then import `cde.image` some other way,
+  and the sites' overlays stop setting it. It needs a build where `cde` can be installed. [S, no change]
+- Default text files (`default_plaintext` in `manifests.py`) include one site's: `.cde`, `.iir`, `.dvs`. Removing them changes
+  the hashes of these files with Windows line endings, so the comparisons with older runs.
 - backend: `PYTHONWARNINGS` hides TLS warnings for everyone (`backend/Dockerfile`).
 - services: nginx runs with the `uucp` group.
 
 ## To decide
+
+### Sites
+- **Which formats compare pixels only** (`md5_data`, from a site package's `qaboard.manifests`): bit accuracy does it for
+  `.hex`, by name (`same_content.py`), the web app for all files (`sameData.js`), and says when only the pixels are the same.
+  A site's other formats can't choose. [S, behaviour]
 
 ### Deployments
 - **The backend's container runs as root** (`backend/Dockerfile` has no `USER`): code that escapes the server's checks
@@ -57,7 +69,7 @@ triggers on a site's project names, paths or files), but could become settings.
   `cantaloupe.properties` is still needed (keep Java2d for JPEG: the pixel tooltip and diffs need exact values).
 - PostgreSQL 12 is EOL (Nov 2024). docker-compose.yml defaults to 19 since December 2026; SIRC's production and staging,
   and DSK, pin 12 (`QABOARD_POSTGRES_VERSION`) until their dump/restore upgrade (a site's runbooks: SIRC's `sirc/runbooks/database.md`).
-  CI's docker job tests on 12 too until then. The chart still defaults to 16 (CloudNativePG, the embedded pod, backups):
+  CI's backend job tests on 12 too until then. The chart still defaults to 16 (CloudNativePG, the embedded pod, backups):
   moving it changes existing releases' databases.
 
 ## Known limits
@@ -82,8 +94,11 @@ triggers on a site's project names, paths or files), but could become settings.
   at the head. A database with data but no version makes `migrate.sh` fail: stamp it by hand at the migration it has.
 - Deploys need docker compose ≥ 2.24 on the hosts and on the GitLab runner (`${VAR:+...}` interpolation,
   `pull --policy`). SIRC's hosts run Docker Engine 24 (API 1.43): fine, but not healthcheck `start_interval`.
-- With docker compose, nginx is restarted (~1s of refused connections) when the *proxy image* changes.
-  Config changes are reloaded without a restart, and new versions with the same image don't restart it.
+- With docker compose, the proxy is recreated (a second or two of refused connections, more when the host is slow to stop
+  and start it or its DNS is slow) when its image's nginx or Debian, or its settings in the compose files, change.
+  Config changes are reloaded without a restart, although they make another image (`same_image` in `deploy.py`).
+- nginx resolves the names in its `proxy_pass http://<host>` when it starts and at each reload, one after the other: a slow
+  DNS makes deploys slower, and it doesn't start when one doesn't resolve. The deploy's output says when it takes 2s or more.
 - Publishing:
   - PyPI: create a GitHub release with a tag matching the version (`pypy.yml`). Needs trusted publishing
     configured on PyPI, or a `PYPI_API_TOKEN` secret.

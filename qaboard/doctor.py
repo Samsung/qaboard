@@ -31,6 +31,8 @@ import yaml
 
 from .checks import Check, OK, WARNING, ERROR, SKIPPED
 from .http_client import LOG_HOOKS
+from .words import plural
+from .ui import yaml_problem
 
 
 DOCS = "https://samsung.github.io/qaboard/docs"
@@ -88,10 +90,6 @@ def mask_url_password(url: str) -> str:
   return re.sub(r'((?:password|passwd|pwd|token|secret|api_key|apikey)=)[^&;\s]*', r'\1****', url, flags=re.IGNORECASE)
 
 
-def plural(n: int, word: str, words: str | None = None) -> str:
-  return f"{n} {word if n == 1 else (words or word + 's')}"
-
-
 def human_size(size: float) -> str:
   for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
     if size < 1024 or unit == 'TB':
@@ -134,14 +132,6 @@ def check_version(current: str, latest: str | None, python: tuple[int, ...] = tu
     return Check(name, WARNING, f"qa {current} is not the latest version ({latest}).", fix=f"{upgrade_command()}")
   checked = "" if latest else " (could not check for a newer version)"
   return Check(name, OK, f"qa {current}{checked}, on Python {python_str}")
-
-
-def yaml_problem(e: Exception) -> str:
-  """A YAML error in one line, with where it is."""
-  mark = getattr(e, 'problem_mark', None)
-  problem = getattr(e, 'problem', None) or str(e)
-  where = f" (line {mark.line + 1}, column {mark.column + 1})" if mark is not None else ''
-  return f"{problem}{where}"
 
 
 PROJECT_SNIPPET = """project:
@@ -827,7 +817,7 @@ def check_retention_setting(config: dict[str, Any]) -> Check | None:
 
 def check_visualizations(config: dict[str, Any]) -> Check | None:
   """A WARNING for visualizations whose `type` no viewer knows: the web app shows a message instead of the file"""
-  from .evidence_outputs import closest_viewer_type, has_viewer, visualizations_of
+  from .evidence.outputs import closest_viewer_type, has_viewer, visualizations_of
   problems = []
   for view in visualizations_of({'qatools_config': config}):
     declared = view.get('type')

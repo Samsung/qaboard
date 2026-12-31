@@ -11,7 +11,7 @@ A run can go wrong in two ways, and people want to say both:
 QA-Board only has a word for the first. So a commit whose tests fail has a green ✓ in the lists and in its header,
 and projects that want red return `is_failed: True`, which does more than change a color:
 
-- Failed runs are **left out of the commit's averages** (`backend/backend/metrics_aggregation.py`). Marking the run
+- Failed runs are **left out of the commit's averages** (`backend/backend/models/Batch.py`). Marking the run
   with the worst PSNR as failed makes the average PSNR better.
 - `qa` doesn't call `postprocess()` after a failed `run()`, `qa run` exits with an error, and the card says **Failed:
   see the logs**, where there is nothing to see.

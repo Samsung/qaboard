@@ -6,17 +6,18 @@ import { useMemo, useState } from "react";
 import styled from "styled-components";
 import { Button, Card, Classes, Collapse, Icon, Intent, Tag } from "@blueprintjs/core";
 
-import { updateSelected, useSiteConfig } from "../../hooks";
+import { updateSelected } from "../../routing/selection";
+import { useSiteConfig } from "../../hooks/server";
 import { usePrefsStore } from "../../stores/prefs";
-import { metric_info } from "../../utils";
+import { metric_info } from "../../metrics/metricDefinitions";
 import { MetricsScript } from "../../plugins/ScriptPlugin";
 import { analyze, is_tuning, tuning_kind } from "./analysis";
-import { plural } from "./report";
 import Learn from "./learn";
 import OptimizationReport from "./OptimizationReport";
 import TuningReport from "./TuningReport";
 import { ViewLoading } from "../states";
 import { Callout } from "../headings";
+import { plural } from "../../utils/plural";
 
 const Steps = styled.div`
   display: grid;

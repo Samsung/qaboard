@@ -1,13 +1,16 @@
 """
 Whether two runs' files have the same content, from what their manifests say (manifest.outputs.json, written by
-`save_outputs_manifest` in utils.py). `qa check-bit-accuracy` and the server (backend/backend/compare.py) share it;
-the web app has the same rule in JavaScript, `compare_data` in webapp/src/utils.js.
+`save_outputs_manifest` in manifests.py). `qa check-bit-accuracy` and the server (backend/backend/compare.py) share it;
+the web app has the same rule in JavaScript, `compare_data` in webapp/src/utils/sameData.js.
 """
 from collections.abc import Mapping
 from typing import Any
 
 # what the manifest says about images, besides their hashes
+# (a site package's `file_info` gives them: manifests.py)
 IMAGE_ATTRS = ("width", "height", "format", "imageType", "md5_data")
+# those that raw images should have: without them we compare less than we could
+EXPECTED_IMAGE_ATTRS = ("width", "height", "format", "md5_data")
 
 
 def same_content(filename: str, meta_1: Mapping[str, Any], meta_2: Mapping[str, Any]) -> bool | None:

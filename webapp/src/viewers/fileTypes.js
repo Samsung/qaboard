@@ -45,6 +45,9 @@ export const is_patch = path => /\.(patch|diff)$/i.test(path || '');
 // Audio files, shown by the audio viewer (audio/AudioViewer.jsx). Ogg and WebM videos (.ogv, .webm) are videos.
 export const is_audio = path => /\.(wav|mp3|flac|ogg|oga|opus|m4a|aac)$/i.test(path || '');
 
+// Videos the video viewer steps through, frame by frame. Not animated images (.gif, .webp): browsers play them on their own.
+export const is_video = path => /\.(mp4|m4v|mov|webm|mkv|ogv)$/i.test(path || '');
+
 // 3D volumes, shown by the volume viewer (volume/VolumeViewer.jsx): NIfTI files and MRC maps, gzipped or not. Other names
 // need `type: volume`. Linkers write .map files too: the viewer shows as text those that aren't volumes. JavaScript's
 // source maps have names of their own.
@@ -83,6 +86,12 @@ export const is_csv = path => /\.(csv|tsv|xvg)$/i.test(path || '');
 // S-parameters over frequency (.s1p, .s2p...), shown by the signals' viewer (signals-viewer.jsx). Version 1 only
 // says the number of ports in the name
 export const is_touchstone = path => /\.s\d+p$/i.test(path || '');
+
+// Binary files, shown by their viewer (binary-viewer.jsx): what they may be, their bytes, as images and numbers. Of these we're sure
+// enough not to download them whole to show them as text. Those that are text after all (.dat) are shown as text.
+export const is_binary = path => /\.(bin|dat|dmp|dump|blob|img|rom|fw|elf|axf|so|dylib|dll|exe|o|obj|a|lib|ko|wasm|pyc|class|core|safetensors|gguf|ggml|onnx|tflite|pt|pth|ckpt|pkl|pickle|joblib|pb|npu|parquet|arrow|feather|avro|h5|hdf5|mat|sqlite3?|db3?|bag|pcap|pcapng|zip|gz|tgz|tar|bz2|xz|zst|lz4|7z|jar|whl|apk|yuv|nv12|nv21|i420|yuyv|uyvy|rgb|rgba|bgr|bayer|gray|u8|u16|u32|i8|i16|i32|f16|f32|f64|float|half)$|\.so(\.\d+)+$/i.test(path || '');
+// Names that say it's text: no need to look at the first bytes
+export const is_surely_text = path => /\.(txt|text|md|markdown|rst|log|out|err|json|jsonl|ndjson|geojson|ya?ml|toml|ini|cfg|conf|env|properties|xml|svg|csv|tsv|xvg|html?|css|m?js|jsx|tsx?|py|ipynb|c|cc|cpp|cxx|h|hpp|hh|rs|go|java|kt|rb|sh|bash|ps1|bat|cmake|mk|sql|patch|diff|tex|srt|vtt|proto|cs|swift|scala|r|jl|lua|pl|php|v|sv|vhdl?|s|asm|tum|map|nc|hex|lock|gitignore)$/i.test(path || '');
 
 // SPICE simulators' raw files, or cameras' images: the header says which (raw-viewer.jsx)
 export const is_maybe_spice = path => /\.raw$/i.test(path || '');

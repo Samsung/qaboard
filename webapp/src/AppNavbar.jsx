@@ -1,4 +1,4 @@
-import { useIsPhone } from "./siderState";
+import { useIsPhone } from "./sider/siderState";
 import styled from "styled-components";
 
 import { Suggest } from "@blueprintjs/select";
@@ -16,15 +16,19 @@ import {
 } from "@blueprintjs/core";
 
 import { Suspense, lazy, useRef, useState } from "react";
-import { useRouter } from "./router";
-import { format_local_date, parse_local_date, path_segment } from "./selection";
-import { ComparisonHeader } from "./components/ComparisonHeader";
+import { useRouter } from "./routing/router";
+import { format_local_date, parse_local_date } from "./utils/dateRange";
+import { path_segment, updateSelected } from "./routing/selection";
+import { ComparisonHeader } from "./commitPage/ComparisonHeader";
 import { SelectBatchesNav } from "./components/tuning/SelectBatches";
-import { useBranches, useCommitsList, useComparison, useListView, useUrlText, updateSelected } from "./hooks";
+import { useBranches } from "./hooks/projects";
+import { useCommitsList, useComparison } from "./comparison/useComparison";
+import { useListView } from "./commitLists/commitsList";
+import { useUrlText } from "./hooks/useUrlText";
 
-import { sider_width } from './AppSider'
+import { sider_width } from "./sider/parts";
 import { CopyLinkButton } from "./components/CopyLinkButton";
-import { list_title, history_title } from "./pageTitle";
+import { list_title, history_title } from "./routing/pageTitle";
 
 const DateRangeInput = lazy(() => import("./components/DateRangeInput"));
 
@@ -140,6 +144,10 @@ const StyledNavbar = styled(Navbar)`
      gap: 8px;
      --batch-select-max-width: clamp(150px, 26cqi, 360px);
    }
+   /* a long batch's name is cut, instead of going over what's around the button */
+   > .${Classes.NAVBAR_GROUP}:last-child .${Classes.BUTTON}-text {
+     min-width: 0;
+   }
    /* phones: one row that fits. The dates are shorter, without "From" and "to" (still their names); the link button
       goes (the browser shares pages), on Trends the refresh button too; the batch is cut; the search and the filter
       are an icon, over the whole bar once focused. On the narrowest screens, what's left scrolls in the bar, never
@@ -189,7 +197,7 @@ const StyledNavbar = styled(Navbar)`
    }
 `
 
-// When comparing commits: a row for each side (components/ComparisonHeader.jsx)
+// When comparing commits: a row for each side (commitPage/ComparisonHeader.jsx)
 const CommitsNavbars = () => <ComparisonHeader/>;
 
 

@@ -15,7 +15,8 @@ from typing import Optional
 
 from flask import request, jsonify, g, Response, stream_with_context
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import usage as usage_lib
 from ..audit import client_ip
 from ..hybrid_cache import hybrid_cache

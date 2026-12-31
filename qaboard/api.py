@@ -179,7 +179,9 @@ def results_url(qa_context):
   """The web app's page with the commit's batch"""
   from .config import project, commit_id
   batch_label = qa_context["batch_label"]
-  return f"{qaboard_url}/{project.as_posix()}/commit/{commit_id[:10] if commit_id else ''}{f'?batch={quote(batch_label)}' if batch_label != 'default' else ''}"
+  # outside git, "<local:alice>": the commit is found by its whole name
+  commit = commit_id[:10] if re.fullmatch(r'[0-9a-f]{40}', commit_id or '') else quote(commit_id or '', safe='')
+  return f"{qaboard_url}/{project.as_posix()}/commit/{commit}{f'?batch={quote(batch_label)}' if batch_label != 'default' else ''}"
 
 
 def run_url(qa_context, id, public_id=None) -> str | None:

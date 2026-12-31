@@ -25,7 +25,6 @@ How qa talks to the QA-Board server: one request, tried again when it may work l
 - Errors are `ResultsError`: `status` (None when the server didn't answer), `reason` (the server's reason code, for
   programs: qaboard/conventions.py `Reason`), `body` (its JSON answer), and a message for people.
 """
-import email.utils
 import hashlib
 import logging
 import os
@@ -128,7 +127,8 @@ def _retry_after(r) -> float | None:
   except ValueError:
     pass
   try:
-    when = email.utils.parsedate_to_datetime(value)
+    from email.utils import parsedate_to_datetime
+    when = parsedate_to_datetime(value)
     return max(0.0, when.timestamp() - time.time())
   except (TypeError, ValueError, IndexError, OverflowError):
     return None
@@ -537,7 +537,7 @@ def put_to_storage(url: str, data: Callable[[], Any], headers: dict[str, str], *
         close()
     logger.debug("PUT %s -> %s in %.0fms", where, r.status_code, (time.monotonic() - started) * 1000)
     if r.status_code >= 300:
-      raise ResultsError(f"The project's bucket ({where}) refused the file: HTTP {r.status_code} {storage_error(r.text)}",
+      raise ResultsError(f"The project's bucket ({where}) refused the file: HTTP {r.status_code} {storage_error(r.text, r.status_code)}",
                          status=r.status_code, reason=Reason.BUCKET_REFUSED, retry_after=_retry_after(r))
     if not r.headers.get('ETag'):
       # S3 and the storages like it always answer it for what they saved
@@ -584,19 +584,26 @@ def download_from_storage(url: str, file: Path, *, sha256: str | None = None, ti
   return retried(attempt, retries)
 
 
-def storage_error(text: str) -> str:
+def storage_error(text: str, status: int | None = None) -> str:
   """What S3's XML errors say: "<Code>: <Message>", with what to do for the ones users can fix"""
   import re
   code = re.search(r'<Code>([^<]*)</Code>', text or '')
   message = re.search(r'<Message>([^<]*)</Message>', text or '')
   if not code:
+    if status == 413:
+      # storages say EntityTooLarge in XML: an HTML page is a proxy's
+      return ("a proxy in front of the bucket doesn't take files this big: tell the project's owners. QA-Board sends up to 100 MB in "
+              "one request (nginx: `client_max_body_size 0;`)")
     return (text or '').strip()[:200]
+  damaged = "the file changed while it was sent, or was damaged on the way"
   hints = {
     'RequestTimeTooSkewed': "this machine's clock is wrong: set it (NTP)",
     'AccessDenied': "the bucket's credentials or policy changed: tell the project's owners (Admin → Storage → Test)",
     'InvalidAccessKeyId': "the bucket's access key was removed: tell the project's owners (Admin → Storage)",
-    'BadDigest': "the file changed while it was sent, or was damaged on the way",
-    'XAmzContentSHA256Mismatch': "the file changed while it was sent, or was damaged on the way",
+    'BadDigest': damaged,
+    'XAmzContentSHA256Mismatch': damaged,
+    'XAmzContentChecksumMismatch': damaged,  # MinIO
+    'InvalidDigest': damaged,  # Garage
     'NoSuchUpload': "the upload in parts was dropped meanwhile, e.g. the run started again",
   }
   said = f"{code.group(1)}: {message.group(1)}" if message else code.group(1)

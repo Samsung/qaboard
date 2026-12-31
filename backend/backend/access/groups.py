@@ -107,7 +107,7 @@ def sync(user, provider_id: Optional[str] = None, claims: Optional[dict] = None,
   Updates the user's rule memberships (added to the database session: the caller commits).
   `provider_id`, `claims`: a sign-in's. `rules`, `names` ({group_id: name}): when syncing many users.
   """
-  from backend import db_session
+  from backend.database import db_session
   from ..models import Group, GroupMember, GroupRule, UserIdentity
   rules = GroupRule.query.all() if rules is None else rules
   memberships = {m.group_id: m for m in GroupMember.query.filter(GroupMember.user_id == user.id).all()}

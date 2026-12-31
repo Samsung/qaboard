@@ -1,5 +1,5 @@
 import { add_rules, preferences_for, preferred_score, rules_from_query, rules_to_selection, run_facts, fact_text, shared_rules } from '../rules';
-import { parse_query } from '../../selection';
+import { parse_query } from '../../routing/selection';
 
 describe('reference rules', () => {
   it('reads and writes the rules in the URL', () => {

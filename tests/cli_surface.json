@@ -338,6 +338,113 @@
         "hidden": false,
         "params": {}
       },
+      "annotations": {
+        "commands": {
+          "import": {
+            "context_settings": {},
+            "hidden": false,
+            "params": {
+              "allow_missing": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_ANNOTATIONS_IMPORT_ALLOW_MISSING",
+                "hidden": false,
+                "is_flag": true,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--allow-missing"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "file": {
+                "choices": null,
+                "count": false,
+                "envvar": null,
+                "hidden": false,
+                "is_flag": false,
+                "kind": "argument",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "file"
+                ],
+                "required": true,
+                "secondary_opts": []
+              },
+              "images": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_ANNOTATIONS_IMPORT_IMAGES",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--images"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "project": {
+                "choices": null,
+                "count": false,
+                "envvar": "QA_ANNOTATIONS_IMPORT_PROJECT",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--project"
+                ],
+                "required": false,
+                "secondary_opts": []
+              },
+              "set_name": {
+                "choices": null,
+                "count": false,
+                "envvar": null,
+                "hidden": false,
+                "is_flag": false,
+                "kind": "argument",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "set_name"
+                ],
+                "required": true,
+                "secondary_opts": []
+              },
+              "visibility": {
+                "choices": [
+                  "everyone",
+                  "project",
+                  "personal"
+                ],
+                "count": false,
+                "envvar": "QA_ANNOTATIONS_IMPORT_VISIBILITY",
+                "hidden": false,
+                "is_flag": false,
+                "kind": "option",
+                "multiple": false,
+                "nargs": 1,
+                "opts": [
+                  "--visibility"
+                ],
+                "required": false,
+                "secondary_opts": []
+              }
+            }
+          }
+        },
+        "context_settings": {},
+        "hidden": false,
+        "params": {}
+      },
       "api": {
         "context_settings": {},
         "hidden": false,
@@ -3449,6 +3556,21 @@
     "context_settings": {},
     "hidden": false,
     "params": {
+      "annotations_option": {
+        "choices": null,
+        "count": false,
+        "envvar": "QA_ANNOTATIONS_OPTION",
+        "hidden": false,
+        "is_flag": false,
+        "kind": "option",
+        "multiple": false,
+        "nargs": 1,
+        "opts": [
+          "--annotations"
+        ],
+        "required": false,
+        "secondary_opts": []
+      },
       "configurations": {
         "choices": null,
         "count": false,

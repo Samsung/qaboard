@@ -210,6 +210,9 @@ FROM base AS production
 # The dependencies, without the compilers and headers they were built with
 COPY --from=build-deps /usr/local/lib/python3.14/site-packages /usr/local/lib/python3.14/site-packages
 COPY --from=build-deps /usr/local/bin /usr/local/bin
+# The site package and what it brings (e.g. cde's pandas), before the code: this layer can be big, and after the code
+# each commit would make another, to push, download and keep on the hosts' disks. On PYTHONPATH only below
+COPY --from=site /opt/site-packages /opt/site-packages
 
 # Backend
 WORKDIR /qaboard
@@ -235,14 +238,13 @@ RUN --mount=type=ssh \
     #FIXME: when we fix the xml bugs and issues then we can uncomment --locked
     # --locked
 
-COPY --from=site /opt/site-packages /opt/site-packages
 ENV PYTHONPATH="/opt/site-packages:${PYTHONPATH}"
 ARG QABOARD_EXTRA=""
 ARG CDE_PACKAGE=""
-# The site's plugins and cde import: else the image builds, and the server silently goes without them (e.g. raw
-# images read with Pillow, no thumbnails), when a dependency is missing
+# The site's plugins and cde import: else the image builds, and the server silently goes without them (e.g. no raw
+# images, no thumbnails), when a dependency is missing
 RUN if [ -n "$QABOARD_EXTRA" ]; then \
-      python -c "from importlib.metadata import entry_points; [ep.load() for group in ('qaboard.site', 'qaboard.hooks', 'qaboard.annotations', 'qaboard.thumbnails') for ep in entry_points(group=group)]"; \
+      python -c "from importlib.metadata import entry_points; [ep.load() for group in ('qaboard.site', 'qaboard.hooks', 'qaboard.annotations', 'qaboard.images', 'qaboard.manifests', 'qaboard.thumbnails') for ep in entry_points(group=group)]"; \
     fi && \
     if [ -n "$CDE_PACKAGE" ]; then python -c "import cde.image"; fi
 # Useful if we need to dev...

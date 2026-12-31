@@ -147,6 +147,13 @@ describe('export names', () => {
     expect(with_side_separator(LAYOUTS[1].template, '@')).toBe(LAYOUTS[1].template);
   });
 
+  it('tells the crops of an input apart by their labels, else their size and position', () => {
+    const crop = (x, labels) => ({ ...run('a.png', { extra_parameters: { input_region: { type: 'bbox', x, y: 0, w: 8, h: 4 } } }), data: { annotations: [{ id: `${x}`, labels }] } });
+    const outputs = [crop(0, ['flat', 'sky']), crop(9, [])];
+    expect(settings_candidates(outputs)).toEqual([{ key: 'area', kind: 'area', needed: true, on_input: true, values: 2 }]);
+    expect([...settings_labels(outputs).values()]).toEqual(['flat, sky', '8x4 at (9, 0)']);
+  });
+
   it('names configurations, nested parameters and platforms briefly, unless that would be ambiguous', () => {
     const outputs = [
       run('a', { configurations: ['base', 'conf/day.yaml', { isp: { awb: { mode: 'auto' } }, denoise: { mode: 1 } }] }),

@@ -5,9 +5,9 @@ import { Button, Classes, Icon, Tag, Tooltip } from "@blueprintjs/core";
 import MonacoEditor, { MonacoDiffEditor, preloadMonaco } from "../components/MonacoEditor";
 
 import { fileQuery } from "../api/queries";
-import { is_same_data } from "../utils"
+import { is_same_data } from "../utils/sameData";
 import { ViewerError } from "./ViewerStates";
-import { useLabels } from "../hooks";
+import { useLabels } from "../comparison/useComparison";
 import { usePrefsStore } from "../stores/prefs";
 import { is_patch, is_prose } from "./fileTypes";
 import { Heading } from "../components/headings";

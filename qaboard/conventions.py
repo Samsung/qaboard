@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import bucket_inputs
 from .git import git_show
+from . import pipelines
 
 
 # Text of an input's metadata that filters read as a number ("800", " 1e-3 ", "-0.5"), as YAML and CSVs often give them:
@@ -17,7 +18,7 @@ from .git import git_show
 # A regular expression for Python (re.ASCII) and PostgreSQL. Exponents of 1-3 digits: PostgreSQL's numeric can't hold
 # "1e999999". Not NaN, Infinity, "1,000" or hex. Its spaces are ASCII's, written out: PostgreSQL's \s also matches
 # Unicode's in most locales, and its numeric then refuses the text. The database's triggers have a copy: changing it
-# needs a migration (backend/backend/metadata_sync.py).
+# needs a migration (backend/backend/inputs/metadata_sync.py).
 NUMERIC_TEXT = r"^[ \t\n\r\f\v]*[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]{1,3})?[ \t\n\r\f\v]*$"
 
 
@@ -148,6 +149,7 @@ class Reason:
   NO_ARCHIVES = 'no_archives'                                  # the server keeps no zips to prepare: no exports folder, nor uploads' folder
   EXPORT_DESTINATION_OFF = 'export_destination_off'            # the server doesn't offer this destination (storage.export_destinations): /api/v1/config's `exports.destinations` says which it does
   UNKNOWN_WINDOWS_SHARE = 'unknown_windows_share'              # a Windows path on no share the server maps (QABOARD_PATH_MAPPINGS): `shares` lists those it knows
+  FOLDER_NOT_WRITABLE = 'folder_not_writable'                  # links into a folder the server can't write in: copies, made as the user, may work
   # an export made later (backend/backend/api/exports.py), and its zip's download
   EXPORT_NOT_READY = 'export_not_ready'                        # 409: the export is still being made: nothing to download yet
   EXPORT_FAILED = 'export_failed'                              # 409: the export failed (`error` says why): nothing to download
@@ -288,11 +290,17 @@ def sends_files(config: dict | None, qa_storage: str | None = None) -> bool:
 def get_settings(inputs_type, config):
   config_inputs = config.get('inputs', {})  
   config_inputs_types = config_inputs.get('types', {})
+  if inputs_type == pipelines.PIPELINE_TYPE and inputs_type not in config_inputs_types and pipelines.engine(config) == 'builtin':
+    # QA-Board's pipelines work without any setup: their input is a name, PIPELINE (qaboard/pipelines.py)
+    return pipelines.default_settings(config_inputs)
   if inputs_type != 'default' and inputs_type not in config_inputs_types:
     error = f'Unknown input type {inputs_type}: it is not defined in your qaboard.yaml'
     from .ui import error as show_error
     known = ', '.join(sorted(config_inputs_types)) or 'none'
-    show_error(error, hint=f"Define it in inputs.types, or use one of: {known}")
+    hint = f"Define it in inputs.types, or use one of: {known}"
+    if inputs_type == pipelines.PIPELINE_TYPE: # projects that run pipelines in their own run() define it
+      hint = f"To run pipelines with QA-Board, {pipelines.OPT_IN}. Or define it in inputs.types"
+    show_error(error, hint=hint)
     raise ValueError(error)
   settings = {
     **config_inputs,
@@ -471,7 +479,7 @@ def commit_dir_name(commit_id: str) -> Path:
   return Path(f'{commit_id[:2]}/{commit_id[2:16]}')
 
 
-# backward compatibility for the CI of HW_ALG (tools/ci_scripts/find_valid_build.py) and has to exist for tof/swip_tof's runs
+# backward compatibility: projects' CI scripts and runs import it
 def get_commit_ci_dir(ci_dir, commit):
   return ci_dir / get_commit_dirs(commit)
 

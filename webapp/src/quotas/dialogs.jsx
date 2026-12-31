@@ -9,9 +9,9 @@ import { formatBytes } from "../storage/format";
 import { askForMore, setQuota } from "./api";
 import { SizeInput, toBytes, toSize, units } from "./Meter";
 import { Callout } from "../components/headings";
+import { showSuccess } from "../utils/toasts";
 
 
-export const showSuccess = message => toaster.show({ message, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 });
 export const showError = error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, icon: 'error', timeout: 8000 });
 
 // `target`: {subject, scope, user_name, place}; `current`: {limit, own}: the limit now, and whether it is the

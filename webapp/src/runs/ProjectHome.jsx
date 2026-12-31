@@ -1,11 +1,12 @@
 // A project's page, /<project>: its commits and batches, or its runs (home.js decides)
 import { useEffect } from "react";
 
-import { history } from "../router";
-import { useProjectData, useSelected } from "../hooks";
+import { history } from "../routing/router";
+import { useProjectData } from "../hooks/projects";
+import { useSelected } from "../routing/selection";
 import EmptyLoading from "../components/EmptyLoading";
 // not on demand: the page would load after this one, and most projects' home is their commits
-import CiCommitList from "../CiCommitList";
+import CiCommitList from "../commitLists/CiCommitList";
 import { useProjectHome, useRunsHomeUrl } from "./home";
 
 const decoded = path => {

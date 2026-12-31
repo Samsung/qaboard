@@ -1,4 +1,4 @@
-/* Colors of the app outside Blueprint's components, for the light and dark themes (src/theme.js).
+/* Colors of the app outside Blueprint's components, for the light and dark themes (src/design/theme.js).
    Prefer them (or Blueprint's Classes.TEXT_MUTED...) to hardcoded colors. */
 :root {
   /* the app's sidebar (src/AppSider.jsx): 48px when collapsed */
@@ -21,7 +21,7 @@
   /* errors in text, e.g. a setting's invalid value */
   --qa-text-danger: #ac2f33;
   /* warnings in text, like Blueprint's warning callouts, e.g. a parameter only some tests have */
-  /* runs that miss their targets, in text: not failures (src/missed.js) */
+  /* runs that miss their targets, in text: not failures (src/metrics/missed.js) */
   --qa-text-warning: #935610;
   /* better results in text, e.g. how many runs improved (components/metricsTable/) */
   --qa-text-success: #1c6e42;
@@ -39,7 +39,7 @@
   --qa-kind-pending: #abb3bf;
   --qa-kind-small: #98a3b1;
   --qa-kind-same: #c2c9d2;
-  /* What we compare (src/sideColors.js): the new results, then each reference. No red, green or orange: they say
+  /* What we compare (src/design/sideColors.js): the new results, then each reference. No red, green or orange: they say
      better, worse or warnings. Checked for color blindness: each reference against new, and against each other. */
   --qa-side-0: #2d72d2;
   --qa-side-1: #9752fe;
@@ -160,6 +160,16 @@ span.bp6-popover-target {
   padding: 5px;
   margin-bottom: 15px;
 }
+/* Cards people haven't scrolled to aren't laid out nor painted. Ctrl+F still finds them. Not those they saw: browsers tell
+   what's in a skipped card that it isn't visible, and its viewers would stop following the others' zoom and options */
+.output-card.qa-unseen {
+  /* browsers remember the width a skipped card had: the page, as wide as its content, wouldn't get narrower with the window */
+  contain: inline-size;
+}
+.output-card.qa-unseen > .bp6-card {
+  content-visibility: auto;
+  contain-intrinsic-height: auto 30px;
+}
 /* Dark theme: the cards stand out from the page (see the colors above) */
 .bp6-dark .bp6-card {
   background-color: var(--qa-surface);
@@ -186,7 +196,7 @@ span.bp6-popover-target {
   padding: 2px 6px;
 }
 
-/* Heatmaps of the metrics tables (components/tables.jsx): --heat is the cell's color */
+/* Heatmaps of the metrics tables (metrics/tables.jsx): --heat is the cell's color */
 .heat-cell {
   background: var(--heat);
   color: #1c2127;
@@ -288,7 +298,7 @@ html:not(.bp6-dark) .bp6-callout .bp6-text-muted {
   color: #55606f;
 }
 
-/* A batch's metric that misses its target, where it's text and not a tag (DefaultMetric in BatchList.jsx) */
+/* A batch's metric that misses its target, where it's text and not a tag (DefaultMetric in commitLists/BatchList.jsx) */
 .qa-misses-target { color: var(--bp-palette-red-2); }
 .bp6-dark .qa-misses-target { color: var(--bp-palette-red-5); }
 
@@ -302,7 +312,7 @@ html:not(.bp6-dark) .bp6-callout .bp6-text-muted {
 .qa-code-variable, .qa-code-flag { color: var(--qa-code-variable); }
 .qa-code-punctuation { color: var(--qa-code-comment); }
 
-/* The sidebar's navigation (src/components/SiderNav.jsx): buttons drawn like Blueprint's menu items */
+/* The sidebar's navigation (src/sider/SiderNav.jsx): buttons drawn like Blueprint's menu items */
 .qa-nav-button {
   width: 100%;
   border: 0;

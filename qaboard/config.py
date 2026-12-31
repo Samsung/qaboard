@@ -19,7 +19,6 @@ from functools import cached_property
 from dataclasses import dataclass, field, fields
 from typing import Any
 
-import yaml
 import click
 
 from .utils import merge
@@ -28,6 +27,7 @@ from .git import git_head, git_remotes, git_show, _Repo, _Commit
 from .conventions import slugify, get_commit_dirs, location_from_spec, batches_files, sends_files, namespace_for
 from .iterators import flatten
 from .site_config import site_config, site_qaboard_config, without_locations_from
+from .yaml_files import safe_load
 
 logger = logging.getLogger(__name__)
 
@@ -146,11 +146,9 @@ class Project:
   available_metrics: dict[str, dict[str, Any]] = field(default_factory=dict)
   main_metrics: list = field(default_factory=list)
 
-  # backward compatibility for HW_ALG's runs. And tof/swip_tof's runs: has to exist
+  # backward compatibility with projects' code that reads them: they have to exist
   commit_ci_dir: Path = Path()  # artifacts_commit, used for PRODUCT_DIR
-  # backward compatibility for HW_ALG/tools/ci_tools/find_valid_build.py
   ci_dir: Path | None = None  # artifacts_project_root
-  # backward compat only for HW_ALG's tools/find_valid_build.py (removed 28/07/20)
   repo: Any = None
   commit: Any = None
 
@@ -216,7 +214,7 @@ def find_configs(path : Path) -> list[tuple[dict, Path]]:
           if not qatools_config_path.exists():
             continue
         with qatools_config_path.open('r', encoding='utf-8') as f:
-            qatools_config = yaml.load(f, Loader=yaml.SafeLoader)
+            qatools_config = safe_load(f)
             if not qatools_config: # support empty files that just mark subprojects
               qatools_config = {}
             configsxpaths.append((qatools_config, qatools_config_path))
@@ -241,7 +239,7 @@ def unloadable_config(configsxpaths: list[tuple[dict, Path]]) -> str | None:
         return f"{path} includes a missing file: {qatools_config['include']}"
       try:
         with include.open() as f:
-          included = yaml.load(f, Loader=yaml.SafeLoader)
+          included = safe_load(f)
       except Exception as e:
         return f"Can't read {include}, included by {path}: {e}"
       if not isinstance(included, dict) or not isinstance(included.get('project') or {}, dict):
@@ -344,7 +342,7 @@ def _read_config(p: Project, lenient: bool) -> None:
       # paths will be relative to the root qaboard.yaml
       c_include_path = root_qatools / c["include"]
       with c_include_path.open(encoding='utf-8') as f:
-        c_include = yaml.load(f, Loader=yaml.SafeLoader)
+        c_include = safe_load(f)
       c = merge(c_include, c)
     config = merge(c, config)
   if lenient:
@@ -422,9 +420,9 @@ def storage_roots(config: dict, project: Path, subproject: Path, user_name: str 
   outputs_root = location_from_spec(spec_outputs, interpolation_vars)
   # some project are submodules and rely in relative paths outside of the project itself
   # so we need some way to save their artifacts as if they were actually subprojects.
-  # For example, if the real root is HW_ALG, with build in HW_ALG/CIS/build/Release/bin/cde_cis
-  # and the project being HW_ALG/ALG_GEN/BAS/Block, defining artifacts as ../../../CIS/build/Release/bin/cde_cis
-  # we'd need it to have in qaboard.yaml: storage.artifacts.subproject: ALG_GEN/BAS/{project.name}
+  # For example, if the real root is `repo`, with its build in repo/core/build/bin/app
+  # and the project being repo/algos/noise/block, defining artifacts as ../../../core/build/bin/app
+  # we'd need it to have in qaboard.yaml: storage.artifacts.subproject: algos/noise/{project.name}
   # and recreate the implicit hierarchy.
   if isinstance(spec_artifacts, dict) and "subproject" in spec_artifacts:
     subproject_for_artifacts = location_from_spec(spec_artifacts["subproject"], interpolation_vars)
@@ -791,7 +789,7 @@ def _read_metrics(p: Project) -> None:
     else:
       with metrics_file_path.open(encoding="utf-8", errors="surrogateescape") as f:
         try:
-          p._metrics = yaml.load(f, Loader=yaml.SafeLoader)
+          p._metrics = safe_load(f)
         except Exception as e:
           from .ui import yaml_problem
           p.config_errors.append((f"Can't parse the metrics file {metrics_file}: {yaml_problem(e)}", f"Fix the YAML syntax in {metrics_file_path}."))

@@ -12,11 +12,10 @@ import { DateTime } from "luxon";
 import { formatDateTime } from '../utils/dates';
 import styled from "styled-components";
 
-import { Link, history } from "../router";
-import { path_segment, useSelected } from "../selection";
+import { Link, history } from "../routing/router";
+import { path_segment, useSelected } from "../routing/selection";
 import { userQuery, logged_out_user } from "../api/queries";
 import { errorMessage } from "../api/http";
-import { toaster } from "../toaster";
 import { loginUrl } from "../login/api";
 import { Time, formatDate } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";
@@ -30,11 +29,12 @@ import {
   visibilityRank, viaText, SubjectName, subjectText,
 } from "./roles";
 import { projectAccessQuery, setVisibility, saveGrant, deleteGrant, requestAccess, decideRequest } from "./api";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { ProjectAdminTabs } from "../projectAdmin/ProjectAdminTabs";
 import { ProjectLifecycle } from "../projects/Lifecycle";
 import { ref } from '../publicIds';
 import { Callout, Heading } from "../components/headings";
+import { showSuccess, showError } from "../utils/toasts";
 
 
 // Below the fixed navbar, like the other project pages
@@ -76,8 +76,6 @@ const signIn = event => {
 export const SignInButton = ({ text = "Sign in", ...props }) =>
   <AnchorButton icon="log-in" text={text} href={loginUrl()} onClick={signIn} {...props}/>;
 
-const showError = error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 8000 });
-const showSuccess = message => toaster.show({ message, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 });
 
 
 // "Developer: it was given to a group you're in."

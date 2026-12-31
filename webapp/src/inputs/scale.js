@@ -1,6 +1,6 @@
 // The scale of a metadata key's range on the Inputs page (Metadata.jsx): linear, or log for positive numbers spanning
 // decades (iso 100-6400, exposures 1/8000-30 s, lux), whose linear histogram bunches on the left.
-// The server sends `log_histogram` for those keys (backend/backend/input_catalog.py, METADATA_LOG_RATIO): without it, linear.
+// The server sends `log_histogram` for those keys (backend/backend/inputs/catalog.py, METADATA_LOG_RATIO): without it, linear.
 
 // Names of keys that are usually better on a log scale: camera settings and physical quantities
 export const log_names = /iso|gain|expo|exp_?time|shutter|lux|illum|lumin|integration|duration|bytes|size|distance|freq/i;

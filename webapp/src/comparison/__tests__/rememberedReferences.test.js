@@ -1,6 +1,6 @@
 import { offer, to_remember } from '../rememberedReferences';
-import { selection_from_url } from '../../selection';
-import { route_paths } from '../../route_paths';
+import { selection_from_url } from '../../routing/selection';
+import { route_paths } from '../../routing/route_paths';
 
 // a page, with what it finds out: the latest commit on the reference branch
 const page = (commit, search = '') => {

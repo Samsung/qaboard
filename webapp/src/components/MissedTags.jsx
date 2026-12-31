@@ -1,8 +1,8 @@
-// Runs that miss their targets (src/missed.js), next to failed runs: amber, never red
+// Runs that miss their targets (src/metrics/missed.js), next to failed runs: amber, never red
 import { Icon, Intent, Tag } from "@blueprintjs/core";
 
 import { missed_reason_text } from "../attention/text";
-import { missed_of, missed_text, nb_missed } from "../missed";
+import { missed_of, missed_text, nb_missed } from "../metrics/missed";
 
 // How many, where there is room for a word, next to "2 failed"
 export const MissedCount = ({ count, style }) => count > 0 && <Tag minimal intent={Intent.WARNING} icon="warning-sign" title={missed_text(count)} style={style}>{count} missed</Tag>;

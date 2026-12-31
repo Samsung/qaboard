@@ -99,7 +99,7 @@ def ask(key: str, project_id: str, hexsha: str, user_id: int, data: dict) -> Opt
 
 def claim(token, info: dict, now: datetime.datetime) -> Optional[dict]:
   """The oldest question the agent answers, claimed for it, with the token to answer it (agents.claim `first`). Commits."""
-  from backend import db_session
+  from backend.database import db_session
   from .actor import Actor
   from .models import CiCommit, User
   from .tokens import mint
@@ -192,7 +192,7 @@ def _decline(question: dict, token, message: str) -> None:
 
 
 def _revoke(question: dict) -> None:
-  from backend import db_session
+  from backend.database import db_session
   from .models import Token
   # not audited, like its creation (tokens.clean_up deletes them)
   Token.query.filter(Token.id == question.get('token_id')).update({"revoked": True, "revoked_at": agents.utcnow()}, synchronize_session=False)

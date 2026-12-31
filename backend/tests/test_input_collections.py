@@ -1,5 +1,5 @@
 """
-The rules of inputs and collections, without the database (backend/input_collections.py): names, references, the
+The rules of inputs and collections, without the database (backend/inputs/collections.py): names, references, the
 projects a reference looks in, what clients send, and what we answer.
 """
 import datetime
@@ -8,12 +8,13 @@ import json
 import pytest
 import yaml
 
-from backend.input_collections import (
+from backend.inputs.collections import (
   CollectionError, normalize_name, clean_text, clean_input_ids, clean_version, clean_project, clean_group_id, parse_ref, Ref,
-  lookup_projects, is_visible_from, ref_of, like_escape, search_tokens, normalize_folder, clean_metadata_filters, full_path, clean_page, clean_sort, flag,
+  lookup_projects, is_visible_from, ref_of, search_tokens, normalize_folder, clean_metadata_filters, text_terms, full_path, clean_page, clean_sort, flag,
   thumbnail_size, iso, input_file, serialize_input, thumbnail_url, serialize_collection, serialize_version, batch_name, export_yaml,
   stale_error, MAX_INPUTS, MAX_LIMIT,
 )
+from backend.search import escape_like
 
 
 def error_of(function, *args):
@@ -114,8 +115,8 @@ class TestRefs:
 
 
 class TestSearchesAndPages:
-  def test_like_escape(self):
-    assert like_escape("a_b%c\\d") == "a\\_b\\%c\\\\d"
+  def test_escape_like(self):
+    assert escape_like("a_b%c\\d") == "a\\_b\\%c\\\\d"
 
   def test_tokens(self):
     assert search_tokens(" night  street ") == ["night", "street"]
@@ -128,6 +129,13 @@ class TestSearchesAndPages:
     assert normalize_folder(" /a//b/ ") == "/a/b" and normalize_folder("a//b/") == "a/b"
     assert normalize_folder(None) == "" and normalize_folder("/") == ""
 
+  def test_text_terms(self):
+    assert text_terms('night  "wet road" -rain -"heavy snow"') == [(True, 'night'), (True, 'wet road'), (False, 'rain'), (False, 'heavy snow')]
+    # inside a word, "-" is itself; while people type: an open quote, a "-" alone
+    assert text_terms('imx-766 "wet ro') == [(True, 'imx-766'), (True, 'wet ro')]
+    assert text_terms(' - "" -"" ') == [] and text_terms(None) == []
+    assert len(text_terms('a ' * 100)) == 10
+
   def test_metadata_filters(self):
     assert clean_metadata_filters(None) == {} and clean_metadata_filters('') == {}
     assert clean_metadata_filters('{"weather": ["rain", "snow"], "iso": 800, "hdr": [true], "x": []}') == {
@@ -138,7 +146,10 @@ class TestSearchesAndPages:
     # values to leave out
     assert clean_metadata_filters('{"scene": {"not": ["tunnel", 3]}, "hdr": {"not": true}, "x": {"not": []}}') == {
       'scene': {'not': ['tunnel', '3']}, 'hdr': {'not': ['true']}}
-    for wrong in ('{"scene": {"not": ["a"], "min": 1}}', json.dumps({"scene": {"not": [str(i) for i in range(1000)]}})):
+    # words its values contain
+    assert clean_metadata_filters({"scene": {"text": " tunnel -rain "}, "x": {"text": " - "}, "y": {"text": ""}}) == {'scene': {'text': 'tunnel -rain'}}
+    for wrong in ('{"scene": {"text": 3}}', '{"scene": {"text": "a", "min": 1}}', json.dumps({"scene": {"text": "x" * 201}}),
+                  '{"scene": {"not": ["a"], "min": 1}}', json.dumps({"scene": {"not": [str(i) for i in range(1000)]}})):
       with pytest.raises(CollectionError):
         clean_metadata_filters(wrong)
     for wrong in ('rain', '[1]', '{"": ["a"]}', json.dumps({f"k{i}": "v" for i in range(11)}),
@@ -191,7 +202,7 @@ class TestAnswers:
       'id': 7, 'public_id': None, 'database': '/data', 'path': 'night/street a.png', 'name': 'street a.png', 'folder': 'night', 'data': {},
       'full_path': '/data/night/street a.png',
       'runs': 3, 'first_run_at': "2026-11-20T10:30:00Z", 'last_run_at': "2026-11-20T10:30:00Z",
-      'file_missing_since': None, 'recorded_at': None, 'file_created_at': None, 'file_modified_at': None, 'file_owner': None, 'thumbnail_url': "/api/v1/inputs/7/thumbnail?project=group%2Frepo", 'url': "/s/data/night/street%20a.png",
+      'file_missing_since': None, 'recorded_at': None, 'file_created_at': None, 'file_modified_at': None, 'file_owner': None, 'thumbnail_url': "/api/v1/inputs/7/thumbnail?project=group%2Frepo", 'url': "/s/data/night/street%20a.png", 'image_width': None, 'image_height': None,
     }
     flat = serialize_input({'id': 1, 'database': 'rel', 'path': 'a.png', 'data': {'metadata': {'x': 1}}, 'position': 0}, 'a')
     assert (flat['name'], flat['folder'], flat['runs'], flat['url'], flat['position'], flat['data']) == ('a.png', '', 0, None, 0, {'metadata': {'x': 1}})

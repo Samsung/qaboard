@@ -16,7 +16,11 @@ import time
 import logging
 import datetime
 from backend import clock
+from backend.clock import iso
 from typing import Dict, Iterable, List, Optional
+
+
+from .search import escape_like
 
 # What a request may carry
 MAX_EVENTS = 100
@@ -79,10 +83,6 @@ DEFAULT_DAYS = 30
 
 def utcnow():
   return clock.utcnow()
-
-
-def iso(date: Optional[datetime.datetime]) -> Optional[str]:
-  return f"{date.isoformat()}Z" if date else None
 
 
 # Cleaning what the clients send
@@ -289,10 +289,6 @@ def parse_date(value: Optional[str], end_of_day=False) -> Optional[datetime.date
   return when
 
 
-def like_escape(value: str) -> str:
-  return value.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-
-
 def clean_project(value: Optional[str]) -> Optional[str]:
   value = (value or '').strip().strip('/')
   return value or None
@@ -316,7 +312,7 @@ class Filters:
     period = self.period.previous() if previous else self.period
     params = {"since": period.since, "until": period.until}
     if self.project:
-      params.update(project=self.project, project_like=like_escape(self.project) + '/%')
+      params.update(project=self.project, project_like=escape_like(self.project) + '/%')
     return params
 
   def runs_where(self, alias_c='c', alias_o='o') -> str:

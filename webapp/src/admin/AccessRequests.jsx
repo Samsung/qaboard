@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Card, Classes, HTMLSelect, Intent, Tag } from "@blueprintjs/core";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { UserAvatar } from "../components/avatars";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
@@ -14,7 +14,7 @@ import { Loading, NonIdealState } from "../components/states";
 import { AdminError } from "./states";
 import { accessRequestsQuery, updateUser } from "./api";
 import { decideRequest } from "../access/api";
-import { path_segment } from "../selection";
+import { path_segment } from "../routing/selection";
 import { ref } from '../publicIds';
 
 

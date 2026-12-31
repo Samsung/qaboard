@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { fileQuery } from "../../api/queries";
 import { run_file_url } from "../../utils/paths";
 import { toaster } from "../../toaster";
-import { useLabels } from "../../hooks";
+import { useLabels } from "../../comparison/useComparison";
 import { ViewerError, ViewerLoading } from "../ViewerStates";
 import { JunitReport as Report } from "./JunitReport";
 

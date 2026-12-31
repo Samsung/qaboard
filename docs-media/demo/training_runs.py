@@ -33,8 +33,8 @@ to the simulated starts (SQL on the stack's database, as seed.py's `simulate_tim
 They aren't in the snapshot: CI restores it, then runs.spec.ts calls this before it captures. The same seed gives the
 same runs, so two captures dedupe as unchanged.
 
-Without the demo stack (to try the page on `scripts/dev.py`), give the server, a token and the database:
-  eval "$(uv run scripts/dev.py env)"
+Without the demo stack (to try the page on `tests/scripts/dev.py`), give the server, a token and the database:
+  eval "$(uv run tests/scripts/dev.py env)"
   uv run docs-media/demo/training_runs.py create --server $QABOARD_URL --database-url postgresql://... \\
     --storage .dev/results --t0 2026-12-03T16:00Z --create-commits
 """
@@ -354,7 +354,7 @@ def commit_sha(commit_id: str) -> str:
 
 
 class Database:
-  """The stack's PostgreSQL: the demo stack's container, else a URL (scripts/dev.py)"""
+  """The stack's PostgreSQL: the demo stack's container, else a URL (tests/scripts/dev.py)"""
   def __init__(self, url: str | None):
     self.url = url
 
@@ -382,7 +382,7 @@ def existing(db: Database) -> int:
 
 
 def delete(db: Database):
-  """Deletes the trainings' batches, their runs and their folders"""
+  """Deletes the trainings' batches, their runs and their folders, and the Runs page they gave the project"""
   rows = db.sql(f"""
     SELECT o.output_dir_override FROM outputs o JOIN batches b ON o.batch_id = b.id JOIN ci_commits c ON b.ci_commit_id = c.id
     WHERE c.project_id = {sql_str(PROJECT)} AND ({EXPERIMENT_FILTER}) AND (b.data ? 'sdk')
@@ -399,11 +399,13 @@ def delete(db: Database):
     WHERE o.batch_id = b.id AND b.ci_commit_id = c.id AND c.project_id = {sql_str(PROJECT)} AND ({EXPERIMENT_FILTER}) AND (b.data ? 'sdk');
     DELETE FROM batches b USING ci_commits c
     WHERE b.ci_commit_id = c.id AND c.project_id = {sql_str(PROJECT)} AND ({EXPERIMENT_FILTER}) AND (b.data ? 'sdk');
+    UPDATE projects SET data = data - 'has_runs_from_code' WHERE id = {sql_str(PROJECT)} AND NOT EXISTS (
+      SELECT 1 FROM batches b JOIN ci_commits c ON b.ci_commit_id = c.id WHERE c.project_id = {sql_str(PROJECT)} AND (b.data ? 'sdk'));
   """)
 
 
 def create_commits(server: str, token: str, t0: datetime.datetime):
-  """On a server without the demo data (scripts/dev.py): the story's commits the trainings use, like seed.py creates them"""
+  """On a server without the demo data (tests/scripts/dev.py): the story's commits the trainings use, like seed.py creates them"""
   import yaml  # qaboard's dependency
   story = yaml.safe_load((EXAMPLE / 'story.yaml').read_text())
   people = {'arjun': ('Arjun Sethuraman', 'arjun@kitefin.example'), 'mira': ('Mira Kowalczyk', 'mira@kitefin.example')}

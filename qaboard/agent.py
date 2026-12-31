@@ -433,7 +433,7 @@ def request_folder(request: dict[str, Any], settings: Settings) -> Path:
 
 # the keys of a run to redo that `qa batch --runs-file` reads, and that we pass on
 RUN_KEYS = ('input_path', 'database', 'type', 'platform', 'configurations', 'extra_parameters', 'batch', 'job_options',
-            'collection', 'collection_version', 'collection_id')
+            'collection', 'collection_version', 'collection_id', 'annotations')
 # job options a request may set for the runs it redoes: how much they get, never where they go or as whom
 RUN_JOB_OPTIONS = ('concurrency', 'timeout', 'max_memory', 'max_threads')
 MAX_RUNS = 5000
@@ -990,6 +990,13 @@ def loop(settings: Settings, api: Api | None = None, once: bool = False, timeout
       # leaving (Ctrl+C, a refusal): what still runs is stopped, and reported stopped, before the pool ends
       if running:
         _shutdown.set()
+  if once:
+    # The server counts us as here for a while after we last asked: a batch started meanwhile would wait for us, instead of starting
+    # the project's CI job for it (backend/agent_dispatch.py)
+    try:
+      api.claim(busy=True)
+    except ResultsError:
+      pass
   return result if result is not None else 0
 
 

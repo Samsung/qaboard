@@ -6,9 +6,10 @@ import { Button, Card, Classes, InputGroup, Intent, Tag } from "@blueprintjs/cor
 import { Time } from "../settings/format";
 import { formatBytes } from "../storage/format";
 import { decideRequest } from "./api";
-import { showError, showSuccess } from "./dialogs";
+import { showError } from "./dialogs";
 import { SizeInput, toBytes, toSize } from "./Meter";
 import { Heading } from "../components/headings";
+import { showSuccess } from "../utils/toasts";
 
 
 const who = request => request.user?.full_name ? `${request.user.full_name} (${request.user.user_name})` : request.user?.user_name ?? 'Someone';

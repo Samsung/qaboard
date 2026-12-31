@@ -3,7 +3,7 @@ import os
 
 from typing import cast
 
-from sqlalchemy import CursorResult, create_engine
+from sqlalchemy import ColumnElement, CursorResult, create_engine
 from sqlalchemy.orm import sessionmaker, scoped_session, declarative_base
 from sqlalchemy_utils import database_exists, create_database
 
@@ -132,6 +132,11 @@ def rows_changed(result) -> int:
   return cast(CursorResult, result).rowcount
 
 
+def condition(column) -> ColumnElement[bool]:
+  """A nullable boolean column as a filter: SQL takes NULL as false there, its type (`bool | None`) doesn't say so"""
+  return column
+
+
 Base = declarative_base() # prints (no name)
 
 # Committed audit events: printed (QABOARD_AUDIT_STDOUT), and notifications (backend/notifications/events.py)
@@ -141,6 +146,6 @@ install_listeners()
 from .monitoring import install_database
 install_database(engine)
 # The Inputs page's live filter: its list of hidden inputs is computed again when runs are deleted or restored
-from .input_catalog import watch_live_runs
+from .inputs.catalog import watch_live_runs
 watch_live_runs()
 Base.query = db_session.query_property()

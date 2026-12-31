@@ -2,12 +2,12 @@
  * URLs of projects that don't exist get a 404 page, not an empty project. /group lists the projects below it.
  * Run with: cd webapp && npm test -- NotFound
  */
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter, useLocation } from 'react-router';
 
 import { ProjectNotFoundGate } from '../ProjectNotFoundGate';
-import { history, matchRoutes, RouteMatch } from '../../router';
-import { routes } from '../../routes';
+import { history, matchRoutes, RouteMatch } from '../../routing/router';
+import { routes } from '../../routing/routes';
 import { renderWithProviders } from '../../test-utils';
 import { projectQuery } from '../../api/queries';
 
@@ -33,9 +33,9 @@ const Page = () => {
   return <RouteMatch match={match}><ProjectNotFoundGate><p>The project's page</p></ProjectNotFoundGate></RouteMatch>;
 };
 const alice = { is_logged: true, user_id: 1, user_name: 'alice' };
-const renderAt = (pathname, user = alice) => {
+const renderAt = (pathname, user = alice, siteConfig = {}) => {
   act(() => history.replace(pathname));
-  return renderWithProviders(<HistoryRouter history={history}><Page/></HistoryRouter>, { user, siteConfig: {} });
+  return renderWithProviders(<HistoryRouter history={history}><Page/></HistoryRouter>, { user, siteConfig });
 };
 
 const listed = { data: { qatools_config: { project: { name: 'x' } } }, latest_commit_datetime: '2026-10-01T00:00:00Z', total_commits: 1 };
@@ -71,16 +71,24 @@ test('links to the closest project above the URL', async () => {
   expect(await screen.findByRole('button', { name: 'Open group/repo' })).toHaveAttribute('href', '/group/repo');
 });
 
-test("the other pages of a group don't exist, they list the projects below it", async () => {
-  mockApi({ 'group/a': listed, 'group/b': listed });
-  renderAt('/group/commits');
-  expect(await screen.findByRole('link', { name: 'a' })).toHaveAttribute('href', '/group/a');
-  expect(screen.getByRole('heading', { name: '404 Page not found' })).toBeInTheDocument();
+describe('the pages that a group would have if it were a project, /group/trends', () => {
+  const two = { 'group/a': listed, 'group/b': listed };
+  test.each([
+    ['signed out', { is_logged: false }, [{ error: 'Sign in to see group.', reason: 'sign_in_required', may_not_exist: true }, 401]],
+    ['signed in', alice, undefined],
+  ])("say that it's a group, and list its projects without asking to sign in: %s", async (_, user, refusal) => {
+    mockApi(two, refusal);
+    renderAt('/group/trends/main', user);
+    expect(await screen.findByRole('link', { name: 'a' })).toHaveAttribute('href', '/group/a');
+    expect(screen.getByRole('heading', { level: 1, name: 'group' })).toBeInTheDocument();
+    expect(screen.getByText('/group/trends/main')).toBeInTheDocument();
+    expect(screen.queryByText("The project's page")).not.toBeInTheDocument();
+  });
 });
 
 describe("a group's page, /group", () => {
   const two = { 'group/a': listed, 'group/b': { ...listed, latest_human_activity: null }, 'groupie/c': listed };
-  const names = () => screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent);
+  const names = () => screen.getAllByTestId('explore-node').map(node => within(node).getByRole('heading', { level: 2 }).textContent);
   const sign_in = [{ error: 'Sign in to see group.', reason: 'sign_in_required', may_not_exist: true }, 401];
   const hidden = [{ error: "You don't have access to group, or it doesn't exist.", reason: 'missing_role', required: 'viewer', project: 'group', owners: [], can_request: true, may_not_exist: true }, 403];
 
@@ -90,7 +98,8 @@ describe("a group's page, /group", () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'group' })).toBeInTheDocument();
     expect(names()).toEqual(['a', 'b']);
     expect(screen.getByRole('link', { name: 'b' })).toHaveAttribute('href', '/group/b');
-    expect(screen.getByText('2 public projects. Sign in to see those shared with you.')).toBeInTheDocument();
+    expect(screen.getByText(/^2 public projects/)).toHaveTextContent('2 public projects. Sign in to see those shared with you.');
+    expect(screen.queryByText(/is a group of projects/)).not.toBeInTheDocument();
     expect(screen.queryByText("The project's page")).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument();
     expect(document.title).toMatch(/^group · /);
@@ -130,9 +139,35 @@ describe("a group's page, /group", () => {
     mockApi(Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`group/p${i}`, listed])), sign_in);
     renderAt('/group', { is_logged: false });
     fireEvent.change(await screen.findByRole('textbox', { name: 'Filter projects' }), { target: { value: 'p11' } });
-    expect(names()).toEqual(['group/p11']);
+    expect(names()).toEqual(['p11']);
     fireEvent.change(screen.getByRole('textbox', { name: 'Filter projects' }), { target: { value: 'nope' } });
     expect(screen.getByText('No matching projects')).toBeInTheDocument();
+  });
+
+  test('sorts them by name, and finds them by their description', async () => {
+    const project = (day, description) => ({ data: { qatools_config: { project: { description } } }, latest_commit_datetime: `2026-10-${day}T00:00:00Z`, total_commits: 1 });
+    mockApi(Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`group/p${10 + i}`, project(10 + i, i === 3 ? 'A warehouse robot' : 'Something else')])), sign_in);
+    renderAt('/group', { is_logged: false });
+    const sort = await screen.findByRole('combobox', { name: 'Sort' });
+    expect(names()[0]).toBe('p20');
+    fireEvent.change(sort, { target: { value: 'name' } });
+    expect(names()[0]).toBe('p10');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter projects' }), { target: { value: 'robot' } });
+    expect(names()).toEqual(['p13']);
+  });
+
+  test("shows its projects' things to try, first", async () => {
+    mockApi(two, sign_in);
+    renderAt('/group', { is_logged: false }, { showcases: [{ project: 'group/b', title: 'Spot the halos', link: '/group/b/commit/abc' }] });
+    expect(await screen.findByRole('link', { name: 'Spot the halos' })).toHaveAttribute('href', '/group/b/commit/abc');
+    expect(names()).toEqual(['b', 'a']);
+  });
+
+  test('links to Explore and the groups above', async () => {
+    mockApi({ 'org/team/a': listed, 'org/team/b': listed }, sign_in);
+    renderAt('/org/team', { is_logged: false });
+    const above = await screen.findByRole('navigation', { name: 'Breadcrumbs' });
+    expect(within(above).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/projects', '/org']);
   });
 });
 

@@ -1,0 +1,45 @@
+.breadcrumbs { margin: 10px 0 6px; overflow-wrap: anywhere; }
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 24px;
+  margin-bottom: 20px;
+}
+.title { flex: 1 1 260px; min-width: 0; }
+.activity { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 12px; }
+
+.tiles {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 10px;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--qa-border);
+  border-radius: 6px;
+  background: var(--qa-surface);
+}
+.tileHeader { display: flex; align-items: center; gap: 10px; }
+.tileName { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+/* three lines, the rest in its tooltip and on the project's page */
+.description {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+/* at the bottom: tiles of a row are as tall as the tallest */
+.tileFooter { margin-top: auto; display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }

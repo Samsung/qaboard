@@ -4,6 +4,7 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { ImageViewer } from '../index';
+import { Editable } from './editable';
 
 // A test chart: gradients, color patches, fine lines and text. The reference differs in a few places.
 const draw = (canvas, reference) => {
@@ -245,6 +246,36 @@ const Many = ({ a, b, gt }) => {
   />;
 };
 
+// Layers: 5 boxes of ground truth, a detector's 7, and its reference's, on a dark and a light image. ?layers, ?layers=gt,new&boxes=200&viewers=100
+const random = seed => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+const Layers = ({ image }) => {
+  const [shown, setShown] = useState((PARAMS.get('layers') || 'gt,new').split(','));
+  const next = random(7), count = Number(PARAMS.get('boxes') ?? 7), labels = ['car', 'person', 'bike'];
+  const truth = [[60, 60, 200, 130, 'car', 'Half hidden by the tree:\nthe detector shouldn\'t miss it'], [300, 90, 90, 200, 'person'], [420, 100, 100, 190, 'person'], [560, 380, 220, 140, 'car', 'Far, but large enough'], [120, 420, 120, 110, 'bike']];
+  const boxes = (shift, color) => Array.from({ length: count }, (_, i) => {
+    const [x, y, w, h, label] = truth[i] ?? [next() * 860, next() * 560, 30 + next() * 90, 30 + next() * 70, labels[i % 3]];
+    return { x: x + shift, y: y + shift / 2, w: w - shift, h: h + shift / 3, label: `${label} 0.${95 - i % 60}`, labelColor: ['#4c90f0', '#fbb360', '#72ca9b'][labels.indexOf(label)], color };
+  });
+  const layers = [
+    { id: 'gt', label: 'truth/objects', owner: 'by Bob', section: 'Annotations', group: 'truth/', color: '#72ca9b', line: 'dotted', regions: truth.map(([x, y, w, h, label, description], i) => ({ x, y, w, h, label, description, color: i === 3 ? '#fbd065' : undefined })) },
+    { id: 'hard', label: 'truth/hard', owner: 'by Alice', section: 'Annotations', group: 'truth/', color: '#ff9980', line: 'dotted', regions: [{ x: 280, y: 70, w: 260, h: 240, label: 'crowd', description: 'Two people, often merged in one box' }] },
+    { id: 'new', label: 'Boxes of new', color: '#2d72d2', regions: boxes(8) },
+    { id: 'reference', label: 'Boxes of reference', color: '#9752fe', line: 'dashed', regions: boxes(-14).slice(0, Math.max(5, count - 2)) },
+  ];
+  return <ImageViewer image={image} layers={layers} shownLayers={shown} onShownLayersChange={setShown} syncKey="layers" regionSets={[{ id: 'charts', label: 'Charts', regions: [{ x: 520, y: 480, w: 400, h: 140, label: 'Text' }] }]} style={{ maxWidth: 1000 }} />;
+};
+const flat = (color, ink) => {
+  const canvas = Object.assign(document.createElement('canvas'), { width: 960, height: 640 });
+  const context = canvas.getContext('2d');
+  context.fillStyle = color;
+  context.fillRect(0, 0, 960, 640);
+  context.fillStyle = ink;
+  for (let i = 0; i < 60; i++) context.fillRect((i * 97) % 960, (i * 53) % 640, 12, 60);
+  return canvas.toDataURL();
+};
+
+const DARK = flat('#0b0f16', '#1d2836'), LIGHT = flat('#f4f4ee', '#d9d9d0');
+
 // ?mode=difference&compared=input.png&as=target&diff={"method":"deltaE","scale":"log"}: how the first viewer opens
 const jsonParam = name => {
   try {
@@ -285,6 +316,11 @@ const App = () => {
   }, []);
   if (!images) return null;
   if (MANY > 2) return <div style={{ padding: 16, fontFamily: 'system-ui, sans-serif' }}><Many a={images.a} b={images.b} gt={images.gt} /></div>;
+  if (PARAMS.has('layers')) return <div style={{ padding: 16, fontFamily: 'system-ui, sans-serif' }}>
+    {Array.from({ length: Number(PARAMS.get('viewers') ?? 2) }, (_, i) => <Layers key={i} image={i % 2 ? LIGHT : DARK} />)}
+  </div>;
+  // ?edit: the editable regions alone (editable.jsx)
+  if (PARAMS.has('edit')) return <div style={{ minHeight: '100vh', padding: 16, background: PARAMS.get('theme') === 'dark' ? '#1c2127' : undefined, fontFamily: 'system-ui, sans-serif' }}><Editable image={images.a} /></div>;
   const regions = [{ id: 'presets', label: 'Presets', regions: [
     { x: 0, y: 213, w: 120, h: 107, label: 'Red patch' },
     { x: 0, y: 427, w: 80, h: 60, label: 'Lines' },
@@ -340,6 +376,8 @@ const App = () => {
     />
     <h4 style={{ color: theme === 'dark' ? '#fff' : '#000' }}>Synced with the viewer above</h4>
     <ImageViewer image={images.b} syncKey="chart" theme={theme} style={{ maxWidth: 600 }} />
+    <h4 style={{ color: theme === 'dark' ? '#fff' : '#000' }}>Editable regions</h4>
+    <Editable image={images.a} theme={theme} />
   </div>;
 };
 

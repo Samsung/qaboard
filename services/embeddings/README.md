@@ -12,7 +12,7 @@ should reach it. Setup for admins: `website/docs/backend-admin/smart-search.mdx`
 Without Docker, for development (no download):
 ```bash
 QABOARD_CLIP_MODEL=toy/colors QABOARD_EMBEDDINGS_PORT=8765 uv run services/embeddings/server.py
-QABOARD_EMBEDDINGS_URL=http://127.0.0.1:8765 uv run scripts/dev.py up
+QABOARD_EMBEDDINGS_URL=http://127.0.0.1:8765 uv run tests/scripts/dev.py up
 ```
 A real model without Docker: `uv run --with open_clip_torch --with torch services/embeddings/server.py`.
 

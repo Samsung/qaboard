@@ -1,10 +1,10 @@
-"""Whether inputs' files are missing, or their folder unreachable (backend/input_files.py)"""
+"""Whether inputs' files are missing, or their folder unreachable (backend/inputs/files.py)"""
 import os
 
 import pytest
 
-from backend import input_files
-from backend.input_files import FOUND, MISSING, UNKNOWN, UNREACHABLE, Reachability, check, file_state
+from backend.inputs import files as input_files
+from backend.inputs.files import FOUND, MISSING, UNKNOWN, UNREACHABLE, Reachability, check, file_state
 
 
 def layout(tmp_path):
@@ -97,7 +97,7 @@ def test_check_many(tmp_path):
 def remembered(tmp_path, monkeypatch):
   """Two remembered folders, an empty mount point and one that isn't there, without Redis nor database: `forgotten`"""
   from types import SimpleNamespace
-  import backend
+  from backend import database
   from backend import background, hybrid_cache
   usb = tmp_path / 'usb'
   usb.mkdir()
@@ -106,7 +106,7 @@ def remembered(tmp_path, monkeypatch):
   monkeypatch.setattr(input_files, '_read_unreachable', lambda: [{"folder": f, "since": None, "checked_at": None}
                                                                  for f in (str(usb), str(tmp_path / 'gone')) if f not in forgotten])
   monkeypatch.setattr(input_files, 'forget', lambda folders: forgotten.extend(folders))
-  monkeypatch.setattr(backend, 'db_session', SimpleNamespace(commit=lambda: None), raising=False)
+  monkeypatch.setattr(database, 'db_session', SimpleNamespace(commit=lambda: None))
   monkeypatch.setattr(background, 'submit', lambda key, work, lane='main': submitted.append((key, work, lane)))
   input_files.reset_caches()
   yield SimpleNamespace(usb=usb, gone=tmp_path / 'gone', forgotten=forgotten, submitted=submitted)

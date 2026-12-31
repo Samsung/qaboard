@@ -69,6 +69,10 @@ describe('makeValidator', () => {
     expect(gate({ allowed_tests: 'a few' })).toEqual([`"gate.rules[0].allowed_tests" can't be "a few": it isn't written as expected`]);
   });
 
+  it('reports missing keys', () => {
+    expect(messages({ a: { collections: [{ configs: ['base'] }] } })).toEqual(['"a.collections[0]" needs "name"']);
+  });
+
   it('follows $ref between schemas', () => {
     expect(messages({ runners: { lsf: { queue: 1 } } }, qaboardSchema)).toEqual(['"runners.lsf.queue" should be text, not an integer']);
   });

@@ -7,9 +7,8 @@ import { Button, Classes, Icon, Intent, PopoverNext, Spinner } from "@blueprintj
 
 import { http, errorMessage } from "../../api/http";
 import { toRelative } from "../../utils/dates";
+import { plural_number } from "../../utils/plural";
 import { catalog_from, describe_configuration, no_catalog, structural_changes } from "./params";
-
-const plural = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
 
 // Asking runs the project's code, for minutes on some projects: the answers are kept, here and in the server
 const STALE_TIME = 30 * 60 * 1000;
@@ -108,7 +107,7 @@ const described = computed_at => {
 const Configuration = ({ configuration }) => {
   const { extras, files } = describe_configuration(configuration.configs);
   return <div style={{ marginTop: 10 }} data-testid="tuning-params-configuration">
-    <strong>{plural(configuration.tests, 'test')}</strong>{' '}
+    <strong>{plural_number(configuration.tests, 'test')}</strong>{' '}
     <span className={Classes.TEXT_MUTED}>{files.length + extras.length > 0 ? 'with' : 'without configuration'}</span>
     {files.map(file => <div key={file} style={{ overflowWrap: 'anywhere' }}><code>{file}</code></div>)}
     {extras.map(({ key, value }, index) => <div key={index} style={{ overflowWrap: 'anywhere' }}><code>{key} = {value}</code></div>)}
@@ -130,7 +129,7 @@ export const ParamsStatus = ({ catalog, loading, pending, error, retry, computed
       {catalog.configurations.map((configuration, index) => <Configuration key={index} configuration={configuration}/>)}
     </div>}>
       <Button variant="minimal" size="small" icon={<Icon icon="tick-circle" size={12} intent={Intent.SUCCESS}/>} endIcon="caret-down" data-testid="tuning-params-count"
-        text={`${plural(catalog.params.size, 'parameter')} to choose from`}/>
+        text={`${plural_number(catalog.params.size, 'parameter')} to choose from`}/>
     </PopoverNext>}
     {problems.map(problem => <div key={problem} style={{ flexBasis: '100%', color: 'var(--qa-text-warning)' }}>{problem}</div>)}
   </div>;

@@ -259,7 +259,7 @@ class TestReports(RedTeam):
     self.assertLess(len(comment), 65536)
 
   def test_junit_agrees_when_runs_are_still_to_come(self):
-    from qaboard.gate_junit import junit_report
+    from qaboard.gate.junit import junit_report
     result = check(self.worse, self.ref, [MEDIAN], status='partial', messages=['2 runs are still running'])
     self.assertEqual((result['verdict'], checks_of(result)[0]['status']), ('undecidable', 'fail'))
     report = junit_report(result).decode()
@@ -269,7 +269,7 @@ class TestReports(RedTeam):
   def test_many_runs_and_rules(self):
     """Counted rather than timed: finding a rule's runs once per rule, not once per metric that its pattern matches"""
     from unittest import mock
-    from qaboard.gate_config import Rule
+    from qaboard.gate.config import Rule
     names = [f'm{i}' for i in range(30)]
     ref = [{**r, 'metrics': {**r['metrics'], **dict.fromkeys(names, 30.)}} for r in self.ref]
     calls, checks_run = [], Rule.checks_run
@@ -280,7 +280,7 @@ class TestReports(RedTeam):
 
   def test_the_commits_status_says_that_rules_were_loosened(self):
     """Pull requests list the statuses: people don't always open the comment"""
-    from qaboard.gate_report import status_description
+    from qaboard.gate.report import status_description
     reversed = {**DEFINITIONS, 'psnr': {'smaller_is_better': True}}
     self.assertEqual(status_description(check(self.worse, self.ref, [MEDIAN], reversed, DEFINITIONS)), 'pass: 2 checks vs main, the commit loosens its rules')
     self.assertEqual(status_description(check(changed(self.ref), self.ref, [MEDIAN])), 'pass: 2 checks vs main')

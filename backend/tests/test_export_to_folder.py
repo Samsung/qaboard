@@ -23,7 +23,7 @@ def export_api(monkeypatch):
 
 def run(path, input_id=None, configurations=('base',), is_pending=False):
   test_input = SimpleNamespace(abs_path=Path('/db') / path, path=Path(path), data={"id": input_id} if input_id else {})
-  return SimpleNamespace(test_input=test_input, configurations=list(configurations), extra_parameters={}, platform='linux', is_pending=is_pending)
+  return SimpleNamespace(test_input=test_input, configurations=list(configurations), extra_parameters={}, data=None, platform='linux', is_pending=is_pending)
 
 
 def test_load_commit(export_api, monkeypatch):
@@ -74,13 +74,14 @@ def test_matching_output_like_the_web_app(export_api):
 
 def test_same_path_in_two_databases(export_api):
   fixture = json.loads((Path(__file__).resolve().parents[2] / 'tests' / 'fixtures' / 'matching.json').read_text())
-  def output(id=100, database='/a', path='night/street.png', metadata=None, configurations=('base',), platform='linux', is_pending=False):
+  def output(id=100, database='/a', path='night/street.png', metadata=None, configurations=('base',), platform='linux', is_pending=False, extra_parameters=None, data=None):
     test_input = SimpleNamespace(abs_path=Path(database) / path, path=Path(path), data=metadata or {})
-    return SimpleNamespace(id=id, test_input=test_input, configurations=list(configurations), extra_parameters={}, platform=platform, is_pending=is_pending)
+    return SimpleNamespace(id=id, test_input=test_input, configurations=list(configurations), extra_parameters=extra_parameters or {}, data=data, platform=platform, is_pending=is_pending)
   for case in fixture['cases']:
     references = [output(**r) for r in case['references']]
     for order in (1, -1):
-      assert export_api.matching_output(output(**case['run']), references[::order]).id == case['reference_id'], case['name']
+      found = export_api.matching_output(output(**case['run']), references[::order])
+      assert (found and found.id) == case['reference_id'], case['name']
 
 
 def test_folders_are_real_folders(export_api, tmp_path):

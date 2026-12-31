@@ -34,7 +34,7 @@ def test_return_page(next_url, page):
 def test_link(monkeypatch):
   from itsdangerous import URLSafeTimedSerializer
   from backend.sign_in import email_verification
-  # not backend.app's key: the tests' app is a mock, that would refuse it to the next tests once deleted
+  # not the app's key: the tests' app is a mock, that would refuse it to the next tests once deleted
   monkeypatch.setattr(email_verification, '_serializer', lambda: URLSafeTimedSerializer('a secret', salt=email_verification.SALT))
   monkeypatch.setenv('QABOARD_URL', 'https://qaboard.example.com/')
   user = SimpleNamespace(id=1, email='alice@example.com')

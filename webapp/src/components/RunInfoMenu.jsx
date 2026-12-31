@@ -6,16 +6,19 @@ import { Classes, MenuDivider, MenuItem } from "@blueprintjs/core";
 import { DateTime } from 'luxon';
 
 import { SubmittedByMenuItem } from './SubmittedBy'
+import { in_a_portal } from './ScrollingMenu'
 import { gpuText, memoryText, peakMemory, resourcesDetails, resourcesOf } from '../utils/resources'
 import { humanFileSize, humanElapsedTime } from "../viewers/bit_accuracy/utils";
-import { history } from "../router"
-import { date_range_from_query, parse_query, path_segment, stringify_query } from "../selection";
-import { linux_to_windows } from '../utils'
-import { hasPathMappings } from '../utils/paths'
+import { history } from "../routing/router"
+import { date_range_from_query } from '../utils/dateRange';
+import { parse_query, path_segment, stringify_query } from '../routing/selection';
+import { hasPathMappings, linux_to_windows } from '../utils/paths'
 import { copyWithToast } from "../utils/clipboard"
 import { usePrefsStore, useRunNameOrigin } from "../stores/prefs"
 import { toRelative } from '../utils/dates';
-import { OpensRunsContext, openRun } from '../currentRun';
+import { OpensRunsContext, openRun } from '../routing/currentRun';
+import { RanOnMenuItem } from '../inputs/RanOn';
+import { input_page_of } from '../inputs/runInput';
 import { ref } from '../publicIds';
 
 
@@ -83,7 +86,7 @@ export const run_name_origin_options = [
 export const RunNameOriginMenuItem = () => {
   const origin = useRunNameOrigin();
   const setOrigin = usePrefsStore(state => state.setRunNameOrigin);
-  return <MenuItem icon="label" text="Batch & database in names" label={run_name_origin_options.find(o => o.value === origin)?.label}>
+  return <MenuItem icon="label" text="Batch & database in names" label={run_name_origin_options.find(o => o.value === origin)?.label} popoverProps={in_a_portal}>
     {run_name_origin_options.map(option => <MenuItem
       key={option.value}
       roleStructure="listoption"
@@ -103,14 +106,22 @@ export const RunInfoMenuItems = ({ project, commit, output, type, history: with_
   const resources = resourcesOf(output);
   const memory = peakMemory(resources);
   const gpus = (Array.isArray(resources?.gpus) ? resources.gpus : []).filter(gpu => gpu && typeof gpu === 'object');
+  const input = input_page_of(output, project);
   return <>
     {/* where runs open next to the page: the metrics tables */}
     {opens && <MenuItem icon="drawer-right" text="Open outputs" label="next to the table" onClick={() => openRun(ref(output))} />}
     {with_history && !!output.test_input_path && !!commit?.branch && <RunHistoryMenuItem project={project} commit={commit} output={output} type={type} />}
+    {input && <MenuItem icon="annotation" text={input.text} label="Inputs page" href={input.href} htmlTitle={input.title} onClick={event => {
+      // a new tab stays the browser's
+      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      input.open();
+    }}/>}
     {!!output.data?.batch && <>
       <MenuDivider key={"Test list"} title="Test list" />
       <MenuItem key="batch" text={output.data.batch} icon="group-objects" htmlTitle={`The list of tests that ran it: qa batch ${output.data.batch}`} onClick={on_copy(output.data.batch)} />
     </>}
+    <RanOnMenuItem output={output} project={project}/>
     {!!output.test_input_database && <>
       <MenuDivider key={"Database"} title="Database" />
       <MenuItem key="database-linux" text={output.test_input_database} icon="duplicate" onClick={on_copy(output.test_input_database)} />
@@ -123,7 +134,7 @@ export const RunInfoMenuItems = ({ project, commit, output, type, history: with_
     {has_metadata && <>
       <MenuDivider key={"Properties"} title="Properties" />
       { has_label && <MenuItem text={output.test_input_path} icon="document" />}
-      <MenuItem key="metadata" text="Metadata" icon="info-sign">
+      <MenuItem key="metadata" text="Metadata" icon="info-sign" popoverProps={in_a_portal}>
         <pre>{JSON.stringify(output.test_input_metadata, null, 2)}</pre>
       </MenuItem>
     </>}

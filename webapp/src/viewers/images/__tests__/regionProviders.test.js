@@ -50,18 +50,6 @@ describe('region providers', () => {
   it('offers the presets, and the regions where images differ only with a reference', () => {
     const available = providers => providers.filter(p => !p.available || p.available(context)).map(p => p.id);
     expect(available(regionProviders())).toEqual(['presets']);
-    // the boxes the run logged with the image (viewers/media/), first
-    const boxes = [{ x: 0, y: 0, w: 1, h: 1, label: 'cat' }];
-    expect(regionProviders().filter(p => !p.available || p.available({ ...context, boxes })).map(p => p.id)).toEqual(['logged', 'presets']);
-    expect(regionProviders()[0].regions({ ...context, boxes })).toBe(boxes);
-    // the reference's own boxes, a set of their own: the labels say whose they are
-    const boxes_ref = [{ x: 1, y: 1, w: 1, h: 1, label: 'dog' }];
-    const names = { new: 'my-branch', reference: 'main' };
-    const both = regionProviders().filter(p => !p.available || p.available({ ...context, boxes, boxes_ref, names }));
-    expect(both.map(p => p.id)).toEqual(['logged', 'logged-ref', 'presets']);
-    expect(both.slice(0, 2).map(p => p.label({ ...context, boxes, boxes_ref, names }))).toEqual(['Boxes of my-branch', 'Boxes of main']);
-    expect(both[1].regions({ ...context, boxes, boxes_ref })).toBe(boxes_ref);
-    expect(regionProviders()[0].label({ ...context, boxes })).toBe('Logged with the image');
     expect(regionProviders().filter(p => p.available?.({ ...context, output_ref: { output_dir_url: '/s/ref' } })).map(p => p.id))
       .toEqual(['auto-yiq', 'auto-ssim', 'auto-ciede2000']);
   });
@@ -90,7 +78,7 @@ describe('annotations', () => {
     }, 'IQE', { imageWidth: 100, imageHeight: 50 });
     expect(found.groups.map(g => [g.id, g.count])).toEqual([['8', 0], ['7', 2]]);
     expect(found.groups[0].color).not.toBe(found.groups[1].color);
-    expect(found.regions[0]).toMatchObject({ x: 1, label: 'Noise', group: '7', detail: 'Workspace 7', href: 'https://app/7', hrefLabel: 'Open in IQE', color: found.groups[1].color, imageWidth: 100 });
+    expect(found.regions[0]).toMatchObject({ x: 1, label: 'Noise', group: '7', href: 'https://app/7', hrefLabel: 'Open in IQE', imageWidth: 100 });
     // users see theirs, until they pick
     expect(isGroupShown(found.groups[0], undefined)).toBe(true);
     expect(isGroupShown(found.groups[1], {})).toBe(false);

@@ -5,8 +5,10 @@
 // The unit is the *parameter set*: the runs that share the same values of the parameters that change in the batch.
 // Each parameter set usually ran on several tests (an input with its configurations): its metrics are aggregated over
 // them, so that a set that ran on more tests doesn't weigh more.
+import { INPUT_REGION, describes_input, with_area } from '../../utils/runArea';
+import { is_pipeline } from "../../utils/runName";
+import { is_number } from '../../utils/types';
 
-const is_number = x => typeof x === 'number' && Number.isFinite(x);
 const is_plain = v => typeof v === 'object' && v !== null && !Array.isArray(v);
 const MISSING = '\u0000';
 const value_key = v => v === undefined ? MISSING : JSON.stringify(v);
@@ -27,6 +29,12 @@ export const short_value = (value, max = 60) => {
   return text.length <= max ? text : `${text.slice(0, max / 2 - 1)}…${text.slice(-(max / 2 - 1))}`;
 };
 
+// which annotations a run got: '' when it got none
+const annotations_of = output => {
+  const used = output.data?.annotations_used;
+  return used ? `${used.version}:${used.digest}` : '';
+};
+
 const average = values => values.reduce((a, b) => a + b, 0) / values.length;
 const median = values => {
   const sorted = [...values].sort((a, b) => a - b);
@@ -41,16 +49,6 @@ const test_key = (output, flat, is_varying) => {
   return { key: JSON.stringify([output.test_input_path, configurations, fixed]), configurations };
 };
 
-// Regions of the input by their usual names: `roi`, `crop`, `bbox`, `region`... or their coordinates (`roi.x`, `crop.0`,
-// `crop_x`, `roi_width`)
-const REGION = /(^|\.)(rois?|crops?|crop_box|bbox(es)?|bounding_box|regions?|region_of_interest)([._](x|y|w|h|[xy][0-9]|width|height|left|top|right|bottom|[0-9]+))?$/i;
-
-// The settings of the annotation a run is about: a configuration `{"annotation": {...}}` (batches add it last), by
-// their flat names (`annotation.id`, `annotation.label`...)
-const is_annotation = c => is_plain(c) && Object.keys(c).length === 1 && 'annotation' in c;
-const annotation_names = runs => new Set(runs.flatMap(({ output }) =>
-  (output.configurations ?? []).filter(is_annotation).flatMap(c => Object.keys(flatten(c)))));
-
 // The parameters that change which describe the input rather than how it's processed: [{name, reason}]
 // - 'annotation': from the configuration that says which annotation the run is about
 // - 'region': named like a region of the input
@@ -60,15 +58,12 @@ const input_like = (runs, changing) => {
   const is_changing = new Set(changing.map(p => p.name));
   const tests = runs.map(({ output, flat }) => test_key(output, flat, is_changing).key);
   const nb_tests = new Set(tests).size;
-  const annotation = annotation_names(runs);
+  const describes = describes_input(runs.map(({ output }) => output));
   const found = [];
   for (const p of changing) {
-    if (annotation.has(p.name)) {
-      found.push({ name: p.name, reason: 'annotation' });
-      continue;
-    }
-    if (REGION.test(p.name)) {
-      found.push({ name: p.name, reason: 'region' });
+    const reason = describes(p.name);
+    if (reason) {
+      found.push({ name: p.name, reason });
       continue;
     }
     if (nb_tests < 2 || [...p.values.values()].every(is_number)) continue;
@@ -92,13 +87,17 @@ const is_done = o => !o.is_pending && !o.is_running && !o.is_failed && !o.delete
 // - sets: [{id, key, params, all_params, tests: Map(test => run), runs, done, failed, pending, metrics, counts}]
 // - tests: the tests' keys; `names[test]` is how to call them
 // - confounded: no test ran with 2 parameter sets: we can't tell the parameters' effect from the tests'
+// - relabeled: how many tests weren't scored against the same annotations with every parameter set
 // - inputs: [{name, reason: annotation|region|per_test}], settings that change but describe the input (the annotation
 //   a run is about, a crop, a region, a command line made for each image): part of the test, not parameters
 export const analyze = (outputs, { aggregation = 'average' } = {}) => {
   const aggregate = aggregations[aggregation] ?? average;
   // in the order the runs were made, whatever the page sorts them by: a parameter set keeps its number
   const by_id = (a, b) => (typeof a.id === 'number' && typeof b.id === 'number' ? a.id - b.id : 0);
-  const runs = (outputs ?? []).filter(o => o && o.output_type !== 'optim_iteration').sort(by_id).map(o => ({ output: o, flat: flatten(o.params) }));
+  const candidates = (outputs ?? []).filter(o => o && o.output_type !== 'optim_iteration');
+  // A pipeline next to the runs it started isn't one more parameter set: its "parameters" are its steps
+  const non_pipelines = candidates.filter(o => !is_pipeline(o));
+  const runs = (non_pipelines.length > 0 ? non_pipelines : candidates).sort(by_id).map(o => ({ output: o, flat: flatten(o.params) }));
 
   // which parameters change
   const seen = new Map();
@@ -138,8 +137,9 @@ export const analyze = (outputs, { aggregation = 'average' } = {}) => {
     const { key: test, configurations } = test_key(output, flat, is_varying);
     if (!tests.has(test)) {
       // the test's own crop, region... tell its runs apart from those of other regions of the same input
-      const own = inputs.filter(i => i.name in flat).map(i => short_value(flat[i.name]));
-      tests.set(test, [configurations.length ? `${output.test_input_path} · ${configurations.join(' ')}` : String(output.test_input_path ?? ''), ...own].join(' · '));
+      const own = inputs.filter(i => i.name in flat && !i.name.startsWith(`${INPUT_REGION}.`)).map(i => short_value(flat[i.name]));
+      const input = with_area(String(output.test_input_path ?? ''), output);
+      tests.set(test, [configurations.length ? `${input} · ${configurations.join(' ')}` : input, ...own].join(' · '));
     }
     const params = Object.fromEntries(names.filter(name => name in flat).map(name => [name, flat[name]]));
     const key = JSON.stringify(names.map(name => value_key(flat[name])));
@@ -172,6 +172,8 @@ export const analyze = (outputs, { aggregation = 'average' } = {}) => {
   const per_test = new Map();
   for (const set of all_sets)
     for (const test of set.tests.keys()) per_test.set(test, (per_test.get(test) ?? 0) + 1);
+  // tests whose parameter sets weren't all scored against the same annotations: someone changed them between two runs
+  const relabeled = [...per_test].filter(([test, n]) => n > 1 && new Set(all_sets.filter(set => set.tests.has(test)).map(set => annotations_of(set.tests.get(test)))).size > 1).length;
   const metrics = new Set(all_sets.flatMap(set => Object.keys(set.metrics)));
   return {
     parameters,
@@ -186,6 +188,7 @@ export const analyze = (outputs, { aggregation = 'average' } = {}) => {
       failed: all_sets.reduce((n, s) => n + s.failed, 0),
       pending: all_sets.reduce((n, s) => n + s.pending, 0),
     },
+    relabeled,
     confounded: all_sets.length > 1 && [...per_test.values()].every(n => n < 2),
     inputs,
   };
@@ -453,6 +456,8 @@ export const insights = (analysis, comparison, second = null, untried = null) =>
     found.push({ kind: 'pending', intent: 'primary', runs: analysis.runs.pending });
   if (analysis.confounded)
     found.push({ kind: 'confounded', intent: 'warning' });
+  if (analysis.relabeled > 0)
+    found.push({ kind: 'relabeled', intent: 'warning', tests: analysis.relabeled });
   if (comparison.partial.length > 0 && analysis.runs.pending === 0)
     found.push({ kind: 'partial', intent: 'warning', sets: comparison.partial.length, coverage: comparison.coverage });
   if (!best || ranked.length < 2) return found;

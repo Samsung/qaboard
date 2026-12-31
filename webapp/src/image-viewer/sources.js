@@ -14,6 +14,9 @@
 //     for each request, for tokens that are renewed. The service must allow them from other origins (CORS).
 //   - label: shown on the image, e.g. "new" or "reference"
 //   - href: a link to the original file, to open it
+//   - placeholder: { url, larger, width, height }, a small version of the image, e.g. its thumbnail, shown in its place until
+//     its pixels are there (placeholder.jsx). larger: another one, asked for when the image takes more than a moment.
+//     width, height: the image's own, when they're known: the viewer then has its proportions from the start. With { loading: true } and no source, it shows while the app looks for the image.
 // and any other field the app needs back in its callbacks, e.g. getPixels(image, region).
 //
 // Images served from another origin need CORS headers (Access-Control-Allow-Origin): the viewer reads the pixels

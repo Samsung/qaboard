@@ -20,6 +20,22 @@
   ],
   "start": null
  },
+ "annotations-all-corrected": {
+  "tone": "unknown",
+  "text": "24 runs aren't compared with main: their annotations are different.",
+  "failures": "",
+  "details": [],
+  "start": null
+ },
+ "annotations-corrected": {
+  "tone": "fine",
+  "text": "PSNR (+1.79 dB) improved. 8 runs aren't compared with main: their annotations are different.",
+  "failures": "",
+  "details": [
+   "PSNR improved on all 16 runs: 35.92 dB → 37.71 dB (+1.79 dB)"
+  ],
+  "start": null
+ },
  "crc-table": {
   "tone": "fine",
   "text": "test_crc16[256] (-87%), test_decode_frame[4096] (-86%) and 1 more improved.",
@@ -235,6 +251,20 @@
    "PSNR improved on all 8 runs: 39.77 dB → 40.01 dB (+0.24 dB)"
   ],
   "start": null
+ },
+ "settings-in-objects": {
+  "tone": "mixed",
+  "text": "Noise (-20%) and PSNR (+0.333 dB) improved. Not on every run: PSNR got worse on 1 of 6 runs (-3 dB). The settings changed too: isp.nr.gain 4 instead of 3.",
+  "failures": "",
+  "details": [
+   "PSNR got worse on 1 of 6 runs (-3 dB), better on 5",
+   "Noise in flat patches improved on all 6 runs: 2.052 DN → 1.641 DN (-20%)",
+   "PSNR improved on 5 of 6 runs: 37 dB → 37.33 dB (+0.333 dB)"
+  ],
+  "start": {
+   "name": "photos/street_00.png (sensor.iso: 800)",
+   "what": "PSNR 38.02 dB -> 35.02 dB (-3 dB)"
+  }
  },
  "slam-false-loop-closures": {
   "tone": "look",

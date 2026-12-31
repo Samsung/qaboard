@@ -1,0 +1,66 @@
+{
+  "_comment": [
+    "What to call the region of its input a run is about, after the input's name: its annotation's labels, else its time, size and position.",
+    "Two areas of an input with the same labels are told apart. Tested by tests/test_matching.py (area_labels in qaboard/matching.py) and",
+    "webapp/src/utils/__tests__/runArea.test.js. Runs are on `path`, else street.png."
+  ],
+  "cases": [
+    {
+      "name": "its labels, the main one first; its size and position without labels, or from older collections; nothing for the whole input",
+      "runs": [
+        {"region": {"type": "bbox", "x": 0, "y": 0, "w": 64, "h": 32}, "annotations": [{"id": "a", "labels": ["flat-dark", "sky"]}]},
+        {"region": {"type": "bbox", "x": 120, "y": 64, "w": 256, "h": 128}, "annotations": [{"id": "b", "labels": []}]},
+        {"region": {"x": 1, "y": 2, "w": 3, "h": 4}, "annotations": [{"id": "c"}]},
+        {"region": {"x": 5, "y": 6, "w": 7, "h": 8}},
+        {}
+      ],
+      "labels": ["flat-dark, sky", "256×128 at (120, 64)", "3×4 at (1, 2)", "7×8 at (5, 6)", null]
+    },
+    {
+      "name": "two areas of an input with the same labels are told apart, the same area on another input or with other settings isn't",
+      "runs": [
+        {"region": {"x": 0, "y": 0, "w": 64, "h": 32}, "annotations": [{"id": "a", "labels": ["sky"]}]},
+        {"region": {"x": 9, "y": 0, "w": 64, "h": 32}, "annotations": [{"id": "b", "labels": ["sky"]}]},
+        {"path": "park.png", "region": {"x": 0, "y": 0, "w": 64, "h": 32}, "annotations": [{"id": "c", "labels": ["sky"]}]},
+        {"path": "park.png", "region": {"x": 0, "y": 0, "w": 64, "h": 32}, "annotations": [{"id": "c", "labels": ["sky"]}]}
+      ],
+      "labels": ["sky 64×32 at (0, 0)", "sky 64×32 at (9, 0)", "sky", "sky"]
+    },
+    {
+      "name": "some time of a sound or a video, with a box or not: minutes, seconds to the millisecond, and hours when there are some",
+      "runs": [
+        {"region": {"type": "interval", "start": 12.4, "end": 15.0}},
+        {"region": {"type": "interval", "start": 12.4, "end": 15, "x": 2000, "y": 1000, "w": 800, "h": 600}},
+        {"region": {"type": "interval", "start": 0.0, "end": 0.0625}, "annotations": [{"id": "a", "labels": []}]},
+        {"region": {"type": "interval", "start": 59.9994, "end": 59.9996}},
+        {"region": {"type": "interval", "start": 599.05, "end": 3723.5}},
+        {"region": {"type": "interval", "start": 3.0, "end": 4.0}, "annotations": [{"id": "b", "labels": ["horn", "far"]}]}
+      ],
+      "labels": ["0:12.4–0:15", "0:12.4–0:15, 800×600 at (2000, 1000)", "0:00–0:00.063", "0:59.999–1:00", "9:59.05–1:02:03.5", "horn, far"]
+    },
+    {
+      "name": "two times of an input with the same labels are told apart, and the same time with a box",
+      "runs": [
+        {"region": {"type": "interval", "start": 1.5, "end": 2.0}, "annotations": [{"id": "a", "labels": ["horn"]}]},
+        {"region": {"type": "interval", "start": 61.0, "end": 62.0}, "annotations": [{"id": "b", "labels": ["horn"]}]},
+        {"region": {"type": "interval", "start": 1.5, "end": 2.0, "x": 0, "y": 5, "w": 64, "h": 32}, "annotations": [{"id": "c", "labels": ["horn"]}]},
+        {"path": "park.mp4", "region": {"type": "interval", "start": 1.5, "end": 2.0}, "annotations": [{"id": "d", "labels": ["horn"]}]}
+      ],
+      "labels": ["horn 0:01.5–0:02", "horn 1:01–1:02", "horn 0:01.5–0:02, 64×32 at (0, 5)", "horn"]
+    },
+    {
+      "name": "what can't be a time is said in seconds",
+      "runs": [
+        {"region": {"type": "interval", "start": 1.5, "end": 1.7976931348623157e308}},
+        {"region": {"type": "interval", "start": -1.5, "end": 10000000}},
+        {"region": {"type": "interval", "start": 0, "end": 10000000.5}}
+      ],
+      "labels": ["0:01.5–1.7976931348623157e+308 s", "-1.5 s–2777:46:40", "0:00–10000000.5 s"]
+    },
+    {
+      "name": "a project's own input_region isn't an area",
+      "runs": [{"region": "left"}, {"region": {"start": 1, "end": 2}}, {"region": {"type": "interval", "start": "a", "end": 2}}],
+      "labels": [null, null, null]
+    }
+  ]
+}

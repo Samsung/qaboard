@@ -142,13 +142,13 @@ def test_a_run_says_where_it_is(outputs_api, dummy_app):
   import backend.api.auth as auth
   auth.is_authorized_user.return_value = True
   output = outputs_api.test_output
-  output.batch = SimpleNamespace(id=3, public_id=None, label="nightly", ci_commit=SimpleNamespace(project_id="group/repo", hexsha="abc123"))
+  output.batch = SimpleNamespace(id=3, public_id=None, label="nightly", data=None, ci_commit=SimpleNamespace(project_id="group/repo", hexsha="abc123"))
   outputs_api.Output.query.filter.return_value.one.side_effect = None
   outputs_api.Output.query.filter.return_value.one.return_value = output
   with dummy_app.test_request_context("/api/v1/output/7"):
     data = outputs_api.get_output(7).get_json()
   assert data["project"] == "group/repo" and data["commit_id"] == "abc123" and data["batch_label"] == "nightly" and data["batch_id"] == 3
-  assert data["is_failed"] is True
+  assert data["is_failed"] is True and data["batch_stopped_at"] is None
 
 
 def test_pending_outputs_cant_be_deleted(outputs_api, dummy_app, monkeypatch):
@@ -486,6 +486,14 @@ def test_an_older_qa_lists_the_earlier_attempts_logs_without_their_runners(outpu
   assert output.data["attempt_logs"] == [1, 2] and "attempt_log_files" not in output.data
 
 
+def test_a_run_forgets_that_an_earlier_end_did_not_read_its_region(outputs_api, dummy_app):
+  output = outputs_api.test_output
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"region_not_read": True})
+  assert output.data["region_not_read"] is True
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"region_not_read": None})
+  assert "region_not_read" not in output.data
+
+
 def test_a_run_forgets_the_files_an_earlier_end_missed(outputs_api, dummy_app):
   """files_missing: how many files a run couldn't send, until it starts again, or ends with all of them"""
   output = outputs_api.test_output
@@ -517,6 +525,25 @@ def test_a_run_started_without_a_collection_forgets_the_one_of_before(outputs_ap
   assert output.data["collection"] == "night@2"
   notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"collection": None, "collection_version": None, "collection_id": None})
   assert not {"collection", "collection_version", "collection_id"} & set(output.data)
+
+
+def test_runs_say_which_annotations_they_are_about(outputs_api, dummy_app):
+  """`qa batch` sends them with the collection (qaboard/payloads.py): kept if they look like some, forgotten with the collection"""
+  output = outputs_api.test_output
+  box = {"id": "abcdefghijklmnop", "set": "noise/flat", "project": "group", "labels": ["flat-dark", "sky"], "version": 3, "region": {"type": "bbox", "x": 1, "y": 2, "w": 3, "h": 4}}
+  def send(value):
+    notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"annotations": value})
+    return output.data.get("annotations")
+  assert send([box]) == [box]
+  # collections saved before the labels were kept
+  assert send([{"id": "abcdefghijklmnop"}]) == [{"id": "abcdefghijklmnop"}]
+  # a region of a type we don't know is kept, for clients that do; what isn't an annotation is dropped, one by one
+  later = {**box, "region": {"type": "interval", "start": 1.5, "end": 2}}
+  assert send(["a", {"labels": ["a"]}, {"id": "../a"}, {"id": True}, later]) == [later]
+  assert send([{**box, "labels": ["a", 3, "x" * 500], "set": 4, "project": [], "version": True, "region": "left", "more": 1}]) == [{"id": "abcdefghijklmnop", "labels": ["a", "x" * 100]}]
+  for wrong in (None, [], "abcdefghijklmnop", box, ["a"]):
+    assert send([box]) and send(wrong) is None, wrong
+  assert "annotations" not in output.data
 
 
 def test_runs_say_which_artifacts_they_ran_from(outputs_api, dummy_app):
@@ -581,7 +608,7 @@ def test_progress_needs_access_to_the_project(outputs_api, dummy_app, running_ru
 
 
 def test_runs_record_which_projects_used_their_input(outputs_api, dummy_app, monkeypatch):
-  # for the project's Inputs tab (backend/input_catalog.py): new runs count, updates of a run don't
+  # for the project's Inputs tab (backend/inputs/catalog.py): new runs count, updates of a run don't
   record = MagicMock(return_value=True)
   monkeypatch.setattr(outputs_api, "record_run_in_savepoint", record)
   outputs_api.TestInput.get_or_create.return_value.id = 12
@@ -599,7 +626,7 @@ def test_runs_record_which_projects_used_their_input(outputs_api, dummy_app, mon
 
 def test_runs_are_saved_even_if_their_input_cannot_be_recorded(outputs_api, dummy_app, monkeypatch):
   # e.g. before the migration that adds input_projects: the savepoint is undone, not the run
-  from backend import input_catalog
+  from backend.inputs import catalog as input_catalog
   monkeypatch.setattr(input_catalog, "record_run", MagicMock(side_effect=RuntimeError("relation input_projects does not exist")))
   session = outputs_api.db_session
   rollbacks, commits, savepoints = session.rollback.call_count, session.commit.call_count, session.begin_nested.call_count
@@ -612,7 +639,7 @@ def test_runs_are_saved_even_if_their_input_cannot_be_recorded(outputs_api, dumm
 
 
 def test_record_run_in_savepoint():
-  from backend import input_catalog
+  from backend.inputs import catalog as input_catalog
   session = MagicMock()
   calls = []
   session.flush.side_effect = lambda: calls.append('flush')

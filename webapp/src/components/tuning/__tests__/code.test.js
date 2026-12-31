@@ -4,7 +4,7 @@
  */
 import { renderHook, waitFor, act, cleanup } from '@testing-library/react';
 
-import { run_code, code_helpers, setup_code_editor } from '../code';
+import { run_code, error_line, code_helpers, setup_code_editor } from '../code';
 import { useCodeResult, reset_code_runner, TIMEOUT_MS, timeout_error, worker_url, no_worker_error } from '../code_runner';
 // oxlint-disable-next-line import/default -- Vite gives the file's text
 import code_source from '../code.js?raw';
@@ -51,6 +51,17 @@ describe('code that returns the values to try', () => {
     expect(run_code('const a = 1').error).toMatch(/returns nothing/);
     expect(run_code('return 5').error).toMatch(/returns 5/);
     expect(run_code('return [1, 2]').error).toMatch(/returns \[1,2\]/);
+  });
+
+  it('says on which line in Firefox and Safari too, from their errors', () => {
+    const firefox = { stack: 'anonymous@blob:null/1ef1 line 2 > Function:4:16\n@blob:null/1ef1:3:8\n', lineNumber: 4 };
+    expect(error_line(firefox)).toBe(2);
+    expect(error_line(firefox, 1)).toBe(1);
+    const safari = { stack: 'anonymous@\nglobal code@blob:null/525b:3:9', line: 4, column: 23 };
+    expect(error_line(safari)).toBe(2);
+    // thrown by a helper: the line where people called it, or none
+    expect(error_line({ stack: 'range@blob:null/1ef1:12:5\nanonymous@blob:null/1ef1 line 2 > Function:5:16\n' })).toBe(3);
+    expect(error_line({ ...safari, sourceURL: 'blob:null/525b' })).toBe(null);
   });
 
   it('the example runs', () => {

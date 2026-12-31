@@ -1,6 +1,7 @@
 // The audio viewer in QA-Board: qaboard.yaml's options, the page's controls, the runs' preset regions.
 import { useEffect, useState } from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render as renderIn, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import AudioFileViewer, { timeRegions } from '../audio-viewer';
 import { presetRegions } from '../images/regionProviders';
@@ -10,6 +11,10 @@ const sound = encodeWav([new Float32Array(16000).fill(0.5)], 8000);
 beforeEach(() => vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, arrayBuffer: async () => sound.slice(0) }))));
 afterEach(() => vi.unstubAllGlobals());
 
+const render = node => {
+  const client = new QueryClient();
+  return renderIn(node, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+};
 const run = (id, more) => ({ id, public_id: `${id}`.repeat(16), output_dir_url: `/s/${id}`, ...more });
 // the page's controls, each time they change
 const onControls = vi.fn();

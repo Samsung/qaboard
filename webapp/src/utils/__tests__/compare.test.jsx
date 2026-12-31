@@ -6,12 +6,12 @@
 import { screen, within } from '@testing-library/react';
 import { renderWithProviders as render } from '../../test-utils';
 
-import { metrics_fill_defaults, metric_info, with_undeclared_metrics } from '../../utils';
+import { metrics_fill_defaults, metric_info, with_undeclared_metrics } from '../../metrics/metricDefinitions';
 import { normalize_commit } from '../../api/normalize';
 import { compute_batches } from '../../selectors/batches';
 import { rules_from_query } from '../../matching/rules';
 import { summary_outputs, metric_values, compared_values, summary_stats, diff_cell, change_direction, reads_as_percent, pass_rate, metric_changes } from '../compare';
-import { TableCompare } from '../../components/tables';
+import { TableCompare } from '../../metrics/tables';
 import fixture from '../../../../tests/fixtures/metrics-compare.json';
 
 
@@ -101,6 +101,32 @@ describe('the Summary', () => {
     }
     // nobody has a reference: the numbers are over all the new runs
     expect(compared_values(summary_outputs(new_batch, batch([])), { key: 'm' })).toEqual({ new_values: sides.new, ref_values: [] });
+  });
+
+  it('leaves out areas redrawn since the reference ran: their numbers are about two areas', () => {
+    const { boxes_ref, new: new_values, ref: ref_values, average, sum } = fixture.expected.redrawn;
+    const batch = runs => ({ outputs: Object.fromEntries(runs.map(run => [run.id, run])), filtered: { outputs: runs.map(run => run.id) } });
+    const [x, y, w, h] = boxes_ref[1];
+    const new_batch = batch(new_values.map((m, i) => ({ id: i, reference_id: `ref-${i}`, reference_mismatch: i === 1 ? { region: { x, y, w, h, redrawn: true } } : null, metrics: { m } })));
+    const ref_batch = batch(ref_values.map((m, i) => ({ id: `ref-${i}`, metrics: { m } })));
+    for (const [aggregation, expected] of Object.entries({ average, sum })) {
+      const metric = { key: 'm', aggregation };
+      const { new_values, ref_values } = compared_values(summary_outputs(new_batch, ref_batch), metric);
+      expect({ new: summary_stats(new_values, ref_values, metric).new_value, ref: summary_stats(new_values, ref_values, metric).ref_value }).toEqual(expected);
+    }
+  });
+
+  it('leaves out the runs whose annotations changed since the reference ran', () => {
+    const { labels_new, labels_ref, new: new_values, ref: ref_values, average, sum } = fixture.expected.relabeled;
+    const batch = runs => ({ outputs: Object.fromEntries(runs.map(run => [run.id, run])), filtered: { outputs: runs.map(run => run.id) } });
+    const used = (label, i) => ({ data: { annotations: [{ id: `annotation-${i}`, labels: [label] }], annotations_used: { version: 1, digest: label, count: 1 } } });
+    const new_batch = batch(new_values.map((m, i) => ({ id: i, reference_id: `ref-${i}`, reference_mismatch: null, metrics: { m }, ...used(labels_new[i], i) })));
+    const ref_batch = batch(ref_values.map((m, i) => ({ id: `ref-${i}`, metrics: { m }, ...used(labels_ref[i], i) })));
+    for (const [aggregation, expected] of Object.entries({ average, sum })) {
+      const metric = { key: 'm', aggregation };
+      const { new_values, ref_values } = compared_values(summary_outputs(new_batch, ref_batch), metric);
+      expect({ new: summary_stats(new_values, ref_values, metric).new_value, ref: summary_stats(new_values, ref_values, metric).ref_value }).toEqual(expected);
+    }
   });
 
   it('shows the change relative to the magnitude of the reference', () => {

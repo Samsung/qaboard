@@ -8,7 +8,8 @@ let next_id = 1;
 
 // What the host told us: its context (theme, display mode...), what it can do, and the tool result to show
 // received: how many results came, the key of the page that shows one
-let state = { context: {}, capabilities: {}, result: null, received: 0, cancelled: false };
+// refreshed: how many times the person asked for what's new: what we remember is asked again
+let state = { context: {}, capabilities: {}, result: null, received: 0, refreshed: 0, cancelled: false };
 const listeners = new Set();
 const set = patch => {
   state = { ...state, ...patch };
@@ -60,7 +61,7 @@ export async function start() {
     const result = await request("ui/initialize", {
       protocolVersion: "2026-01-26",
       appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
-      appInfo: { name: "qaboard-results", title: "QA-Board results", version: "2.0.0" },
+      appInfo: { name: "qaboard-results", title: "QA-Board results", version: "3.0.0" },
     });
     set({ context: result?.hostContext || {}, capabilities: result?.hostCapabilities || {} });
     notify("ui/notifications/initialized", {});
@@ -89,21 +90,50 @@ export function ask(text) {
   request("ui/message", { role: "user", content: [{ type: "text", text }] }).catch(e => console.warn("QA-Board: can't post to the chat", e));
 }
 
-// The server's tools. Answers are remembered: opening a file again is instant
+// The server's tools. Answers are remembered: opening a file again, or going back to a page, is instant. Not all of
+// them: a file is up to a few MB
+const MAX_CALLS = 150;
 const calls = new Map();
-export function callTool(name, args, { fresh = false } = {}) {
+const answered = result => {
+  if (result?.isError) throw new Error(result.content?.[0]?.text || "error");
+  return result;
+};
+// keep: false for what the caller remembers itself (parts of files)
+export function callTool(name, args, { fresh = false, keep = true } = {}) {
   const key = `${name} ${JSON.stringify(args)}`;
+  if (!keep) return request("tools/call", { name, arguments: args }).then(answered);
   // fresh: what expires is asked again
   if (fresh) calls.delete(key);
+  if (calls.size >= MAX_CALLS && !calls.has(key)) calls.delete(calls.keys().next().value);
   if (!calls.has(key)) {
-    const call = request("tools/call", { name, arguments: args }).then(result => {
-      if (result?.isError) throw new Error(result.content?.[0]?.text || "error");
-      return result;
-    });
+    const call = request("tools/call", { name, arguments: args }).then(answered);
     calls.set(key, call);
     call.catch(() => calls.delete(key));
   }
   return calls.get(key);
+}
+
+// Everything on the page, asked again
+export function refresh() {
+  calls.clear();
+  set({ refreshed: state.refreshed + 1 });
+}
+
+// Frames of hosts often have no clipboard permission: the older way works in them. True when it was copied
+export async function copy(content) {
+  try {
+    await navigator.clipboard.writeText(content);
+    return true;
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = content;
+    area.style.cssText = "position:fixed;opacity:0";
+    document.body.append(area);
+    area.select();
+    const copied = document.execCommand?.("copy") ?? false;
+    area.remove();
+    return copied;
+  }
 }
 
 // The host's theme, else the system's

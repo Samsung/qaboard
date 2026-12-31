@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional
 
 from .facts import Facts, MetricFacts, SliceFacts
+from ..words import plural
 
 # look: something got worse. mixed: worse and better. fine: better, or nothing notable. wait: not finished. unknown: no comparison
 TONES = ('look', 'mixed', 'fine', 'wait', 'unknown')
@@ -32,13 +33,9 @@ class View:
   details: List[str] = field(default_factory=list)
 
 
-def plural(count: int, noun: str, many: Optional[str] = None) -> str:
-  return f"{count} {noun if count == 1 else many or noun + 's'}"
-
-
 def runs_of(facts: Facts, m: MetricFacts, count: int) -> str:
   """"3 of 10 runs". A metric that only some runs have says so: "both runs" of 10 would read as all of them"""
-  some = " that measure it" if m.compared < facts.runs - facts.failed - facts.added else ''
+  some = " that measure it" if m.compared < facts.runs - facts.failed - facts.added - facts.not_compared else ''
   if count == m.compared:
     return {1: "the only run" + (" that measures it" if some else ''), 2: "both runs" + some}.get(count, f"all {count} runs{some}")
   return f"{count} of {plural(m.compared, 'run')}{some}"
@@ -175,6 +172,11 @@ def details_of(facts: Facts) -> List[str]:
   return found
 
 
+def not_compared_text(facts: Facts) -> str:
+  arent, their = ("isn't", 'its') if facts.not_compared == 1 else ("aren't", 'their')
+  return f"{plural(facts.not_compared, 'run')} {arent} compared with {facts.reference}: {their} annotations are different."
+
+
 def misses_text(facts: Facts) -> str:
   return f"{plural(facts.new_misses, 'run')} now {'misses its' if facts.new_misses == 1 else 'miss their'} targets"
 
@@ -225,12 +227,18 @@ def nothing_notable(facts: Facts, noisy: List[MetricFacts], both_ways: List[Metr
   return "No notable change in the metrics."
 
 
+def first_crash(facts: Facts) -> Optional[str]:
+  return next((r.alias for r in facts.first if r.what.startswith('crashed')), None)
+
+
 def view_of(facts: Facts) -> View:
   if facts.itself or not any(m.main for m in facts.metrics):
+    if facts.not_compared and facts.status == 'complete' and not facts.itself:
+      # nothing else is
+      return View('unknown', not_compared_text(facts), failures_text(facts), first_crash(facts))
     # compared with itself, or without the project's key metrics (we don't know what matters): say nothing
     return View('unknown')
-  failures = failures_text(facts)
-  crashed = next((r.alias for r in facts.first if r.what.startswith('crashed')), None)
+  failures, crashed = failures_text(facts), first_crash(facts)
   if facts.status == 'running':
     # the page says that runs aren't finished
     return View('wait', failures=failures, start=crashed)
@@ -279,7 +287,7 @@ def view_of(facts: Facts) -> View:
   if gains and len(bad) < 2:
     text = gains_text(facts, gains)
     if not bad:
-      nothing_worse = not facts.failed and not facts.others_worse and not any(m.worse_runs for m in facts.metrics)
+      nothing_worse = not facts.failed and not facts.not_compared and not facts.others_worse and not any(m.worse_runs for m in facts.metrics)
       sentences = [f"{text}, and nothing got worse." if nothing_worse else f"{text}."]
       if exception:
         # most of its runs get better: that's first
@@ -301,6 +309,8 @@ def view_of(facts: Facts) -> View:
     sentences = [nothing_notable(facts, noisy, balanced)]
   if facts.settings_change and (facts.other_settings - facts.unlike) * 2 >= facts.runs:
     sentences.append(f"The settings changed too: {facts.settings_change}.")
+  if facts.not_compared:
+    sentences.append(not_compared_text(facts))
   text = ' '.join(capitalized(s) for s in sentences)
   tone = 'mixed' if bad and (gains or both_ways) else 'look' if bad or facts.new_failures else 'fine'
   return View(tone, text, failures, crashed or start, [d for d in details_of(facts) if d not in text][:MAX_DETAILS])

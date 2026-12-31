@@ -54,7 +54,7 @@ export function TextDiff({ text, ref_text, labels, truncated, height }) {
   const sign = { same: " ", removed: "−", added: "+" };
   // hunk: the first row of a change, where "Next change" goes
   const unified = (o, key, hunk) => <tr key={key} className={`qa-text-${o.op}`} data-hunk={hunk || undefined}>
-    <td className="qa-text-n">{o.ref !== null ? o.ref + 1 : ""}</td><td className="qa-text-n">{o.new !== null ? o.new + 1 : ""}</td>
+    {has_reference && <td className="qa-text-n">{o.ref !== null ? o.ref + 1 : ""}</td>}<td className="qa-text-n">{o.new !== null ? o.new + 1 : ""}</td>
     <td className="qa-text-sign">{sign[o.op]}</td>
     <td className="qa-text-line"><Line text={content(o)} part={parts.get(o)} side={o.op}/></td>
   </tr>;

@@ -1,14 +1,16 @@
 // What the viewer draws over the images: their difference, the values highlighted from the histogram, the pixel values,
 // crosshairs, a minimap.
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { pixelDensityRatio } from './comparison';
 import { renderDiff } from './diffRenderer';
 import { drawHighlight } from './highlightRenderer';
 import { HIGHLIGHT } from './histogram';
 import { MASK } from './imageAnalysis';
+import { LINES, isDark } from './layers';
 import { cellFont, formatNumber, formatSigned, MIN_CELL, subtractValues, textColorOn, visiblePixels } from './pixels';
 import { clipRegion } from './regions';
+import { RegionTip } from './RegionTip';
 import { onTiles } from './serverTiles';
 import { imageKey, thumbnailUrl } from './sources';
 
@@ -439,8 +441,10 @@ export const Minimap = ({ controller, image, size }) => {
 
 // Where the regions are drawn in a pane, in CSS pixels: [{ index, x, y, w, h }], without those outside the image.
 // Regions are in the pixels of the first image (size), the pane's image may have another resolution (pane_size).
+// None on an image of another shape, e.g. a crop next to the whole image: nothing says where they are in it.
+const same_shape = (a, b) => !a?.width || !b?.width || Math.abs(a.height / a.width - b.height / b.width) * Math.min(a.width, b.width) <= 2;
 export const regionBoxes = (regions, size, pane_size, transform) => {
-  if (!transform?.scale || !size?.width) return [];
+  if (!transform?.scale || !size?.width || !same_shape(size, pane_size)) return [];
   const k = (pane_size?.width ? pane_size.width / size.width : 1) * transform.scale;
   return regions.flatMap((region, index) => {
     const clipped = clipRegion(region, size);
@@ -449,12 +453,65 @@ export const regionBoxes = (regions, size, pane_size, transform) => {
 };
 
 // Labels of every region while they're few and large enough on screen, else of the active and hovered ones
-const MAX_LABELED = 25;
+const MAX_LABELED = 60;
 const MIN_LABELED_WIDTH = 28;
 const LABEL_ROOM = 48;
 
-// The regions of the set shown, outlined on the images. The active one stands out, and the one under the pointer shows
-// its label. Clicking a label shows its region.
+// At a corner of the region: 0 top left, 1 top right, 2 bottom left, 3 bottom right. On top, it's above the region, else inside at
+// its bottom: the top of the pane has the image's name
+const labelStyle = ({ x, y, w, h }, corner = 0) => ({
+  ...(corner % 2 ? { left: Math.max(0, x + w), transform: 'translateX(-100%)' } : { left: Math.max(0, x) }),
+  top: corner < 2 ? (y >= LABEL_ROOM ? y - 18 : Math.max(0, y + h - 18)) : y + h + 2,
+});
+
+// Which regions have their label written (their indexes), of those that could: not over another one's, nor twice for the same thing, e.g. a
+// box that new and the reference both found. The active one first, then in the layers' order. The others say it under the pointer
+const LABEL_HEIGHT = 16;
+const labelWidth = region => Math.min(180, 12 + 6.3 * (region.label?.length ?? 2) + (region.description ? 10 : 0));
+const labelRect = (region, box) => {
+  const { left, top, transform } = labelStyle(box, region.corner);
+  const w = labelWidth(region);
+  return { x: transform ? left - w : left, y: top, w, h: LABEL_HEIGHT };
+};
+const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+const SAME_BOX = 0.8; // of their union
+const sameBox = (a, b) => {
+  const both = overlap(a, b);
+  return both > 0 && both / (a.w * a.h + b.w * b.h - both) >= SAME_BOX;
+};
+const says = region => region.labels?.length ? region.labels.join(', ') : region.label;
+export const labeledRegions = (boxes, regions, active) => {
+  const written = [];
+  const first = boxes.filter(box => box.index === active);
+  const others = boxes.length <= MAX_LABELED ? boxes.filter(box => box.index !== active && box.w >= MIN_LABELED_WIDTH) : [];
+  for (const box of [...first, ...others]) {
+    const region = regions[box.index];
+    const rect = labelRect(region, box);
+    if (!written.some(other => overlap(rect, other.rect) > 0 || (region.layer !== other.region.layer && says(region) === says(other.region) && sameBox(box, other.box)))) written.push({ region, box, rect });
+  }
+  return new Set(written.map(({ box }) => box.index));
+};
+
+const halo = (region, box, state) => <rect key={box.index} className={`qiv-outline-halo ${state} ${isDark(region.color) ? 'qiv-outline-dark' : ''}`} x={box.x} y={box.y} width={box.w} height={box.h} />;
+const line = (region, box, state) => <rect
+  key={box.index} className={`qiv-outline-line ${state}`} x={box.x} y={box.y} width={box.w} height={box.h}
+  strokeDasharray={LINES[region.line]} style={{ stroke: region.color, fill: region.color }}
+/>;
+// over the others: what has gaps, so that boxes at the same place all show
+const LINE_ORDER = { dashed: 1, dotted: 2 };
+
+const OutlineLabel = ({ region, box, active, onSelect }) => <button
+  type="button"
+  tabIndex={-1}
+  className={`qiv-outline-label ${active ? 'qiv-active' : ''} ${region.description ? 'qiv-described' : ''}`}
+  style={{ ...labelStyle(box, region.corner), borderLeftColor: region.color ?? 'var(--qiv-accent)' }}
+  title={region.label ?? `Region ${box.index + 1}`}
+  onPointerDown={event => event.stopPropagation()}
+  onClick={() => onSelect(box.index)}
+>{region.label ?? box.index + 1}</button>;
+
+// The regions shown, outlined on the images. The active one stands out, and the one under the pointer shows its label, its layer
+// and its description. Clicking a label shows its region.
 export const RegionOutlines = ({ controller, pane, regions, active, size, paneSize, onSelect }) => {
   // where the image is drawn, as users zoom and pan
   const [transform, setTransform] = useState(null);
@@ -466,42 +523,48 @@ export const RegionOutlines = ({ controller, pane, regions, active, size, paneSi
     update();
     return controller.onDraw(update);
   }, [controller, pane]);
-  const pointer = useSyncExternalStore(controller.subscribePointer, controller.getPointer);
-  const boxes = regions?.length ? regionBoxes(regions, size, paneSize, transform) : [];
+  const boxes = useMemo(() => regions?.length ? regionBoxes(regions, size, paneSize, transform) : [], [regions, size, paneSize, transform]);
+  const labeled = useMemo(() => labeledRegions(boxes, regions, active), [boxes, regions, active]);
   if (boxes.length === 0) return null;
-  // the smallest under the pointer
-  const at = pointer && controller.screenPoint(pane, pointer.point);
-  const hovered = at ? boxes
-    .filter(box => at.x >= box.x && at.x <= box.x + box.w && at.y >= box.y && at.y <= box.y + box.h)
-    .sort((a, b) => a.w * a.h - b.w * b.h)[0]?.index ?? null : null;
-  const all_labels = boxes.length <= MAX_LABELED;
-  // the active one on top
-  const ordered = [...boxes].sort((a, b) => (a.index === active) - (b.index === active));
   return <div className={`qiv-outlines ${active !== null && active !== undefined ? 'qiv-outlines-focus' : ''}`} aria-hidden="true">
-    <svg width="100%" height="100%">
-      {ordered.map(({ index, x, y, w, h }) => {
-        const color = regions[index].color ?? 'var(--qiv-accent)';
-        const state = index === active ? 'qiv-outline-active' : index === hovered ? 'qiv-outline-hovered' : '';
-        return <g key={index} className={`qiv-outline ${state}`}>
-          <rect className="qiv-outline-halo" x={x} y={y} width={w} height={h} />
-          <rect className="qiv-outline-line" x={x} y={y} width={w} height={h} style={{ stroke: color, fill: color }} />
-        </g>;
-      })}
-    </svg>
-    {ordered.filter(({ index, w }) => index === active || index === hovered || (all_labels && w >= MIN_LABELED_WIDTH)).map(({ index, x, y, h }) => {
-      const region = regions[index];
-      // above the region, else inside it at its bottom: the top of the pane has the image's name
-      const top = y >= LABEL_ROOM ? y - 18 : Math.max(0, y + h - 18);
-      return <button
-        key={index}
-        type="button"
-        tabIndex={-1}
-        className={`qiv-outline-label ${index === active ? 'qiv-active' : ''}`}
-        style={{ left: Math.max(0, x), top, borderLeftColor: region.color ?? 'var(--qiv-accent)' }}
-        title={region.label ?? `Region ${index + 1}`}
-        onPointerDown={event => event.stopPropagation()}
-        onClick={() => onSelect(index)}
-      >{region.label ?? index + 1}</button>;
-    })}
+    <Outlines boxes={boxes} regions={regions} active={active} labeled={labeled} onSelect={onSelect} />
+    <HoveredRegion controller={controller} pane={pane} boxes={boxes} regions={regions} active={active} hasLabel={box => labeled.has(box.index)} onSelect={onSelect} />
   </div>;
+};
+
+// Apart from what follows the pointer: an image can have hundreds of regions
+const Outlines = ({ boxes, regions, active, labeled, onSelect }) => {
+  // the active one on top
+  const order = box => box.index === active ? 3 : LINE_ORDER[regions[box.index].line] ?? 0;
+  const ordered = [...boxes].sort((a, b) => order(a) - order(b));
+  const state = box => box.index === active ? 'qiv-outline-active' : '';
+  return <>
+    <svg width="100%" height="100%">
+      <g>{ordered.map(box => halo(regions[box.index], box, state(box)))}</g>
+      <g>{ordered.map(box => line(regions[box.index], box, state(box)))}</g>
+    </svg>
+    {ordered.filter(({ index }) => labeled.has(index))
+      .map(box => <OutlineLabel key={box.index} region={regions[box.index]} box={box} active={box.index === active} onSelect={onSelect} />)}
+  </>;
+};
+
+export const HoveredRegion = ({ controller, pane, boxes, regions, active, hasLabel, onSelect }) => {
+  const pointer = useSyncExternalStore(controller.subscribePointer, controller.getPointer);
+  const at = pointer && controller.screenPoint(pane, pointer.point);
+  if (!at) return null;
+  // the smallest under the pointer
+  let hovered = null;
+  for (const box of boxes)
+    if (at.x >= box.x && at.x <= box.x + box.w && at.y >= box.y && at.y <= box.y + box.h && (!hovered || box.w * box.h < hovered.w * hovered.h)) hovered = box;
+  if (!hovered) return null;
+  const region = regions[hovered.index];
+  return <>
+    <svg width="100%" height="100%" className="qiv-outlines-hovered"><g>{halo(region, hovered, 'qiv-outline-hovered')}</g><g>{line(region, hovered, 'qiv-outline-hovered')}</g></svg>
+    {!hasLabel(hovered) && <OutlineLabel region={region} box={hovered} onSelect={onSelect} />}
+    {/* another viewer's pointer, synced: the label is enough. The one users are on: it's said above the image */}
+    {!pointer.remote && hovered.index !== active && (region.layer || region.description) && <RegionTip
+      region={region} box={{ left: hovered.x, top: hovered.y, width: hovered.w, height: hovered.h }} labels="anywhere"
+      className={pointer.pinned && (pointer.pane ?? pane) === pane ? 'qiv-tapped' : ''}
+    />}
+  </>;
 };

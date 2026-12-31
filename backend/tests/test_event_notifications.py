@@ -204,8 +204,8 @@ def test_the_deprecated_webhook_variable(monkeypatch):
 
 
 def test_send_all_logs_failures_and_carries_on(monkeypatch, caplog):
-  import backend
-  monkeypatch.setattr(backend, 'db_session', MagicMock(), raising=False)
+  from backend import database
+  monkeypatch.setattr(database, 'db_session', MagicMock())
   calls = []
   def fail(rule, name, event):
     calls.append(rule['name'])

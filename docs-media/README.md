@@ -35,7 +35,7 @@ docs-media/
     playwright.config.ts
     lib/               # index.ts (the only import for specs), demo.ts, waits.ts, overlay.ts, record.ts, ids.ts
                        # capture.setup.ts (checks before capturing), test/ (the lib's tests, on fixture pages)
-    <area>.spec.ts     # one file per area: commit.spec.ts, history.spec.ts...
+    <area>.spec.ts     # one file per area: commit.spec.ts, history.spec.ts... but annotations.spec.ts (inputs/*, commit/*)
   tapes/
     <area>-<subject>.tape   # VHS tapes; the shot id is <area>/<subject>
     _settings.tape     # the settings every tape starts with
@@ -62,7 +62,7 @@ website/
   `commit`, `logs`, `history`, `tuning`, `files`, `whats-new`, `auth`, `landing`, `activity` (Runs activity),
   `storage` (Storage usage), `account` (Settings), `access` (a project's Access tab), `project-admin` (a project's
   other Admin pages: Quality), `admin` (the admin panel), `runs` (a project's Runs page), `inputs` (a project's
-  Inputs and Collections pages).
+  Inputs and Collections pages, with annotations).
   The area is where the shot is taken in the app (or `cli`/`quickstart`/`ci` for terminals and CI), not the doc page.
 - The subject names what's shown, not how: `commit/flame-diff`, not `commit/flame-graph-2`.
 - An id is permanent. If what it shows changes meaning, retire it and pick a new id. To retire a shot, also when no page uses it
@@ -371,6 +371,7 @@ export interface ShotOptions {
   revision?: number;                                   // bump to publish a capture the dedupe would keep as unchanged
   dedupeTolerance?: number;                            // share of differing pixels still "unchanged", default 0.0005 (clips 0.002)
   themes?: Theme[];                                    // default both; e.g. ['light'] for a page that has no dark theme
+  window?: boolean;                                    // stills: in a real window, for WebGL viewers that need a real scale of 2
 }
 
 export interface ClipOptions extends Omit<ShotOptions, 'target'> {  // actions: set the scene before recording, not drawn
@@ -440,7 +441,7 @@ shot('commit/pixel-tooltip', {
   2. no request in flight for 500 ms, ignoring long-polling (a request in flight for over 10 s); the page's load
      events count as activity;
   3. no `.bp6-spinner`, `.bp6-skeleton` or animated `.bp6-progress-bar` visible, except the spinners that say a run is running
-     (its status, `aria-label="Running"`, and in tags): they stay while it runs;
+     (its status, `aria-label="Running"`, in tags, and the step a pipeline is at): they stay while it runs;
   4. `ui.tiles()`: no `/iiif/` request in flight for 750 ms and every `.openseadragon-canvas` has drawn. The viewer
      tracks OpenSeadragon's `fully-loaded-change` internally but doesn't expose it: until it does (a `data-shot`
      attribute is the proposed fix), the network rule decides;
@@ -454,6 +455,9 @@ shot('commit/pixel-tooltip', {
   `hoverImage()`, which measures the image once it stopped moving (`stableBox()`), and clips hover the images in their
   `actions`, so that the shift isn't recorded. The values can show later than two measures of a "stable" box (a busy
   runner): `commit/roi-histograms` waits for them before it measures, and fails if the image moved during its drag.
+- **Crops measured by a function** (`target: async page => ({ x, y, width, height })`) are measured until they stop moving, like elements:
+  a popover that opens grows. A shot's two themes must have the same size, or the dark one isn't published: when what's shown
+  depends on data made before each theme (a tooltip with measured numbers), give the crop a fixed size, as `commit/attempt-tag` does.
 - **Mouse wheel:** OpenSeadragon ignores a wheel event less than 50 ms after the last one it zoomed for
   (`minScrollDeltaTime`): `ui.wheel()` waits 80 ms between steps in stills (it waited 30 ms: steps were dropped or not
   depending on the machine's speed), and the page settles after each step in clips.
@@ -489,6 +493,17 @@ shot('commit/pixel-tooltip', {
   builds `gateway-bench`, about 2 minutes), and differs from one recording to the next (up to 8% of a frame: timings,
   request ids, how loaded the machine is): its `dedupeTolerance` is 0.15. `ci/step-summary` also runs `qa`
   (`qa gate --format markdown`) with `uv`.
+- **The annotations' shots** (`annotations.spec.ts`) create their data on the stack first, and delete it after:
+  [`demo/annotated_photos.py`](demo/annotated_photos.py) puts five photos in `<results>/datasets/street`, what three people marked on
+  them, a collection of regions, and really runs the detector on both ([`demo/street/`](demo/street/)). The first time takes minutes: it
+  exports the detector's models (PyTorch), cached in `<results>/.qaboard-demo-runs/`. Exports copy files as their user, so the stack
+  gives Arjun a Unix account (`QABOARD_ACCOUNTS_COMMAND` in `compose.demo.yml`).
+- **The pipelines' shots** (`pipelines.spec.ts`) and **a run done three times** (`reruns.spec.ts`) also create their data first and delete
+  it after, for real: [`demo/calibration_pipeline.py`](demo/calibration_pipeline.py) runs three pipelines of the camera ISP
+  ([`demo/calibration/`](demo/calibration/)) on a commit of their own, one of them held until its shot is taken, and
+  [`demo/done_again.py`](demo/done_again.py) runs the gateway's benchmark three times, stopped the first time.
+- **`commit/recording`** is captured in a window (`window: true`): with an emulated scale, the Rerun viewer draws its UI twice too
+  big. It has its own display, Xvfb, which `playwright install --with-deps chromium` installs. WebGL runs on the CPU: about a minute.
 - **The tuning forms** list a batch's tests from the inputs in the commit's artifacts folder: the examples' `inputs`
   folder isn't saved there, so `tuning.spec.ts` links it into the detector's commits while it captures, and removes
   the links afterwards ([`demo/webapp_runs.py`](demo/webapp_runs.py) `link`, `unlink`). **`tuning/launch-to-analysis`**
@@ -508,20 +523,19 @@ fail on the planned shot. Once the shot is published in `website/media.json`, th
 files and its `standin:` key in the same pull request.
 
 ```yaml
-  - id: commit/recording
+  - id: commit/events
     status: planned
     standin:
-      light: standins/commit/recording.webp      # relative to docs-media/: .webp or .png, at scale 2
-      dark: standins/commit/recording-dark.webp  # optional
-      width: 1440                                # CSS px (the image's pixels / 2)
-      height: 662
+      light: standins/commit/events.webp         # relative to docs-media/: .webp or .png, at scale 2
+      dark: standins/commit/events-dark.webp     # optional
+      width: 960                                 # CSS px (the image's pixels / 2)
+      height: 267
       alt: ...                                   # what this image shows, its own numbers included
       caption: ...
 ```
 
-The recording viewer's stand-in comes from a script, [`standins/make.py`](standins/make.py): it runs an example at two
-commits of its story and takes pictures of the viewer's playground on the two files:
-`uv run docs-media/standins/make.py commit/recording`.
+The only one left, the list of events, comes from a script, [`standins/make.py`](standins/make.py), that takes pictures of
+the viewer's playground.
 
 Say in a comment how it was made and how it differs from the capture (other numbers, mocked data). Stand-ins follow
 the same rules as captures: the demo world only, real outputs and measurements, never a made-up number.

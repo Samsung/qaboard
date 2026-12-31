@@ -183,6 +183,8 @@ Run `qa batch import-standard-benchmark`, then make that batch a
 | `database` | The folder with your inputs (absolute), see [Inputs](/docs/inputs#the-database). |
 | `type` | The input type, see [input types](/docs/inputs#advanced-handling-multiple-input-types). |
 | `input_metadata` | The input's metadata, if your entrypoint has a `metadata()` function: see [Metadata](/docs/metadata-integration-external-databases). |
+| `annotation` | The annotation the run is about, in batches on [regions of inputs](/docs/user-guide/annotations#run-on-regions) or with [`one_run_per: annotation`](/docs/batches-running-on-multiple-inputs#annotations), for you to cut the input there. A dictionary: its `region`, `{type: 'bbox', x, y, w, h}` in the input's pixels or `{type: 'interval', start, end}` in seconds for sounds and videos, its `labels` (a list, maybe empty), and, unless a script made the region, its `id`, `set`, `version` and maybe a `description`, a `color`, and `attributes`: what the script that made it says, any JSON. Else `None`. |
+| `annotations` | Those of the input that the batch's [`annotations`](/docs/batches-running-on-multiple-inputs#annotations) keep, a list of such dictionaries, e.g. the ground truth. `[]` when the input has none, `None` when the batch doesn't ask for any, or without a batch: `context.annotations or []` works everywhere. |
 | `configs` | The list of configurations, then the tuning parameters. Your code decides what they mean: see [Configurations](/docs/specifying-configurations). |
 | `params` | The mappings of `configs`, merged: often all you need. |
 | `platform` | `linux` or `windows`, or what `qa --platform` sets, e.g. `hw-model`. |

@@ -213,7 +213,7 @@ class TestHttpServer(unittest.TestCase):
   def test_urls_of_other_servers_are_refused(self):
     async def work(client):
       return await client.call_tool('compare', {'url': f"https://other.example.com/{fake.PROJECT}/commit/{fake.NEW}"})
-    with mock.patch('qaboard.evidence_base.find_login', return_value=(None, {'token': 'saved-login'})):
+    with mock.patch('qaboard.evidence.base.find_login', return_value=(None, {'token': 'saved-login'})):
       result = self.session('alice-token', work)
     self.assertTrue(result.is_error)
     self.assertIn('only reads the QA-Board it belongs to', result.content[0].text)
@@ -236,7 +236,7 @@ class TestHttpServer(unittest.TestCase):
     async def work(client):
       tools = await client.list_tools()
       return tools, await client.call_tool('compare', {'project': fake.PROJECT})
-    with mock.patch('qaboard.evidence.checkout_head', return_value=fake.NEW) as head:
+    with mock.patch('qaboard.evidence.answers.checkout_head', return_value=fake.NEW) as head:
       tools, compared = self.session('alice-token', work)
     head.assert_not_called()
     self.assertFalse(compared.is_error, compared.content[0].text)

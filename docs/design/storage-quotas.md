@@ -100,14 +100,16 @@ size the run said).
   Admins turn on `enforce` once their limits look right: setting a limit never starts refusing files by surprise.
 - A database error admits: quotas never break ingestion.
 
-**How exact.** Several processes can each admit up to what fits, within the 2 s before they see each other's
-admissions, and usage read up to 60 s ago: a limit can be overshot by what is sent in that window. It stops a runaway
-batch, it isn't a reservation system.
+**How exact.** A process reads usage again after 60 s, or as soon as it admitted 1/16 of the room it saw
+(`SHARE_OF_ROOM`): the closer the limit, the more often. What the other processes admitted in the last 2 s is what can
+go over. Measured (`tests/realworld/s3`, 4 uWSGI processes, 80 runs that send 5 MiB each, 16 at a time, a limit of 100 MiB):
+110 to 120 MiB stored, 345 to 365 before processes looked again. Groups' limits only follow the 60 s (no index serves
+their sum): there, each process can admit all the room it saw. It stops a runaway batch, it isn't a reservation system.
 
 **What it costs** (measured on the dev server, one process, December 2026):
 - no limit set on the server: nothing (one cached check, no query; the limits are re-read every 30 s);
 - limits set: ~11 µs per file, no query; per process, 2 small queries per subject a minute (indexed, but for groups:
-  `docs/todo/storage.md`), and one upsert of what it admitted every 2 s while runs send files;
+  `docs/todo/storage.md`), or each 1/16 of the room it fills, and one upsert of what it admitted every 2 s while runs send files;
 - the first file after the caches expire: ~10 ms (9 queries);
 - a file about to be refused while batches are done again: ~30 µs per run of those batches (150 ms for 5 000 runs, their
   `data` out of line), once a minute per process when it fits after all, else for each file refused; without reruns,

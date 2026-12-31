@@ -7,16 +7,22 @@
 // - Paused, both show the same frame: we seek them to the middle of the leader's frame.
 // - Frames: from the timestamps of every frame when the server read them from the file (exact, also with variable
 //   frame rates), else qaboard.yaml's `fps`, else measured on the frames the browser presents:
-//   requestVideoFrameCallback gives their exact timestamps.
+//   requestVideoFrameCallback gives their exact timestamps. After a seek, Firefox gives the time we asked for instead: it
+//   shows the frame of that time (checked on the pixels, December 2026), and says exact timestamps while playing.
+// - A part of the video can play again and again: `range`, frames of the leader. Playing from outside of it goes on, until
+//   it reaches it: people who seek elsewhere want to see what's there.
 // - Which frame each video presents, from requestVideoFrameCallback: users see whether they compare the same frames.
 // Media events are never trusted to come from us: the browser's context menu, media keys or picture-in-picture
-// can play or pause one video, the other follows.
+// can play or pause one video, the other follows. But they come after the fact: a "pause" can arrive once we play again
+// (e.g. videos that loop, on a busy page), so we check that the video is still in the state the event tells about.
 
 const HAVE_METADATA = 1;
 const HAVE_FUTURE_DATA = 3;
 // stay that far from the end, else the video is "ended"
 const EPSILON = 1e-3;
 const DEFAULT_FRAME_DURATION = 1 / 30;
+// a frame's timestamp that is the time we asked for: see the top
+const is_time_asked = (mediaTime, asked) => Math.abs(mediaTime - asked) < 1e-5;
 
 // 23.976, 29.97, 59.94... are 24000/1001, 30000/1001, 60000/1001
 export const COMMON_FPS = [24000 / 1001, 24, 25, 30000 / 1001, 30, 48, 50, 60000 / 1001, 60, 90, 100, 120000 / 1001, 120, 144, 240];
@@ -100,6 +106,11 @@ export class SyncedPlayback {
     this.buffering = false;
     this.rate = 1;
     this.loop = true;
+    // { start, end }: the frames to loop on, included. null: the whole video. inRange: whether we play them
+    this.range = null;
+    this.inRange = false;
+    // the frame to stop at, for playOnce
+    this.stopAt = null;
     this.muted = true;
     this.error = null;
     // the time we are seeking to, while the leader seeks
@@ -111,6 +122,8 @@ export class SyncedPlayback {
     this.seeks = 0;
     this.resumeAt = 0;
     this.learning = null;
+    // while we learn the frames' duration: { from }, where people are
+    this.learner = null;
     this.frameWaiters = [];
     this.cleanups = [];
     this.listeners = new Set();
@@ -157,10 +170,24 @@ export class SyncedPlayback {
     return this.frameDuration ? frameAt(time, this.frameDuration) : null;
   }
 
+  // how many frames the leader has, from its duration when the file didn't say. null: unknown
+  get frameCount() {
+    const { times, frameDuration, leader } = this;
+    if (times?.length) return times.length;
+    return frameDuration && this.usable(leader) && leader.duration ? Math.round(leader.duration / frameDuration) : null;
+  }
+
   timeOfFrame(frame) {
     const times = this.times;
     if (times?.length) return timeOfFrameTimes(frame, times);
     return timeOfFrame(frame, this.frameDuration ?? DEFAULT_FRAME_DURATION);
+  }
+
+  // When a frame starts showing. After the last one: when the video ends
+  startOfFrame(frame) {
+    const { times } = this;
+    if (times?.length) return times[frame] ?? times[times.length - 1] + this.fileFrameDuration;
+    return frame * (this.frameDuration ?? DEFAULT_FRAME_DURATION);
   }
 
   // The frame the element presents: { index, exact }, exact when we know it from the file's timestamps
@@ -169,8 +196,11 @@ export class SyncedPlayback {
     if (!presented) return null;
     const times = this.frameTimes.get(element);
     if (times?.length) {
-      const index = frameOfTimestamp(presented.mediaTime, times);
-      if (index !== null) return { index, exact: true, mediaTime: presented.mediaTime };
+      const index = presented.asked ? frameAtTimes(presented.mediaTime, times) : frameOfTimestamp(presented.mediaTime, times);
+      // WebKit on Linux (GStreamer) adds B-frames' delay: 2 frames later than what it shows. Paused, no browser shows a frame
+      // that comes after the time we're at (except the first, when the video starts later): then we don't know
+      if (index > 0 && element.paused && times[index] > element.currentTime + 1e-3) return null;
+      if (index !== null) return { index, exact: true, mediaTime: presented.asked ? times[index] : presented.mediaTime };
     }
     const duration = this.configuredFrameDuration ?? this.measuredFrameDuration;
     if (!duration) return null;
@@ -187,6 +217,7 @@ export class SyncedPlayback {
 
   get time() {
     if (this.target !== null) return this.target;
+    if (this.learner) return this.learner.from;
     return this.usable(this.leader) ? this.leader.currentTime : this.resumeAt;
   }
 
@@ -202,6 +233,7 @@ export class SyncedPlayback {
     if (!sameLeader) {
       this.measuredFrameDuration = null;
       this.frameDeltas = [];
+      this.range = null;
     }
     this.leader = leader ?? null;
     this.follower = leader ? follower ?? null : null;
@@ -227,8 +259,8 @@ export class SyncedPlayback {
     this.presented.clear();
     this.target = null;
     this.buffering = false;
-    this.frameWaiters.forEach(waiter => waiter.resolve(null));
-    this.frameWaiters = [];
+    this.stopLearning();
+    this.learning = null;
     this.leader = null;
     this.follower = null;
   }
@@ -260,7 +292,7 @@ export class SyncedPlayback {
     on('seeked', () => this.onSeeked(element));
     on('waiting', () => this.onWaiting(element));
     for (const type of ['canplay', 'canplaythrough', 'playing']) on(type, () => this.onCanPlay());
-    on('play', () => this.onPlayEvent());
+    on('play', () => this.onPlayEvent(element));
     on('pause', () => this.onPauseEvent(element));
     on('ended', () => this.onEnded(element));
     on('error', () => this.onError(element));
@@ -295,6 +327,7 @@ export class SyncedPlayback {
     const previous = this.presented.get(element);
     const frame = {
       mediaTime: metadata?.mediaTime ?? element.currentTime,
+      asked: !!metadata && element.paused && is_time_asked(metadata.mediaTime, element.currentTime),
       presentedFrames: metadata?.presentedFrames,
       seeks: this.seeks,
     };
@@ -307,9 +340,10 @@ export class SyncedPlayback {
       const waiters = this.frameWaiters;
       this.frameWaiters = [];
       waiters.forEach(waiter => waiter.resolve(frame.mediaTime));
+      this.loopRange(frame.mediaTime);
     }
-    // which frames show changed
-    this.emit();
+    // which frames show changed. While playing, the leader's frames are enough: the follower's come with them
+    if (element === this.leader || !this.playing) this.emit();
     this.frameListeners.forEach(listener => listener(element));
   }
 
@@ -377,6 +411,8 @@ export class SyncedPlayback {
 
   play() {
     const { leader } = this;
+    // from where people are, not from the frames we look at
+    if (this.learner) this.seek(this.learner.from);
     this.playing = true;
     this.played = true;
     this.buffering = false;
@@ -402,6 +438,7 @@ export class SyncedPlayback {
 
   pause() {
     this.playing = false;
+    this.stopAt = null;
     this.buffering = false;
     for (const element of this.elements) {
       if (!element.paused) element.pause();
@@ -418,15 +455,18 @@ export class SyncedPlayback {
 
   seek(time) {
     const { leader, follower } = this;
-    if (!this.usable(leader)) {
-      this.resumeAt = time;
-      return;
-    }
+    // also when we can seek: `loadedmetadata` can come after, and what waits for it goes back to this
+    this.resumeAt = time;
+    // people go elsewhere
+    this.stopAt = null;
+    this.stopLearning();
+    if (!this.usable(leader)) return;
     const end = Number.isFinite(leader.duration) ? Math.max(0, leader.duration - EPSILON) : Infinity;
     let t = clamp(time, 0, end);
     if (this.times?.length || this.frameDuration) t = Math.min(this.timeOfFrame(this.frameAt(t)), end);
     this.seeks += 1;
     this.target = t;
+    this.inRange = this.isInRange(t);
     this.seekElement(leader, t);
     if (!leader.seeking && !this.pending.has(leader)) this.target = null;
     if (this.usable(follower)) this.seekElement(follower, Math.min(t, Math.max(0, follower.duration - EPSILON)));
@@ -463,13 +503,14 @@ export class SyncedPlayback {
   async stepFrames(count) {
     if (!this.usable(this.leader)) return;
     if (this.playing) this.pause();
-    const from = this.time;
     if (this.times?.length) {
-      this.seekFrame(this.frameAt(from) + count);
+      this.seekFrame(this.frameAt(this.time) + count);
       return;
     }
     const frame = this.frameDuration ?? await this.learnFrameDuration() ?? DEFAULT_FRAME_DURATION;
-    if (!this.usable(this.leader)) return;
+    if (!this.usable(this.leader) || this.playing) return;
+    // where people are now
+    const from = this.time;
     this.seek(timeOfFrame(frameAt(from, frame) + count, frame));
   }
 
@@ -481,34 +522,98 @@ export class SyncedPlayback {
     this.seek(this.timeOfFrame(clamp(index, 0, last)));
   }
 
+  // Show a frame people ask for by its number, paused. Resolves to false, without moving, when the video doesn't have it,
+  // and to undefined when the videos aren't there, or changed meanwhile: ask again
+  async goToFrame(index) {
+    const { leader, follower } = this;
+    if (!this.usable(leader)) return undefined;
+    if (this.playing) this.pause();
+    if (!this.times?.length && !this.frameDuration) await this.learnFrames();
+    if (this.leader !== leader || this.follower !== follower || !this.usable(leader)) return undefined;
+    const count = this.frameCount;
+    if (index < 0 || (count !== null && index >= count)) return false;
+    this.seekFrame(index);
+    return true;
+  }
+
   // Without qaboard.yaml's `fps` or playback, we don't know the frame rate. We show the previous frame:
-  // the browser tells us its timestamp. It takes 1 to 3 seeks, once.
+  // the browser tells us its timestamp. It takes 1 to 3 seeks, once, then it goes back to where it was.
+  // null: we can't know. undefined: people went elsewhere or played meanwhile, it stopped
   learnFrameDuration() {
     if (!this.learning) {
-      this.learning = this.learn().finally(() => { this.learning = null; });
+      const learner = { from: this.time };
+      this.learner = learner;
+      const learning = this.learn(learner).then(duration => {
+        if (this.learner !== learner) return undefined;
+        this.learner = null;
+        if (this.usable(this.leader)) this.seek(learner.from);
+        return duration;
+      }).finally(() => { if (this.learning === learning) this.learning = null; });
+      this.learning = learning;
     }
     return this.learning;
   }
 
-  async learn() {
+  stopLearning() {
+    if (!this.learner) return;
+    this.learner = null;
+    this.frameWaiters.forEach(waiter => waiter.resolve(null));
+    this.frameWaiters = [];
+  }
+
+  // ... again when people went elsewhere meanwhile. Not while it plays: we learn it then
+  async learnFrames() {
+    for (let i = 0; i < 5 && this.usable(this.leader) && !this.playing && !this.times?.length && !this.frameDuration; i++)
+      if (await this.learnFrameDuration() !== undefined) return;
+  }
+
+  async learn(learner) {
     const { leader } = this;
     if (typeof leader?.requestVideoFrameCallback !== 'function') return null;
+    const stopped = () => this.learner !== learner;
+    // it's still going where people asked
+    for (let i = 0; i < 10 && !stopped() && (leader.seeking || this.pending.has(leader)); i++) await this.nextFrame();
+    if (stopped()) return null;
     const showing = async time => {
       const frame = this.nextFrame();
       leader.currentTime = time;
       return await frame;
     };
     let shown = this.presented.get(leader)?.mediaTime ?? await showing(leader.currentTime);
-    if (shown === null || this.leader !== leader) return null;
+    if (shown === null || stopped()) return null;
     if (shown < EPSILON) {
       // the first frame: we look further
       shown = await showing(Math.min(0.5, leader.duration / 2));
-      if (!(shown > EPSILON) || this.leader !== leader) return null;
+      if (!(shown > EPSILON) || stopped()) return null;
     }
     const previous = await showing(shown - EPSILON);
-    if (previous === null || !(previous < shown) || this.leader !== leader) return null;
-    this.measure(shown - previous);
+    if (previous === null || !(previous < shown) || stopped()) return null;
+    if (is_time_asked(previous, shown - EPSILON)) await this.learnByPlaying(showing, stopped);
+    else this.measure(shown - previous);
     return this.frameDuration;
+  }
+
+  // The browser only gives the frames' timestamps while playing: we play the first ones, without sound
+  async learnByPlaying(showing, stopped) {
+    const { leader } = this;
+    const { muted } = leader;
+    await showing(0);
+    if (stopped()) return;
+    leader.muted = true;
+    this.safePlay(leader);
+    let last = null;
+    for (let i = 0, measured = 0; i < 12 && measured < 4; i++) {
+      if (await this.nextFrame() === null || stopped()) break;
+      const frame = this.presented.get(leader);
+      if (last && frame.presentedFrames - last.presentedFrames === 1) {
+        this.measure(frame.mediaTime - last.mediaTime);
+        measured++;
+      }
+      last = frame;
+    }
+    // people play it now
+    if (this.leader !== leader || !this.playing) leader.pause();
+    leader.muted = muted;
   }
 
   // the timestamp of the next frame the leader presents, null after a while
@@ -563,11 +668,15 @@ export class SyncedPlayback {
   }
 
   // played by something else than us: the browser's menu, media keys, picture-in-picture...
-  onPlayEvent() {
+  onPlayEvent(element) {
+    // paused since
+    if (element.paused) return;
     if (!this.playing && !this.learning) this.play();
   }
 
   onPauseEvent(element) {
+    // plays again since: pausing now would stop the videos for no reason
+    if (!element.paused) return;
     // we pause videos that wait for the other, or that ended before the other
     if (!this.playing || this.buffering || element.ended) return;
     if (element === this.follower && !this.followerCovers(this.time)) return;
@@ -576,8 +685,14 @@ export class SyncedPlayback {
 
   onEnded(element) {
     if (element === this.leader) {
-      if (this.loop && this.playing) {
-        this.seek(0);
+      if (this.stopAt !== null) {
+        // it stops there anyway
+        this.stopAt = null;
+        this.playing = false;
+        this.follower?.pause();
+      } else if (this.loop && this.playing) {
+        // a range at the end of the video: the browser can say it ended before it shows its last frame
+        this.seek(this.range && this.inRange ? this.timeOfFrame(this.range.start) : 0);
         this.resume();
       } else {
         this.playing = false;
@@ -605,7 +720,53 @@ export class SyncedPlayback {
 
   setLoop(loop) {
     this.loop = loop;
+    if (!loop) this.range = null;
     this.emit();
+  }
+
+  // Loop on some frames ({ start, end }, included), or on the whole video (null). Doesn't move: see loopOver
+  setRange(range) {
+    this.range = range;
+    this.inRange = this.isInRange(this.time);
+    if (range) this.loop = true;
+    this.emit();
+  }
+
+  // Play some frames again and again, from their start
+  loopOver(range) {
+    this.setRange(range);
+    this.seek(this.timeOfFrame(range.start));
+    this.play();
+  }
+
+  // Play some frames ({ start, end }, included) once: it stops on the last one
+  playOnce(range) {
+    this.seek(this.timeOfFrame(range.start));
+    this.play();
+    this.stopAt = range.end;
+  }
+
+  isInRange(time) {
+    const { range } = this;
+    const frame = range ? this.frameAt(time) : null;
+    return frame !== null && frame >= range.start && frame <= range.end;
+  }
+
+  // Called with each frame shown: at the last one of the range, or after it when the browser skipped it, back to the first.
+  // The last one stays on screen while the videos seek.
+  loopRange(time) {
+    if (this.stopAt !== null) {
+      const last = this.stopAt;
+      const frame = this.playing && this.target === null ? this.frameAt(time) : null;
+      if (frame !== null && frame >= last) this.seekFrame(last);
+      return;
+    }
+    if (!this.range || !this.loop || !this.playing || this.target !== null) return;
+    const frame = this.frameAt(time);
+    if (this.inRange && frame !== null && frame >= this.range.end) {
+      this.seek(this.timeOfFrame(this.range.start));
+      this.resume();
+    } else this.inRange = this.isInRange(time);
   }
 
   setMuted(muted) {
@@ -631,6 +792,7 @@ export class SyncedPlayback {
       buffering: this.buffering,
       rate: this.rate,
       loop: this.loop,
+      range: this.range,
       muted: this.muted,
       error: this.error,
       frameDuration,

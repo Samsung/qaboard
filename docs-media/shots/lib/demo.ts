@@ -1,5 +1,5 @@
 // Facts about the restored demo snapshot (examples/README.md), and URL builders matching the web app's routes
-// (webapp/src/routes.js) and query parameters (webapp/src/defaults.js, webapp/src/actions/selected.js).
+// (webapp/src/routing/routes.js) and query parameters (webapp/src/defaults.js, webapp/src/actions/selected.js).
 import { createHash } from 'node:crypto';
 import type { APIRequestContext } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
@@ -9,7 +9,7 @@ import { REPO_ROOT } from './ids';
 
 export type ProjectKey = 'image-quality' | 'serving-latency' | 'detection-eval' | 'robotics-3d' | 'agent-evals'
   | 'software-quality';
-// The app's `selected_views` values: their older ids, which webapp/src/views.js still reads (normalize_view)
+// The app's `selected_views` values: their older ids, which webapp/src/routing/views.js still reads (normalize_view)
 export type View = 'summary' | 'table-kpi' | 'table-compare' | 'output-list' | 'bit_accuracy' | 'logs'
   | 'parameters' | 'groups' | 'tuning' | 'optimization';
 

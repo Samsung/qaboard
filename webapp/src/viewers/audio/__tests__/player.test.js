@@ -1,6 +1,6 @@
 // Playback and decoding with a fake Web Audio API: jsdom has none. Run with: cd webapp && npm test -- --run src/viewers/audio
 import { createPlayer } from '../player';
-import { cachedTrack, decodeAudio, MAX_CACHED_SAMPLES } from '../tracks';
+import { cachedTrack, decodeAudio, loadTrack, MAX_CACHED_SAMPLES } from '../tracks';
 import { encodeWav } from '../wav';
 
 class FakeBuffer {
@@ -80,6 +80,26 @@ describe('the audio player', () => {
     expect(created.sources.map(source => [source.loopStart, source.loopEnd])).toEqual([[1.5, 1.8], [1.5, 1.8]]);
     player.dispose();
   });
+
+  it('plays a region once: it stops at its end, and goes on from there', async () => {
+    const player = createPlayer({ new: track(2) });
+    player.setLoop({ start: 0, end: 0.5 });
+    await player.playOnce({ start: 1, end: 1.5 });
+    const context = contexts.at(-1);
+    expect(created.sources.at(-1).loop).toBe(false);
+    context.currentTime += 0.4;
+    expect(player.time()).toBeCloseTo(1.4, 1);
+    expect(player.playing).toBe(true);
+    context.currentTime += 0.2;
+    player.time();
+    expect(player.playing).toBe(false);
+    expect(player.time()).toBeCloseTo(1.5);
+    await player.play();
+    context.currentTime += 0.2;
+    player.time();
+    expect(player.playing).toBe(true);
+    player.dispose();
+  });
 });
 
 describe('decoding', () => {
@@ -91,6 +111,15 @@ describe('decoding', () => {
     expect(result.channels[0]).not.toBe(decoded.data[0]);
     expect(Array.from(result.channels[0])).toEqual(Array.from(decoded.data[0]));
     expect(result.buffer).toBeUndefined();
+  });
+
+  it('reads a data: URL without a request: pages may play it that may not fetch it', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const wav = new Uint8Array(encodeWav([new Float32Array([0, 0.5, -0.5])], 8000));
+    const track = await loadTrack(`data:audio/wav;base64,${btoa(String.fromCharCode(...wav))}`);
+    expect(track.channels[0]).toHaveLength(3);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('keeps about 100 MB of decoded tracks', async () => {

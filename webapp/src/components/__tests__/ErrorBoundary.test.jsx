@@ -3,9 +3,9 @@ import { useState } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 
 const analytics = vi.hoisted(() => ({ captureException: vi.fn(() => 'abc123') }));
-vi.mock('../../analytics', () => analytics);
+vi.mock('../../telemetry/analytics', () => analytics);
 const errors = vi.hoisted(() => ({ reloadForNewVersion: vi.fn(() => true) }));
-vi.mock('../../errors', async importOriginal => ({ ...await importOriginal(), ...errors }));
+vi.mock('../../feedback/errors', async importOriginal => ({ ...await importOriginal(), ...errors }));
 
 import { ErrorBoundary } from '../ErrorBoundary';
 

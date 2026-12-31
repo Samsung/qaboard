@@ -2,8 +2,8 @@
 // `qa batch --params` and POST /api/v1/tests/params (qaboard/params_contract.py).
 // The answer has one list per configuration of the batch's tests; the form shows one catalog, merged by key.
 import { check_value } from './values';
+import { plural } from '../../utils/plural';
 
-const plural = (n, word, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export const no_catalog = { available: false, params: new Map(), total_tests: 0, configurations: [], warnings: [], errors: [] };

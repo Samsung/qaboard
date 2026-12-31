@@ -39,14 +39,18 @@ def pytest_configure():
     backend_mod = types.ModuleType('backend')
     backend_mod.__path__ = [inner_backend_dir]
     backend_mod.__package__ = 'backend'  # Critical for relative imports
-    backend_mod.app = MagicMock()
+    sys.modules['backend'] = backend_mod
+
+    # Mock 'backend.flask_app': the real one writes a secret key in the data folder
+    flask_app_mod = types.ModuleType('backend.flask_app')
+    flask_app_mod.app = MagicMock()
     # a real one: it signs what's cached when Redis runs (backend/cache_values.py), and a mock's attribute doesn't
     # survive being patched
-    backend_mod.app.secret_key = 'a-secret-key-for-the-tests'
-    backend_mod.db_session = MagicMock()
+    flask_app_mod.app.secret_key = 'a-secret-key-for-the-tests'
     # Keep backend app routes to test them (@app.route)
-    backend_mod.app.route = lambda *args, **kwargs: lambda f: f
-    sys.modules['backend'] = backend_mod
+    flask_app_mod.app.route = lambda *args, **kwargs: lambda f: f
+    sys.modules['backend.flask_app'] = flask_app_mod
+    backend_mod.flask_app = flask_app_mod
 
     # Mock 'backend.api' namespace
     api_mod = types.ModuleType('backend.api')
@@ -114,14 +118,17 @@ def pytest_configure():
         setattr(models_mod, name, MagicMock())
     models_mod.batches_stats = MagicMock()
     models_mod.outputs_of_batches = MagicMock()
+    models_mod.load_data = MagicMock(return_value={})
     models_mod.BatchNotification = MagicMock()
     models_mod.UsageEvent = MagicMock()
-    for name in ('InputProject', 'Collection', 'CollectionVersion', 'CollectionMember', 'CollectionFavorite', 'CollectionPin'):
+    for name in ('InputProject', 'Collection', 'CollectionVersion', 'CollectionMember', 'CollectionFavorite', 'CollectionPin',
+                 'AnnotationSet', 'Annotation', 'AnnotationChange'):
         setattr(models_mod, name, MagicMock())
     sys.modules['backend.models'] = models_mod
     # Mock 'backend.database': the real one connects when it's imported
     database_mod = types.ModuleType('backend.database')
-    database_mod.db_session = backend_mod.db_session
+    database_mod.db_session = MagicMock()
+    database_mod.condition = lambda column: column
     database_mod.end_transaction = lambda session: session.commit()
     sys.modules['backend.database'] = database_mod
     sys.modules['backend.backend'] = types.ModuleType('backend.backend')
@@ -130,6 +137,7 @@ def pytest_configure():
     sa_mod = sys.modules.setdefault('sqlalchemy', types.ModuleType('sqlalchemy'))
     sa_orm = sys.modules.setdefault('sqlalchemy.orm', types.ModuleType('sqlalchemy.orm'))
     sa_orm.selectinload = MagicMock()
+    sa_orm.defer = MagicMock()
     if not hasattr(sa_orm, 'object_session'):
         sa_orm.object_session = MagicMock(return_value=None)
     if not hasattr(sa_mod, 'or_'):

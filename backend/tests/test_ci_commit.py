@@ -39,8 +39,10 @@ def ci_commit_model(monkeypatch):
   monkeypatch.setitem(sys.modules, 'sqlalchemy.exc', sa_exc)
 
   models = sys.modules['backend.models']
-  monkeypatch.setattr(models, 'Base', object, raising=False)
+  monkeypatch.setattr(sys.modules['backend.database'], 'Base', object, raising=False)
   monkeypatch.setattr(models, 'Project', MagicMock())
+  for name in ('Batch', 'Output'):
+    monkeypatch.setitem(sys.modules, f'backend.models.{name}', models)
   monkeypatch.setattr(models, 'no_stats', {}, raising=False)
 
   path = Path(__file__).parent.parent / "backend" / "models" / "CiCommit.py"
@@ -212,13 +214,13 @@ def test_to_dict_branch(ci_commit_model, branch, expected):
 
 @pytest.fixture
 def api(monkeypatch):
-  """Loads the real backend/api/api.py"""
+  """Loads the real backend/api/commit_lists.py"""
   for name in ('func', 'and_', 'asc', 'or_', 'text'):
     monkeypatch.setattr(sys.modules['sqlalchemy'], name, MagicMock(), raising=False)
   sa_sql = types.ModuleType('sqlalchemy.sql')
   sa_sql.label = MagicMock()
   monkeypatch.setitem(sys.modules, 'sqlalchemy.sql', sa_sql)
-  path = Path(__file__).parent.parent / "backend" / "api" / "api.py"
+  path = Path(__file__).parent.parent / "backend" / "api" / "commit_lists.py"
   spec = importlib.util.spec_from_file_location("backend.api._api_branches_under_test", path)
   module = importlib.util.module_from_spec(spec)
   spec.loader.exec_module(module)

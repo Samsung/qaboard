@@ -6,12 +6,12 @@ import { useQuery } from "@tanstack/react-query";
 import { AnchorButton, Button, Classes, HTMLTable, Intent, Tag, Tooltip } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { Loading } from "../components/states";
 import { UserAvatar } from "../components/avatars";
 import { Time } from "../settings/format";
 import { formatNumber } from "../activity/format";
-import { project_url } from "../selection";
+import { project_url } from "../routing/selection";
 import { copyWithToast } from "../utils/clipboard";
 import { AdminError } from "./states";
 import { usageActivitiesQuery, usagePeopleQuery, usageUsersQuery, usageCsvUrl } from "./api";

@@ -4,8 +4,9 @@
 import { Fragment, useState } from "react";
 import { Button, Classes, Tooltip } from "@blueprintjs/core";
 
+import { LINES } from "../../image-viewer/layers";
 import { useMediaContext } from "./context";
-import { LABEL_TEXT_COLOR, boxInPixels, boxLabel, filterBoxes, labelColor, matchItem, sampleKeys, validBoxes } from "./media";
+import { LABEL_TEXT_COLOR, boxInPixels, boxLabel, filterBoxes, boxColor, matchItem, referenceFilters, sampleKeys, validBoxes } from "./media";
 
 const SHOWN_AT_FIRST = 48;
 const GAP = 10;
@@ -49,12 +50,14 @@ const labelChips = (boxes, width, height, slot) => {
       const top = Math.max(0, Math.min(slot.height - CHIP_HEIGHT, oy + y * scale - CHIP_HEIGHT));
       const overlaps = placed.some(p => left < p.left + p.w && p.left < left + w && top < p.top + CHIP_HEIGHT && p.top < top + CHIP_HEIGHT);
       if (!overlaps) placed.push({ left, top, w });
-      return { key: i, text, left, top, overlaps, color: labelColor(box.label) };
+      return { key: i, text, left, top, overlaps, color: boxColor(box) };
     });
 };
 
+// annotations: size => regions to draw over the image, in its pixels (cardLayers.js)
+// onShowHidden: when people hid some of its boxes, the image says it (whatever `badges`), and a click shows them
 // badges: say how many boxes the image has (when images don't all have the same number: BoxControls says it otherwise)
-export const Thumbnail = ({ src, item, size = 150, label, color, selected, filters, onClick, title, badges = false }) => {
+export const Thumbnail = ({ src, item, size = 150, label, color, selected, filters, annotations, onClick, onShowHidden, title, badges = false }) => {
   const [natural, setNatural] = useState(null);
   const width = item.width ?? natural?.width;
   const height = item.height ?? natural?.height;
@@ -62,7 +65,8 @@ export const Thumbnail = ({ src, item, size = 150, label, color, selected, filte
   const boxes = filterBoxes(all_boxes, filters);
   const slot = slotSize(item, natural, size);
   const measured = width > 0 && height > 0;
-  return <button
+  const nb_hidden = all_boxes.length - boxes.length;
+  const button = <button
     type="button"
     onClick={onClick}
     title={title}
@@ -82,8 +86,13 @@ export const Thumbnail = ({ src, item, size = 150, label, color, selected, filte
     {measured && boxes.length > 0 && <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMidYMid meet" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}>
       {boxes.map((box, i) => {
         const { x, y, w, h } = boxInPixels(box, width, height);
-        return <rect key={i} x={x} y={y} width={w} height={h} fill="none" stroke={labelColor(box.label)} strokeWidth={1.5} vectorEffect="non-scaling-stroke" strokeDasharray={box.group === 'ground_truth' ? '3 2' : undefined}/>;
+        return <rect key={i} x={x} y={y} width={w} height={h} fill="none" stroke={boxColor(box)} strokeWidth={1.5} vectorEffect="non-scaling-stroke" strokeDasharray={box.group === 'ground_truth' ? '3 2' : undefined}/>;
       })}
+    </svg>}
+    {measured && annotations && <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMidYMid meet" className="qa-media-annotations">
+      {annotations({ width, height }).map((region, i) => <rect
+        key={i} x={region.x} y={region.y} width={region.w} height={region.h} fill="none" stroke={region.color} strokeWidth={1.75} vectorEffect="non-scaling-stroke" strokeDasharray={LINES[region.line]}
+      />)}
     </svg>}
     {measured && size >= CHIPS_FROM && labelChips(boxes, width, height, slot).map(chip => <span
       key={chip.key}
@@ -92,10 +101,16 @@ export const Thumbnail = ({ src, item, size = 150, label, color, selected, filte
       style={{ left: chip.left, top: chip.top, height: CHIP_HEIGHT, lineHeight: `${CHIP_HEIGHT}px`, background: chip.color, color: LABEL_TEXT_COLOR }}
     >{chip.text}</span>)}
     {label && <span style={{ position: 'absolute', left: 3, bottom: 3, fontSize: 10, lineHeight: '14px', padding: '0 4px', borderRadius: 2, background: color ?? 'rgba(0,0,0,0.6)', color: 'white', maxWidth: '60%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>}
-    {badges && all_boxes.length > 0 && <span data-testid="box-badge" style={{ position: 'absolute', right: 3, bottom: 3, fontSize: 10, lineHeight: '14px', padding: '0 4px', borderRadius: 2, background: 'rgba(0,0,0,0.6)', color: 'white' }}>
-      {boxes.length}{boxes.length !== all_boxes.length && `/${all_boxes.length}`} ▢
+    {badges && nb_hidden === 0 && boxes.length > 0 && <span data-testid="box-badge" style={{ position: 'absolute', right: 3, bottom: 3, fontSize: 10, lineHeight: '14px', padding: '0 4px', borderRadius: 2, background: 'rgba(0,0,0,0.6)', color: 'white' }}>
+      {boxes.length} ▢
     </span>}
   </button>;
+  return <div style={{ position: 'relative', width: slot.width, height: slot.height }}>
+    {button}
+    {nb_hidden > 0 && <button type="button" className="qa-media-hidden-badge" data-testid="box-badge" onClick={onShowHidden} title={`${boxes.length} of ${all_boxes.length} boxes shown: you hid the others. Click to show them`}>
+      {nb_hidden} hidden
+    </button>}
+  </div>;
 };
 
 // A placeholder of the same size when the reference has no such sample
@@ -108,7 +123,7 @@ const Missing = ({ size, item, text }) => {
 // focused: the sampleKey users are on. flip: null for new over reference, else 'new' or 'reference', the one shown in a
 // single spot per sample: space flips them in place, like the image viewer. width: the room there is.
 // expanded: { sample, content }: what to show under the row of a sample (the image viewer, the evolution strip)
-const ImageGrid = ({ items_new, items_ref, output_new, output_ref, names, colors, size: wanted_size, width = 800, filters, focused, flip = null, onOpen, onEvolution, side_by_side_room = false, badges = true, expanded = null }) => {
+const ImageGrid = ({ items_new, items_ref, output_new, output_ref, names, colors, size: wanted_size, width = 800, filters, annotations_on, focused, flip = null, onOpen, onShowHidden, onEvolution, side_by_side_room = false, badges = true, expanded = null }) => {
   const { fileUrl } = useMediaContext();
   const [show_all, setShowAll] = useState(false);
   const shown = show_all ? items_new : items_new.slice(0, SHOWN_AT_FIRST);
@@ -128,9 +143,9 @@ const ImageGrid = ({ items_new, items_ref, output_new, output_ref, names, colors
         const is_focused = focused === key;
         // flipping: the same spot, a button whose image changes (the focus stays on it)
         const sides = [
-          (!flipping || flip === 'new') && <Thumbnail key="new" src={fileUrl(output_new, item.path)} item={item} size={size} label={items_ref ? names.new : undefined} color={colors.new} selected={is_focused} filters={filters} badges={badges} onClick={() => onOpen(key)}/>,
+          (!flipping || flip === 'new') && <Thumbnail key="new" src={fileUrl(output_new, item.path)} item={item} size={size} label={items_ref ? names.new : undefined} color={colors.new} selected={is_focused} filters={filters} annotations={annotations_on?.(output_new)} badges={badges} onShowHidden={onShowHidden} onClick={() => onOpen(key)}/>,
           items_ref && (!flipping || flip === 'reference') && (ref
-            ? <Thumbnail key={flipping ? 'new' : 'ref'} src={fileUrl(output_ref, ref.path)} item={ref} size={size} label={names.reference} color={colors.reference} selected={is_focused} filters={filters} badges={badges} onClick={() => onOpen(key)}/>
+            ? <Thumbnail key={flipping ? 'new' : 'ref'} src={fileUrl(output_ref, ref.path)} item={ref} size={size} label={names.reference} color={colors.reference} selected={is_focused} filters={referenceFilters(filters)} annotations={annotations_on?.(output_ref)} badges={badges} onShowHidden={onShowHidden} onClick={() => onOpen(key)}/>
             : <Missing key="ref" size={size} item={item} text={`Not in ${names.reference}`}/>),
         ].filter(Boolean);
         const caption = item.caption ?? item.id ?? `#${item.index ?? 0}`;

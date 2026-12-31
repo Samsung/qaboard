@@ -5,8 +5,8 @@
 import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { history, RouteMatch, matchRoutes } from '../../router';
-import { app_routes, matchAppRoute } from '../../routes';
+import { history, RouteMatch, matchRoutes } from '../../routing/router';
+import { app_routes, matchAppRoute } from '../../routing/routes';
 import { AdminPage } from '../AdminPage';
 import { Storage } from '../Storage';
 import { Jobs } from '../Jobs';

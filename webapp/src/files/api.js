@@ -92,7 +92,7 @@ export const fetchRun = async (path, { signal } = {}) => {
   return (await response.json()).run ?? null
 }
 
-// The agents that run the project's batches and redos where the server starts none (batchRules.js situation_of). As
+// The agents that run the project's batches and redos where the server starts none (batches/batchRules.js situation_of). As
 // `loading` when we can't know: the server says no if it must
 export const agents_unknown = { loading: true }
 export const fetchAgents = project => fetchJson(`/api/v1/agents?project=${encodeURIComponent(project)}`)

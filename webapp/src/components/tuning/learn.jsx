@@ -3,7 +3,7 @@
 import { Button, Classes, PopoverNext } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { useSiteConfig } from "../../hooks";
+import { useSiteConfig } from "../../hooks/server";
 
 const Content = styled.div`
   padding: 14px 16px;

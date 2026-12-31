@@ -291,7 +291,7 @@ clip('tuning/launch-to-analysis', {
     await ui.click(picker);
     await ui.click(page.locator('.bp6-popover .bp6-menu-item', { hasText: EXPERIMENT }).first());
     await ui.caption('Its Tuning analysis compares the runs');
-    // the sidebar's item (webapp/src/views.js)
+    // the sidebar's item (webapp/src/routing/views.js)
     await ui.click(page.getByText(/^Tuning analysis$/i).first());
     // from its title: the page kept the form's scroll
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -341,21 +341,23 @@ const SL = 'serving-latency';
 // A section of the report of a batch that tried several parameters (webapp/src/components/tuning/TuningReport.jsx)
 const tradeoffs = (page: Page) => page.getByTestId('tradeoffs');
 
-// Hovers the point of a Plotly scatter whose hover text has all these strings in it
+// Hovers the point of a Plotly plot whose hover text has all these strings in it, in any of its traces
 async function hoverPointWith(ui: Ui, plot: Locator, texts: string[]) {
   await ui.plots();
   const position = await plot.evaluate((gd, texts) => {
     const { data, _fullLayout: layout } = gd as unknown as {
-      data: Array<{ x: number[]; y: number[]; text: string[] }>;
+      data: Array<{ x: number[]; y: number[]; hovertext?: string[] }>;
       _fullLayout: { xaxis: { _offset: number; d2p(v: number): number }; yaxis: { _offset: number; d2p(v: number): number } };
     };
-    const { x, y, text } = data[0];
-    const at = (i: number) => ({ x: layout.xaxis._offset + layout.xaxis.d2p(x[i]), y: layout.yaxis._offset + layout.yaxis.d2p(y[i]) });
-    const i = text.findIndex(t => texts.every(s => t.includes(s)));
-    if (i < 0) throw new Error(`no point with ${texts.join(', ')} in ${text.join(' | ')}`);
+    // the traces with a hover text for each point: the best trade-offs and the others, not the star over the best
+    const points = data.flatMap(({ x, y, hovertext }) => Array.isArray(hovertext) ? hovertext.map((text, i) => ({ x: x[i], y: y[i], text })) : []);
+    const at = (i: number) => ({ x: layout.xaxis._offset + layout.xaxis.d2p(points[i].x), y: layout.yaxis._offset + layout.yaxis.d2p(points[i].y) });
+    // whole lines: "max_batch: 1" isn't "max_batch: 16"
+    const i = points.findIndex(p => texts.every(s => p.text.split('<br>').includes(s)));
+    if (i < 0) throw new Error(`no point with ${texts.join(', ')} in ${points.map(p => p.text).join(' | ')}`);
     // Plotly hovers the closest point: when another one almost overlaps it, aim a few pixels away from that one
     const point = at(i);
-    const others = x.map((_, j) => at(j)).filter((_, j) => j !== i);
+    const others = points.map((_, j) => at(j)).filter((_, j) => j !== i);
     const closest = others.sort((a, b) => Math.hypot(a.x - point.x, a.y - point.y) - Math.hypot(b.x - point.x, b.y - point.y))[0];
     const distance = closest ? Math.hypot(closest.x - point.x, closest.y - point.y) : Infinity;
     if (distance < 12) {

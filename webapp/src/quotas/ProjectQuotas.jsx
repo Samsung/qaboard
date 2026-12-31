@@ -5,8 +5,8 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Card, Classes, HTMLTable, InputGroup, Intent, SegmentedControl, Tag } from "@blueprintjs/core";
 
-import { Link } from "../router";
-import { useSiteConfig } from "../hooks";
+import { Link } from "../routing/router";
+import { useSiteConfig } from "../hooks/server";
 import { Loading, QueryError } from "../components/states";
 import { docsUrl } from "../admin/settings/SettingRow";
 import { formatBytes } from "../storage/format";

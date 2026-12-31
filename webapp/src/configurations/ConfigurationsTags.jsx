@@ -19,11 +19,12 @@ import {
 import { copyWithToast } from "../utils/clipboard";
 import { LazyPopover, LazyTooltip } from "../components/LazyPopover";
 import { usePrefsStore } from "../stores/prefs";
-import { useSelected, updateSelected } from "../selection";
+import { useSelected, updateSelected } from "../routing/selection";
 import { prefill_form } from "../components/tuning/prefill";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { model_from_values } from "../components/tuning/model";
-import { run_tokens, reference_tokens, diff_tokens, count_changes, string_change, change_key, format_value, value_separator, is_hidden } from "./tokens";
+import { run_tokens, reference_tokens, diff_tokens, count_changes, string_change, change_key, format_value, value_separator, is_hidden, own_parameters, without_annotations } from "./tokens";
+import { plural } from "../utils/plural";
 
 
 // What all the runs on the page share (see shared_configuration), null when we show a single run
@@ -39,7 +40,7 @@ export const tuning_format = items => {
   const merged = {};
   items.forEach(config => {
     if (typeof config === 'object' && config !== null) {
-      Object.entries(config)
+      Object.entries(own_parameters(config))
         .filter(([k, v]) => !is_hidden(k, v))
         .forEach(([key, value]) => {
           // numeric vectors would be read as a list of values to try
@@ -52,13 +53,13 @@ export const tuning_format = items => {
 
 const shell_quote = text => /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`;
 // The options of `qa` that run with these settings, e.g. -c base -c '{"gain": 4}' --tuning '{"nr": 2}'
+// Not the annotations its batch asked for: `qa batch` gives them
 export const qa_options = (configurations, tuning) => [
   ...(configurations ?? []).map(c => `-c ${shell_quote(typeof c === 'string' ? c : JSON.stringify(c))}`),
-  ...(has_tuning(tuning) ? [`--tuning ${shell_quote(JSON.stringify(tuning))}`] : []),
+  ...(has_tuning(without_annotations(tuning)) ? [`--tuning ${shell_quote(JSON.stringify(without_annotations(tuning)))}`] : []),
 ].join(' ');
 
 const has_tuning = tuning => !!tuning && Object.keys(tuning).length > 0;
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // How much of long settings we show (see can_shorten)
 const max_text_length = 60;
 // a changed string shows this much around the change, and a changed value a little less: its key comes first
@@ -69,7 +70,7 @@ const max_change_length = 24;
 const shorten = (text, n = max_text_length) => text.length > n ? `${text.slice(0, n - 1)}…` : text;
 const shorten_start = (text, n = max_context_length) => text.length > n ? `…${text.slice(-(n - 4))}` : text;
 const shorten_end = (text, n = max_context_length) => text.length > n ? `${text.slice(0, n - 4)}…` : text;
-export const setting_text = token => token.kind === 'param' ? `${token.key}: ${token.display}` : token.text;
+export const setting_text = token => token.kind === 'param' ? `${token.name ?? token.key}: ${token.display}` : token.text;
 // "isp.nr.strength": 2 as {"isp": {"nr": {"strength": 2}}}, "layers[1].type" as {"layers": [null, {"type": ...}]}
 const setting_json = token => {
   const path = token.key.split(/\.|(?=\[)/).map(part => part.startsWith('[') ? Number(part.slice(1, -1)) : part);
@@ -130,7 +131,7 @@ const TuningMark = () => <Icon icon="wrench" size={10} title="Tuning parameter" 
 
 // "isp.awb.gain": the path is lighter than the key
 const Key = ({ token }) => {
-  const name = token.key;
+  const name = token.name ?? token.key;
   const dot = name.lastIndexOf('.');
   return <>
     {token.source === 'tuning' && <TuningMark />}
@@ -226,15 +227,16 @@ const explanation_of = ({ d, shared, elided, shortened }) => {
   const tuning = token.source === 'tuning';
   // shortened: the full text
   const long = shortened && (elided || token.display.length > max_value_length || (ref?.display.length ?? 0) > max_value_length);
-  if (!status && !long && !tuning) return null;
-  return { status, tuning, long };
+  const annotations = token.source === 'annotations';
+  if (!status && !long && !tuning && !annotations) return null;
+  return { status, tuning, annotations, long };
 };
 const Explanation = ({ d, shared, elided }) => {
   const { op, token, ref } = d;
   const shortened = useShortenLongSettings();
   const explanation = explanation_of({ d, shared, elided, shortened });
   if (!explanation) return null;
-  const { status, tuning, long } = explanation;
+  const { status, tuning, annotations, long } = explanation;
   return <div style={{ padding: '6px 8px', maxWidth: 420 }}>
     {status && <p style={{ margin: 0 }}>
       <Icon icon={status[1]} intent={status[0]} size={12} style={{ marginRight: 5 }} />
@@ -242,6 +244,9 @@ const Explanation = ({ d, shared, elided }) => {
     </p>}
     {tuning && <p className={Classes.TEXT_MUTED} style={{ margin: status ? '4px 0 0 0' : 0 }}>
       <TuningMark />Tuning parameter (<code>qa --tuning</code>): applied after the configuration.
+    </p>}
+    {annotations && <p className={Classes.TEXT_MUTED} style={{ margin: status ? '4px 0 0 0' : 0 }}>
+      The annotations its batch gives its runs: sets, then labels.
     </p>}
     {(op === 'changed' || long) && <table className={Classes.MONOSPACE_TEXT} style={{ fontSize: 12, marginTop: 4, borderSpacing: '6px 2px' }}>
       <tbody>
@@ -281,7 +286,7 @@ const CopyAllItems = ({ configurations, tuning }) => {
       onClick={() => copyWithToast(search_space, { what: 'the tuning search space' })}
     />}
     {/* outside the app's pages (e.g. a playground) there is no project to fill the form of */}
-    {has_tuning(tuning) && <ErrorBoundary name="run-on-more-tests" fallback={() => null}><RunOnMoreTests tuning={tuning}/></ErrorBoundary>}
+    {has_tuning(own_parameters(tuning)) && <ErrorBoundary name="run-on-more-tests" fallback={() => null}><RunOnMoreTests tuning={tuning}/></ErrorBoundary>}
   </>;
 };
 
@@ -295,7 +300,7 @@ const RunOnMoreTests = ({ tuning }) => {
     text="Run these parameters on more tests…"
     title="Opens Run tests / tuning with them as the values to try: choose the tests, change values, start"
     onClick={() => {
-      updateTuning(project, prefill_form({ model: model_from_values(tuning), search_type: 'grid' }));
+      updateTuning(project, prefill_form({ model: model_from_values(own_parameters(tuning)), search_type: 'grid' }));
       updateSelected({ selected_views: 'tuning' });
     }}
   />;

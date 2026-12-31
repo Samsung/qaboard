@@ -21,7 +21,8 @@ try:
   from onelogin.saml2.auth import OneLogin_Saml2_Auth
 except Exception as e:
   logger.warning("SAML sign-in is unavailable: could not import onelogin.saml2: %s", e)
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import User
 from ..settings import setting, env_list
 from ..audit import audit
@@ -660,11 +661,12 @@ def ingest_access(project_id: Optional[str], require_token: bool = False):
   `submitted_by` says who really sent them (a token's user), None for unverified results.
   With ingest.auth "off" or "warn" we accept unverified results, and the X-QABoard-Warning header tells the CLI why.
   `require_token`: for endpoints without legacy anonymous clients, a token with the ingest scope is needed whatever ingest.auth says.
-  The same when inputs are shared per namespace (inputs.shared_by, backend/input_scopes.py).
+  The same when inputs are shared per namespace (inputs.shared_by, backend/inputs/scopes.py).
   Results for a project that doesn't exist create it, if projects.create allows the sender (backend/projects.py):
   else they're refused, whatever ingest.auth says. Archived projects refuse results.
   """
-  from .. import projects, input_scopes
+  from .. import projects
+  from ..inputs import scopes as input_scopes
   # inputs shared per namespace: anonymous results could name any project, hence any namespace's inputs
   mode = 'token' if require_token or input_scopes.per_namespace() else setting('ingest.auth')
   actor = g.get('actor')

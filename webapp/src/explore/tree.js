@@ -1,7 +1,7 @@
 // Explore's tree of projects. Project ids are paths ("group/repo/sub/dir", see the monorepo docs): projects go under
 // their closest ancestor project, or under a group for a prefix several projects share without a project of its own.
 // Quiet projects (only the CI ran them lately, e.g. subprojects whose tests nobody looks at) fade into "N quiet projects".
-import { match_query } from "../utils";
+import { match_query } from "../utils/runFilters";
 
 export const quiet_after_days = 90;
 const day_ms = 24 * 3600 * 1000;
@@ -108,6 +108,10 @@ export function build_tree(projects, { favorites = {}, now = Date.now() } = {}) 
   return { nodes: top.filter(n => !n.quiet), quiet_nodes: top.filter(n => n.quiet) };
 }
 
+// Whether a path is a group: projects are below it, and none that we know has this id. Its pages are the group's (GroupPage.jsx)
+export const is_group = (path, projects) => !!path && !!projects && !projects[path]
+  && Object.keys(projects).some(id => id.startsWith(`${path}/`));
+
 // How many projects are in those nodes, them included
 export const count_projects = nodes => nodes.reduce((n, node) => n + node.nb_projects + (node.project ? 1 : 0), 0);
 
@@ -120,13 +124,16 @@ export const flat_node = (id, project, { favorites = {}, now = Date.now() } = {}
   };
 };
 
-// With a filter: the matching projects, flat, quiet ones included
+// From qaboard.yaml, else from GitHub/GitLab
+export const description_of = project => project?.data?.qatools_config?.project?.description || project?.data?.git?.description;
+
+// With a filter: the projects whose name or description matches, flat, quiet ones included. Matching names come first
 export function filter_projects(projects, query, { favorites = {}, now = Date.now() } = {}) {
   const matcher = match_query(query);
   return Object.entries(projects)
-    .filter(([id]) => matcher(id))
+    .filter(([id, project]) => matcher(`${id} ${description_of(project) ?? ''}`))
     .map(([id, project]) => flat_node(id, project, { favorites, now }))
-    .sort(by_relevance);
+    .sort((a, b) => (matcher(b.id) - matcher(a.id)) || by_relevance(a, b));
 }
 
 // "group/repo/sub" => [{name: "group", path: "group", is_project}, ...], for breadcrumbs

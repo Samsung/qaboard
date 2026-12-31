@@ -2,15 +2,15 @@
 import { QueryClient } from '@tanstack/react-query';
 import { earlyLoad, load_early, page_files } from '../../earlyLoad.js';
 import { anyBatchQuery, commitQuery, projectQuery, siteConfigQuery, userQuery } from '../api/queries';
-import { app_paths, project_routes } from '../route_paths';
-import { matchRoutes } from '../router';
-import { matchAppRoute } from '../routes';
+import { app_paths, project_routes } from '../routing/route_paths';
+import { matchRoutes } from '../routing/router';
+import { matchAppRoute } from '../routing/routes';
 
 const files = { project: ['/assets/home.js'], commits: ['/assets/list.js'], commit: ['/assets/commit.js', '/assets/commit.css'] };
-const hints = url => {
+const hints = (url, vendor = 'Google Inc.') => {
   document.head.replaceChildren();
   const { pathname, search } = new URL(url, 'http://qa');
-  load_early(files, { pathname, search });
+  load_early(files, { pathname, search }, { vendor });
   return [...document.head.querySelectorAll('link')].map(link => ({ rel: link.rel, as: link.getAttribute('as') ?? link.as, href: link.getAttribute('href') }));
 };
 const requests = url => hints(url).filter(hint => hint.as === 'fetch').map(hint => hint.href);
@@ -23,6 +23,11 @@ describe('index.html asks early for', () => {
     expect(pages_files('/group/repo/commits')).toEqual(['/assets/list.js']);
     expect(pages_files('/group/repo/commits/feat/x')).toEqual(['/assets/list.js']);
     expect(hints('/group/repo/commit').map(h => h.href)).toEqual(['/assets/commit.js', '/assets/commit.css', '/api/v1/config', '/api/v1/project?project=group%2Frepo', '/api/v1/commit/?project=group%2Frepo']);
+  });
+
+  test("in Safari, the page's files only: it would ask for the rest twice", () => {
+    expect(hints('/group/repo/commit/0a1b?reference=0c2d', 'Apple Computer, Inc.').map(h => h.href)).toEqual(['/assets/commit.js', '/assets/commit.css']);
+    expect(hints('/group/repo', 'Apple Computer, Inc.').map(h => h.href)).toEqual(['/assets/home.js']);
   });
 
   test('nothing on the other pages', () => {
@@ -132,15 +137,17 @@ test("a page's files are those index.html doesn't load", () => {
 test('index.html only, with a script that runs by itself', () => {
   const { handler } = earlyLoad().transformIndexHtml;
   const chunk = (name, module) => ({ type: 'chunk', fileName: name, imports: ['main.js'], facadeModuleId: `/qa/webapp/${module}` });
-  const bundle = { 'home.js': chunk('home.js', 'src/runs/ProjectHome.jsx'), 'list.js': chunk('list.js', 'src/CiCommitList.jsx'), 'commit.js': chunk('commit.js', 'src/CiCommitResults.jsx'), 'main.js': chunk('main.js', 'src/index.jsx') };
+  const bundle = { 'home.js': chunk('home.js', 'src/runs/ProjectHome.jsx'), 'list.js': chunk('list.js', 'src/commitLists/CiCommitList.jsx'), 'commit.js': chunk('commit.js', 'src/commitPage/CiCommitResults.jsx'), 'main.js': chunk('main.js', 'src/index.jsx') };
   expect(handler('', { path: '/files.html', bundle })).toBeUndefined();
   const html = handler('<title>QA</title><link rel="stylesheet" href="/main.css"><script src="/main.js"></script>', { path: '/index.html', bundle });
   const [, children] = /<script>(.*?)<\/script>/s.exec(html);
   // browsers wait for the stylesheets before a script to run it
   expect(html.indexOf(children)).toBeLessThan(html.indexOf('main.css'));
   window.history.pushState({}, '', '/group/repo/commit/0a1b');
-  // as the browser runs it: without this module
+  // as the browser runs it: without this module. jsdom says it's Safari
+  vi.spyOn(window.navigator, 'vendor', 'get').mockReturnValue('Google Inc.');
   new Function(children)();
+  vi.restoreAllMocks();
   window.history.pushState({}, '', '/');
   expect([...document.head.querySelectorAll('link')].map(link => link.getAttribute('href'))).toEqual(['/commit.js', '/api/v1/config', '/api/v1/project?project=group%2Frepo', '/api/v1/commit/0a1b?project=group%2Frepo', '/api/v1/commit/?project=group%2Frepo']);
 });

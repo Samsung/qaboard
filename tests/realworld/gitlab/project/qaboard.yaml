@@ -1,0 +1,23 @@
+# The project that run.py puts on GitLab: a denoiser whose results are in settings.json, so that a commit can make them worse
+project:
+  name: camera/denoiser
+  description: The checks of tests/realworld/gitlab
+  entrypoint: qa/main.py
+  reference_branch: main
+
+inputs:
+  database: inputs
+  batches: qa/batches.yaml
+
+outputs:
+  metrics: qa/metrics.yaml
+
+gate:
+  rules:
+    - {metric: psnr, max_regression: 1%}
+    - {metric: latency, max_regression: 5%, per_test_max_regression: 15%}
+
+# No `storage`: runs send their files
+runners:
+  local:
+    concurrency: 2

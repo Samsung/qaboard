@@ -4,19 +4,18 @@
 // When the project has none yet: what they're for.
 import { useState } from "react";
 import styled from "styled-components";
-import { DateTime } from "luxon";
 import { Button, Card, Classes, Colors, Icon, InputGroup, Intent, Switch, Tag } from "@blueprintjs/core";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { CodeBlock } from "../components/CodeBlock";
-import { useSelected } from "../selection";
-import { useUser } from "../hooks";
-import { match_query } from "../utils";
-import { usePageTitle, join_title, project_name } from "../pageTitle";
+import { useSelected } from "../routing/selection";
+import { useUser } from "../hooks/server";
+import { match_query } from "../utils/runFilters";
+import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import { usePrefsStore } from "../stores/prefs";
 import {
   organize_collections, collections_tree, collection_path, collection_ref, inputs_path, pretty_name, short_name,
-  creator_name, collection_search_text, python_snippet, yaml_snippet, pin_label, is_pinned,
+  creator_name, collection_search_text, python_snippet, yaml_snippet, pin_label, is_pinned, members_words,
 } from "./api";
 import { useCollections, useCollectionActions } from "./hooks";
 import { collection_icon } from "./CollectionsPanel";
@@ -24,7 +23,7 @@ import { collections_icon } from "./icons";
 import { Page, who_can_create } from "./InputsPage";
 import { ViewError, NonIdealState } from "../components/states";
 import { Callout } from "../components/headings";
-import { toRelative } from '../utils/dates';
+import { relative } from "./dates";
 
 
 const Ways = styled.div`
@@ -92,7 +91,6 @@ export const EmptyCollections = ({ project, inherited = [] }) => <div style={{ m
   </Callout>}
 </div>;
 
-const relative = date => date ? toRelative(DateTime.fromISO(date)) : '';
 // who saved the latest version, else who created it
 const updater_name = c => c?.updated_by?.full_name || c?.updated_by?.user_name || creator_name(c);
 const is_inherited = (c, project) => c.inherited ?? (!!c.project && c.project !== project);
@@ -112,7 +110,7 @@ const Row = ({ project, collection: c, full_name, depth = 0, is_logged, toggleFa
       {!!c.description && <span className={`qa-description ${Classes.TEXT_MUTED}`}>{c.description}</span>}
     </span>
     <span className={`qa-meta ${Classes.TEXT_MUTED}`}>
-      <span><span title="The latest version">@{c.latest_version}</span> · {(c.size ?? 0).toLocaleString('en')} input{c.size === 1 ? '' : 's'}</span>
+      <span><span title="The latest version">@{c.latest_version}</span> · {members_words(c)}</span>
       <span style={{ display: 'block' }}>{[is_pinned(c) && `pinned for ${(c.pinned_for ?? []).map(pin_label).join(', ') || 'your team'}`, updated && `updated ${updated}`].filter(Boolean).join(' · ')}</span>
     </span>
     {is_logged && <Button

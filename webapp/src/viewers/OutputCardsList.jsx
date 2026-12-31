@@ -2,7 +2,9 @@ import { lazy, useContext, useEffect, useMemo, useState } from "react";
 import { useInView } from "react-intersection-observer";
 import { Button, Intent } from "@blueprintjs/core";
 
-import { useSelected, useSides, useUrlText, updateSelected } from "../hooks";
+import { useSelected, updateSelected } from "../routing/selection";
+import { useSides } from "../comparison/useComparison";
+import { useUrlText } from "../hooks/useUrlText";
 import { several_shown } from "../comparison/sides";
 import { BitAccuracyForm, bit_accuracy_url_defaults } from "./bit_accuracy/utils";
 import { OutputCard } from "./OutputCard";
@@ -10,9 +12,9 @@ import { useRunCards } from "./runCards";
 import { explore } from "../components/tuning/explore";
 import { Callout } from "../components/headings";
 import { NonIdealState } from "../components/states";
-import { RunsSection } from "../attention/RunsSection";
+import { RunsSection, RunsSectionHeader } from "../attention/RunsSection";
 import { SectionPosition } from "../attention/SectionPosition";
-import { OpensRunsContext, useShownRuns } from "../currentRun";
+import { OpensRunsContext, useShownRuns } from "../routing/currentRun";
 import { ref } from "../publicIds";
 import { useSections } from "../attention/sections";
 import { RunsLayoutContext, is_dense } from "../layouts/layout";
@@ -30,6 +32,7 @@ const all_at_once = 300;
 const page_size = 100;
 const nb_at_top = 2;
 const no_attention = {};
+const no_ids = new Set();
 
 // top: where the page's fixed headers end, in pixels.
 // sections: the runs' sections (useComparison().grouping), or null for one list. attention: { [id]: attention_of }
@@ -49,6 +52,10 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
     .map(id => [id, new_batch.outputs[id]])
     .filter(([, output]) => output && output.output_type !== "optim_iteration"),
   [new_batch]);
+
+  // What cards say of the commit. Not its batches: they change with each run that finishes, and all the cards would render
+  const { id: commit_id, branch, authored_datetime } = new_commit ?? {};
+  const commit = useMemo(() => commit_id && { id: commit_id, branch, authored_datetime }, [commit_id, branch, authored_datetime]);
 
   const [nb_shown, setNbShown] = useState(all_at_once);
   // the runs of folded sections aren't rendered: they don't count
@@ -75,6 +82,11 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   const layout = useContext(RunsLayoutContext);
   const dense = in_pane && type !== 'bit_accuracy' && !by_parameters && is_dense(layout);
   const shown = (sections ? unfolded.flatMap(section => section.ids) : outputs.map(([id]) => id)).filter(id => by_id.has(id)).map(id => [id, by_id.get(id)]);
+  // The cards people may have used stay when their run isn't shown (a section they fold, a filter they type), put away
+  const [rendered, setRendered] = useState(no_ids);
+  const with_cards = !dense && !explored;
+  const new_cards = with_cards ? shown.slice(0, nb_shown).map(([id]) => id).filter(id => !rendered.has(id)) : [];
+  if (new_cards.length > 0) setRendered(new Set([...rendered, ...new_cards]));
   useShownRuns(has_cards ? shown.map(([, output]) => ref(output)) : null);
   const reveal = id => {
     unfold_for(id);
@@ -82,37 +94,39 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   };
   useRunCards({ outputs, onReveal: reveal, enabled: has_cards });
   if (explored)
-    // loaded on demand: the commit page's boundary (CiCommitResults.jsx) keeps the cards shown until its code is there
+    // loaded on demand: the commit page's boundary (commitPage/CiCommitResults.jsx) keeps the cards shown until its code is there
     return <ParameterCards
       explored={explored}
       ref_batch={ref_batch}
       metrics={metrics}
-      card_props={{ project, config, metrics, commit: new_commit, controls, onControlsChange, type, onRegisterOutputOptions, onToggleDynamicOptionSync, labels }}
+      card_props={{ project, config, metrics, commit, controls, onControlsChange, type, onRegisterOutputOptions, onToggleDynamicOptionSync, labels }}
     />;
-  if (outputs.length === 0) {
-    const is_filtered = !!filter_batch_new && Object.keys(new_batch?.outputs ?? {}).length > 0;
-    return is_filtered
-      ? <NonIdealState
-          icon="filter"
-          title={`No run matches “${filter_batch_new}”`}
-          action={<Button icon="cross" text="Clear the filter" onClick={() => updateSelected({ filter_batch_new: '' }, { replace: true })}/>}
-        />
-      : <NonIdealState icon="inbox" title="No runs in this batch yet" description="Runs appear here once they are uploaded."/>;
-  }
+  const is_empty = outputs.length === 0;
+  const is_filtered = !!filter_batch_new && Object.keys(new_batch?.outputs ?? {}).length > 0;
+  const nothing = is_empty && (is_filtered
+    ? <NonIdealState
+        icon="filter"
+        title={`No run matches “${filter_batch_new}”`}
+        action={<Button icon="cross" text="Clear the filter" onClick={() => updateSelected({ filter_batch_new: '' }, { replace: true })}/>}
+      />
+    : <NonIdealState icon="inbox" title="No runs in this batch yet" description="Runs appear here once they are uploaded."/>);
   const reference = labels?.reference;
   // Those at the top are on screen when the page opens: they don't wait to know it, small, then push the others down
   const at_top = new Set(shown.slice(0, nb_at_top).map(([id]) => id));
-  const card = ([id, output]) => <OutputCard
+  // kind: what its section says changed. A run that finished stays in its section until people reorder them
+  const card = ([id, output], kind, put_away = false) => <OutputCard
     key={id}
-    viewable={at_top.has(id) || undefined}
+    put_away={put_away}
+    viewable={(!put_away && at_top.has(id)) || undefined}
     output_type={output.output_type}
     output_new={output}
     output_ref={ref_batch?.outputs?.[output.reference_id]}
     attention={attention[id]}
+    in_kind={!!kind && kind === attention[id]?.kind}
     project={project}
     config={config}
     metrics={metrics}
-    commit={new_commit}
+    commit={commit}
     controls={controls}
     onControlsChange={onControlsChange}
     type={type}
@@ -128,35 +142,50 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   />;
   // where each unfolded section starts among the cards rendered
   const starts = unfolded.map((_, index) => unfolded.slice(0, index).reduce((total, { ids }) => total + ids.length, 0));
-  const runs_of = (entries, section) => dense ? <RunsList runs={entries} in_kind={!!section?.kind} label={section?.label ?? 'Runs'}/> : entries.map(card);
-  const runs = <>
-    {!sections && <div className="qa-runs-cards">{runs_of(outputs.slice(0, nb_shown))}</div>}
-    {sections?.map(section => {
-      const start = starts[unfolded.indexOf(section)];
-      return <RunsSection
-        key={section.key}
-        section={section}
-        folded={is_folded(section)}
-        onFold={folded => fold(section, folded)}
-        attention={attention}
-        available_metrics={metrics?.available_metrics}
-        reference={reference}
-        versus={versus}
-        position={has_cards && <SectionPosition runs={section.ids.map(id => by_id.get(id)).filter(Boolean).map(ref)} top={top}/>}
-      >
-        {start < nb_shown && runs_of(section.ids.slice(0, nb_shown - start).filter(id => by_id.has(id)).map(id => [id, by_id.get(id)]), section)}
-      </RunsSection>;
-    })}
-  </>;
+  const runs_in = section => section.ids.slice(0, Math.max(0, nb_shown - starts[unfolded.indexOf(section)])).filter(id => by_id.has(id)).map(id => [id, by_id.get(id)]);
+  const header_props = section => ({
+    section,
+    folded: is_folded(section),
+    onFold: folded => fold(section, folded),
+    attention,
+    available_metrics: metrics?.available_metrics,
+    reference,
+    versus,
+    position: has_cards && <SectionPosition runs={section.ids.map(id => by_id.get(id)).filter(Boolean).map(ref)} top={top}/>,
+  });
+  // Tiles and rows: a list per section
+  const lists = () => sections
+    ? sections.map(section => <RunsSection key={section.key} {...header_props(section)}>
+        {!is_folded(section) && <RunsList runs={runs_in(section)} in_kind={!!section.kind} label={section.label}/>}
+      </RunsSection>)
+    : <div className="qa-runs-cards"><RunsList runs={outputs.slice(0, nb_shown)} label="Runs"/></div>;
+  // Cards: one list, with the sections' headers among them. So that cards move, rather than start again, when people sort
+  // or group the runs: they keep their zoom, the options picked in them...
+  const cards = () => {
+    const put_away = ids => ids.filter(id => rendered.has(id)).map(id => card([id, new_batch.outputs[id]], undefined, true));
+    const listed = new Set(sections ? sections.flatMap(section => section.ids) : outputs.map(([id]) => id));
+    return <div className="qa-runs-cards" data-sections={sections ? '' : undefined}>
+      {[
+        ...(sections ?? []).flatMap((section, index) => [
+          <RunsSectionHeader key={`section ${section.key}`} {...header_props(section)} joined={index > 0 && is_folded(section) && is_folded(sections[index - 1])}/>,
+          ...(is_folded(section) ? put_away(section.ids.filter(id => by_id.has(id))) : runs_in(section).map(entry => card(entry, section.kind))),
+        ]),
+        ...(sections ? [] : outputs.slice(0, nb_shown).map(entry => card(entry))),
+        // left out by the filter. Not the runs of another batch, or deleted since
+        ...put_away([...rendered].filter(id => !listed.has(id) && new_batch?.outputs?.[id])),
+      ]}
+    </div>;
+  };
   return (
     <>
+      {nothing}
       {incomplete && <Callout intent={Intent.PRIMARY} icon="info-sign" style={{ marginBottom: '10px' }}>
         <p>
           Runs load as you scroll: the browser's search (Ctrl+F) only finds those loaded.{" "}
           <Button size="small" onClick={() => setNbShown(nb_unfolded)}>Show all {nb_unfolded} runs</Button>
         </p>
       </Callout>}
-      {type === 'bit_accuracy' && <BitAccuracyForm
+      {type === 'bit_accuracy' && !is_empty && <BitAccuracyForm
                                    show_all_files={show_all_files}
                                    hide_runs_without_files={hide_runs_without_files}
                                    expand_all={expand_all}
@@ -168,15 +197,15 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
                                    onShowOptions={onShowFileOptions}
                                   />
       }
-      {dense
+      {dense && !is_empty
         ? <RunsLayout
             {...{ layout, project, attention, metrics, config, controls, onRegisterOutputOptions, labels, ref_batch, top }}
             batch_id={new_batch?.id}
             runs={shown}
             all_runs={outputs}
             onReveal={reveal}
-          >{runs}</RunsLayout>
-        : runs}
+          >{lists()}</RunsLayout>
+        : cards()}
       {incomplete && <div ref={more_ref} style={{ height: '1px' }} />}
     </>
   );

@@ -1,7 +1,7 @@
 // Accessibility: axe on a few key pages, against a mocked API, light and dark. Checks only the rules fixed since
 // November 2026 (docs/todo/webapp.md, "Accessibility"), so that they don't regress; the ones left open there aren't checked.
 // AXE_ALL=1 npm run e2e -- accessibility logs every rule's violations instead, to see what's left.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 import AxeBuilder from '@axe-core/playwright';
 
 const RULES = [
@@ -71,6 +71,11 @@ const api = {
   '/api/v1/commit/new': commits.new,
   '/api/v1/commit/ref': commits.ref,
   '/api/v1/commit': commits.new,
+  '/api/v1/annotation-sets': { can_create: true, sets: [
+    { id: 1, name: 'labels/road-users', description: 'Every car', visibility: 'everyone', project: null, editors: 'creator', mine: true, can_edit: true, can_share: true, archived: false, created_by: { id: 1, user_name: 'alice', full_name: 'Alice' }, count: 12, inputs: 3, elsewhere: 4, changed_at: '2026-09-01T10:00:00Z' },
+    { id: 2, name: 'review/missed', description: '', visibility: 'project', project, editors: 'everyone', mine: false, can_edit: true, can_share: false, archived: false, created_by: { id: 2, user_name: 'bob', full_name: 'Bob' }, count: 0, inputs: 0, elsewhere: 0, changed_at: null },
+  ] },
+  '/api/v1/annotation-sets/1/labels': { labels: [{ label: 'car', count: 12 }] },
   '/api/v1/storage/overview': { updated_at: '2026-09-01T10:00:00Z', totals: { bytes: 2e9, runs: 2, batches: 2, commits: 2, projects: 1 }, projects: [{ project_id: project, bytes: 2e9, runs: 2 }] },
   '/api/v1/admin/projects': {
     updated_at: '2026-09-01T10:00:00Z', totals: { runs: 2, deleted_runs: 6, deleted_percent: 75, bytes: 2e9, deleted_bytes: 2e6, deleted_unmeasured: 1, batches: 2, commits: 2, inputs: 4 },
@@ -121,6 +126,7 @@ const pages = [
   { name: 'commit page', path: `/${project}/commit/new?reference=ref`, ready: page => page.getByText('Release 1.0').first() },
   // the runs' cards, with their metrics' tags
   { name: 'commit page, visualizations', path: `/${project}/commit/new?reference=ref&selected_views=output-list`, ready: page => page.getByText('images/A.png').first() },
+  { name: 'annotations', path: `/${project}/annotations`, header: page => page.getByRole('region', { name: 'Your sets' }), open: page => page.getByRole('button', { name: 'labels/road-users', exact: true }).click(), ready: page => page.getByRole('link', { name: /^car/ }) },
   // tabs whose panel we render. Here next to pickers, which can't be in the tab list (a rule left open elsewhere: an
   // empty list in the header's pickers)
   { name: 'trends', rules: ['aria-required-children'], path: `/${project}/trends`, ready: page => page.getByRole('tabpanel', { name: 'Metrics table' }).getByRole('table').first() },

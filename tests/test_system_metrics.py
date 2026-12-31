@@ -83,7 +83,7 @@ class TestMetricsOfTheRun(unittest.TestCase):
       (project / 'main.py').write_text(f"def run(context):\n  return {returned}\n")
       (project / 'train.py').write_text(f"import qaboard\nwith qaboard.start_run(input='a.txt', output_dir='out') as run:\n  run.log_metrics({returned})\n")
       (project / 'a.txt').write_text('a')
-      env = {**{k: v for k, v in os.environ.items() if not k.startswith('QA')}, 'PYTHONPATH': str(Path(__file__).resolve().parent.parent), 'QA_OFFLINE': '1'}
+      env = {**{k: v for k, v in os.environ.items() if not k.startswith('QA')}, 'PYTHONPATH': str(Path(__file__).resolve().parent.parent), 'QA_OFFLINE': '1', 'QA_NO_CHECK_FOR_UPDATES': '1'}
       done = subprocess.run([sys.executable, *command], cwd=tmp, env=env, capture_output=True, text=True, timeout=60)
       self.assertEqual(done.returncode, 0, done.stderr)
       read = lambda name: json.loads((project / 'out' / name).read_text()) if (project / 'out' / name).exists() else {}

@@ -9,10 +9,10 @@ import { Button, Checkbox, HTMLSelect, InputGroup, PopoverNext, SegmentedControl
 
 import { http } from "../api/http";
 import { fileQuery } from "../api/queries";
-import { is_running } from "../runStatus";
-import { plot_color } from "../sideColors";
-import { useIsDark } from "../theme";
-import { useLabels } from "../hooks";
+import { is_running } from "../runs/runStatus";
+import { plot_color } from "../design/sideColors";
+import { useIsDark } from "../design/theme";
+import { useLabels } from "../comparison/useComparison";
 import { loadable } from "../utils/loadable";
 import { Callout } from "../components/headings";
 import { humanFileSize } from "./bit_accuracy/utils";
@@ -170,7 +170,7 @@ const SignalsViewer = ({ signals: choices, onControlsChange, format, ...props })
       : shown.length === 0 ? <p className={styles.note}>Pick the signals to show.</p>
       : <Curves
           sides={sides} missing={missing} x={axis_name(plot.x)} x_axis={x_axis} columns={shown} plan={plan} log={false} shown_at_first={Infinity}
-          width={fit(px(style?.width, '840'))} room={style?.width ? undefined : room} fit={fit} layout={layout} side_by_side={side_by_side}
+          width={fit(px(style?.width, 840, room))} room={style?.width ? undefined : room} fit={fit} layout={layout} side_by_side={side_by_side}
           project={project} name={name} path={path} config={config} is_dark={is_dark}
         />}
   </div>;

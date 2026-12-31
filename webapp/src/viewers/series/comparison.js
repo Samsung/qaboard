@@ -2,6 +2,7 @@
 // the traces to draw. Pure functions, tested in __tests__/seriesComparison.test.js.
 import { is_curve, plot_axis, smooth, x_values } from './series';
 import { is_hidden } from "../../configurations/tokens";
+import { with_area } from "../../utils/runArea";
 
 // One color per run, or per value of a parameter. Readable on the light and dark themes; runs past the last color
 // start again from the first with dotted lines.
@@ -42,7 +43,7 @@ export const varying_params = outputs => {
 // A short name for each run, with only what tells it apart from the others: its input when runs have several, the
 // names of its configurations that not all share, and its varying parameters. { [id]: label }
 export const run_labels = outputs => {
-  const inputs = new Set(outputs.map(output => output.test_input_path));
+  const inputs = new Set(outputs.map(output => with_area(output.test_input_path, output)));
   const names = outputs.map(output => (output.configurations ?? []).filter(c => typeof c === 'string'));
   const shared = new Set((names[0] ?? []).filter(name => names.every(list => list.includes(name))));
   const varying = varying_params(outputs);
@@ -51,12 +52,12 @@ export const run_labels = outputs => {
   outputs.forEach((output, index) => {
     const params = run_params(output);
     const parts = [
-      ...(inputs.size > 1 ? [output.test_input_path] : []),
+      ...(inputs.size > 1 ? [with_area(output.test_input_path, output)] : []),
       ...names[index].filter(name => !shared.has(name)),
       ...varying.filter(key => key in params).map(key => `${key}=${text(params[key])}`),
       ...(output.platform && outputs.some(o => o.platform !== output.platform) ? [`@${output.platform}`] : []),
     ];
-    let label = parts.join(' · ') || output.test_input_path || `run ${output.id}`;
+    let label = parts.join(' · ') || (output.test_input_path && with_area(output.test_input_path, output)) || `run ${output.id}`;
     // runs that only differ by something we don't show
     if (seen.has(label)) label = `${label} · #${output.id}`;
     seen.set(label, true);

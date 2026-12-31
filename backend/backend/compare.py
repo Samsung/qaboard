@@ -1,8 +1,8 @@
 """
 Compares the runs of two batches with the same numbers as the web app's views:
-- **Summary** (`webapp/src/components/metrics.jsx`): each metric's average over the runs (or its `aggregation`), the change vs the
+- **Summary** (`webapp/src/metrics/summary/MetricsSummary.jsx`): each metric's average over the runs (or its `aggregation`), the change vs the
   reference, and the share of runs that meet the metric's target;
-- **Metrics diff** (`webapp/src/components/tables.jsx`): each run next to its reference run, matched like the web app
+- **Metrics diff** (`webapp/src/metrics/tables.jsx`): each run next to its reference run, matched like the web app
   does by default (`matching_output` in `webapp/src/matching/match.js`, without the rules users add in the web app's
   URL, see `webapp/src/matching/rules.js`).
 The web app's own helpers are in `webapp/src/utils/compare.js`. Both are tested against the same fixture,
@@ -17,7 +17,8 @@ import fnmatch
 import statistics
 from typing import Any, Dict, List, Optional, Tuple, TypeGuard
 
-from qaboard.matching import config_distance, settings_key
+from qaboard.matching import INPUT_REGION, area_labels, area_of, area_rank, config_distance, is_redrawn, settings_key, without_region
+from qaboard.run_annotations import annotations_change
 from qaboard.metric_directions import undeclared_definition
 from qaboard.metrics import aggregate, aggregation_of
 from qaboard.same_content import same_content
@@ -49,6 +50,7 @@ def prepare_output(output: Dict) -> Dict:
   o['configurations_str'] = js_stringify(o.get('configurations'))
   o['extra_parameters_str'] = js_stringify(o.get('extra_parameters'))
   o['test_input_metadata'] = o.get('test_input_metadata') or {}
+  o['region_area'] = area_of(o)
   return o
 
 
@@ -75,14 +77,15 @@ class Distances:
 def matching_output(output: Dict, ref_outputs: List[Dict], distances: Optional[Distances] = None) -> Tuple[Optional[Dict], Optional[Dict]]:
   """
   The reference run that matches a run best, and how they differ (None if they're the same test). The same path in two databases is
-  two inputs: a run goes with its own database's when the reference has one, whatever its settings.
+  two inputs: a run goes with its own database's when the reference has one, whatever its settings. A run about a region of its
+  input goes with the same annotation's, redrawn or not (`region` then says it), else the same box's: see area_rank.
   Both must have gone through prepare_output(), and ref_outputs be sorted by id (the web app's order).
   """
   distances = distances or Distances()
   output_id = output['test_input_metadata'].get('id')
   candidates = [
     o for o in ref_outputs
-    if not o.get('is_pending') and (
+    if not o.get('is_pending') and area_rank(output['region_area'], o['region_area']) is not None and (
       o['input_path'] == output['input_path'] or
       o.get('test_input_path') == output.get('test_input_path') or
       (output_id and o['test_input_metadata'].get('id') and o['test_input_metadata'].get('id') == output_id)
@@ -91,25 +94,31 @@ def matching_output(output: Dict, ref_outputs: List[Dict], distances: Optional[D
   def sort_key(o):
     same_input = o['input_path'] == output['input_path'] or o.get('test_input_path') == output.get('test_input_path')
     return (
+      area_rank(output['region_area'], o['region_area']),
       0 if same_input else 1,
       1 if same_input and o['input_path'] != output['input_path'] else 0,
       distances.between(o, output, 'configurations'),
       distances.between(o, output, 'extra_parameters'),
       0 if o.get('platform') == output.get('platform') else 1,
+      is_redrawn(output['region_area'], o['region_area']),
     )
   candidates.sort(key=sort_key)  # stable: ties keep the order of the ids
   if not candidates:
     return None, None
   ref = candidates[0]
+  redrawn = is_redrawn(output['region_area'], ref['region_area'])
   differs = {
     'test_input_path': ref['input_path'] != output['input_path'],
     'configurations': ref['configurations_str'] != output['configurations_str'],
     'platform': ref.get('platform') != output.get('platform'),
-    'extra_parameters': ref['extra_parameters_str'] != output['extra_parameters_str'],
+    'extra_parameters': ref['extra_parameters_str'] != output['extra_parameters_str'] and (
+      output['region_area'] is None or js_stringify(without_region(ref.get('extra_parameters'))) != js_stringify(without_region(output.get('extra_parameters')))),
   }
-  if not any(differs.values()):
+  if not redrawn and not any(differs.values()):
     return ref, None
-  return ref, {key: (ref.get(key) if is_different else None) for key, is_different in differs.items()}
+  mismatch = {key: (ref.get(key) if is_different else None) for key, is_different in differs.items()}
+  # someone moved or resized the box since the reference ran: the numbers are about two areas
+  return ref, {**mismatch, 'region': ref['extra_parameters'][INPUT_REGION]} if redrawn else mismatch
 
 
 class ReferenceRuns:
@@ -150,7 +159,7 @@ class ReferenceRuns:
 def reference_only_runs(new_outputs: List[Dict], matched: List[Dict], ref_outputs: List[Dict]) -> List[Dict]:
   """
   The tests of the reference that didn't run: its finished runs that worked, that no new run is matched with, and that aren't
-  the same test (input, configurations, tuning parameters, platform) as a matched one or as a new run. So neither the
+  the same test (input, area, configurations, tuning parameters, platform) as a matched one or as a new run. So neither the
   reference's other seeds or reruns of a test, nor tests whose new run failed or is still pending.
   All must have gone through prepare_output(). Tuning iterations are nobody's tests. In the order of `ref_outputs`.
   """
@@ -161,7 +170,8 @@ def reference_only_runs(new_outputs: List[Dict], matched: List[Dict], ref_output
       keys[text] = settings_key(value)
     return keys[text]
   def test_of(o: Dict) -> Tuple:
-    return (o['input_path'], key_of(o['configurations_str'], o.get('configurations')), key_of(o['extra_parameters_str'], o.get('extra_parameters')), o.get('platform'))
+    area = o['region_area'] and (o['region_area'].annotation or o['region_area'].box)
+    return (o['input_path'], area, key_of(o['configurations_str'], o.get('configurations')), key_of(o['extra_parameters_str'], o.get('extra_parameters')), o.get('platform'))
   ran = {test_of(o) for o in [*new_outputs, *matched]}
   matched_ids = {o['id'] for o in matched}
   return [o for o in finished_outputs(ref_outputs) if not o.get('is_failed') and o['id'] not in matched_ids and test_of(o) not in ran]
@@ -226,7 +236,7 @@ def diff_cell(new, ref) -> Optional[Dict]:
 
 def smaller_is_better(definition: Optional[Dict]) -> Optional[bool]:
   """
-  Whether smaller values of a metric are better, from its definition (`metrics_fill_defaults` in `webapp/src/utils.js`).
+  Whether smaller values of a metric are better, from its definition (`metrics_fill_defaults` in `webapp/src/metrics/metricDefinitions.js`).
   Definitions without `smaller_is_better` mean True, as metrics files always did. `null` means QA-Board doesn't know:
   code that declares metrics (`qaboard.Metric`, metrics_definitions.json) says null when it doesn't tell.
   """
@@ -243,7 +253,7 @@ def smaller_is_better(definition: Optional[Dict]) -> Optional[bool]:
 
 def metrics_info(available_metrics: Optional[Dict], keys) -> Dict[str, Dict]:
   """
-  The metrics' definitions, with the web app's defaults (`metrics_fill_defaults` in `webapp/src/utils.js`).
+  The metrics' definitions, with the web app's defaults (`metrics_fill_defaults` in `webapp/src/metrics/metricDefinitions.js`).
   Metrics that were not declared are shown too: `smaller_is_better` is None, QA-Board doesn't know which way is better,
   unless their name says it (qaboard/metric_directions.py): then `direction_guessed` is true.
   """
@@ -336,6 +346,8 @@ def test_fields(o: Dict) -> Dict[str, Any]:
     # the batch of qaboard.yaml the run comes from (`qa batch <name>`), for the gate's rules on some batches.
     # Not a number of the views: the web app's helpers (compare.js) have nothing to mirror.
     'batch': o['data'].get('batch') if isinstance(o.get('data'), dict) else None,
+    # what to call the region of the input the run is about (qaboard/matching.py area_labels)
+    **({'area': o['area']} if o.get('area') else {}),
   }
 
 
@@ -362,9 +374,9 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
   """
   Per metric, {value, median, count, pass_rate} of the new and reference runs.
   - `value`: the Summary's, by `aggregation`. Each new run counts against the reference run it's matched with (`compared`: how
-    many): see compared_values. `pass_rate`: over all the new runs, and the reference runs matched, each once.
+    many), unless they weren't about the same area or didn't have the same annotations: see compared_values. `pass_rate`: over all the new runs, and the reference runs matched, each once.
   - `median`, `count`, and the medians' `delta` and `delta_relative`: for older `qa gate`, over all the reference's runs on the same
-    inputs.
+    inputs. The changes leave out the runs that can't be compared (another area, other annotations), and their reference runs.
   Failed runs aren't in those numbers, unless `count_failed` (`count_failed_runs` in the project's settings). They are in `tests`.
   Per run, the Metrics diff's: its reference run, how they differ, and the change of each metric. `lost_metrics`, only when
   there are some: {metric: the reference run's result} when the new run has none (not returned, null, NaN, infinite, text, or its
@@ -379,6 +391,9 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
   """
   new_all = sorted((prepare_output(o) for o in new_outputs), key=lambda o: o['id'])
   ref_all = sorted((prepare_output(o) for o in ref_outputs), key=lambda o: o['id'])
+  for some in (new_all, ref_all):
+    for o, label in zip(some, area_labels(some)):
+      o['area'] = label
   new = finished_outputs(new_all)
   new_counted, ref = summary_outputs(new_all, ref_all, count_failed)
   reference_runs = ReferenceRuns(ref_all)
@@ -389,9 +404,14 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
   matches = [matches_by_id[o['id']] for o in new]
   # the runs in the numbers, each with its reference run if that one counts too
   counted_ids = {o['id'] for o in new_counted}
-  counted = [(o, output_ref if output_ref and (count_failed or not output_ref.get('is_failed')) else None)
+  # and it measured the same: not on an area redrawn since, nor against other annotations (is_comparable in qaboard/matching.py)
+  changes = {o['id']: annotations_change(o, output_ref) if output_ref and not (mismatch or {}).get('region') else None for o, (output_ref, mismatch) in zip(new, matches)}
+  other_truth = {o['id'] for o, (_, mismatch) in zip(new, matches) if (mismatch or {}).get('region') or changes[o['id']] is not None}
+  counted = [(o, output_ref if output_ref and (count_failed or not output_ref.get('is_failed')) and o['id'] not in other_truth else None)
              for o, (output_ref, _) in zip(new, matches) if o['id'] in counted_ids]
   matched = list({output_ref['id']: output_ref for _, output_ref in counted if output_ref}.values())
+  # the reference runs that only match runs they can't be compared with
+  not_compared_refs = {output_ref['id'] for o, (output_ref, _) in zip(new, matches) if output_ref and o['id'] in other_truth} - {output_ref['id'] for output_ref in matched}
 
   keys = metrics_with_numbers(new) if metrics is None else list(metrics)
   info = metrics_info(available_metrics, keys)
@@ -403,9 +423,13 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
     ref_values = [o['metrics'][key] for o in ref if is_number((o.get('metrics') or {}).get(key))]
     matched_values = [o['metrics'][key] for o in matched if is_number((o.get('metrics') or {}).get(key))]
     new_median, ref_median = median(new_values), median(ref_values)
+    new_middle, ref_middle = (new_median, ref_median) if not other_truth else (
+      median([value for o in some if o['id'] not in left_out and is_number(value := (o.get('metrics') or {}).get(key))]) for some, left_out in ((new_counted, other_truth), (ref, not_compared_refs)))
     aggregation = aggregation_of(m)
     paired = [pair for pair in ((number_of(o, key), number_of(output_ref, key)) for o, output_ref in counted) if None not in pair]
-    new_compared, ref_compared = compared_values(new_values, matched_values, paired, aggregation)
+    # totals: without the runs whose reference run isn't in the other one
+    summed = [o['metrics'][key] for o, _ in counted if o['id'] not in other_truth and is_number((o.get('metrics') or {}).get(key))]
+    new_compared, ref_compared = compared_values(summed if aggregation == 'sum' and matched_values else new_values, matched_values, paired, aggregation)
     new_value, ref_value = aggregate(new_compared, aggregation), aggregate(ref_compared, aggregation)
     summary[key] = {
       **m,
@@ -413,10 +437,10 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       'compared': len(paired),
       'new': {'value': finite(new_value), 'median': new_median, 'count': len(new_values), 'pass_rate': pass_rate(new_values, m)},
       'ref': {'value': finite(ref_value), 'median': ref_median, 'count': len(ref_values), 'pass_rate': pass_rate(matched_values, m)},
-      'delta': finite(new_median - ref_median) if new_median is not None and ref_median is not None else None,
-      'delta_relative': finite(relative_change(new_median, ref_median)),
+      'delta': finite(new_middle - ref_middle) if new_middle is not None and ref_middle is not None else None,
+      'delta_relative': finite(relative_change(new_middle, ref_middle)),
       # neither better nor worse: too small to matter to the project. The gate's limits don't depend on it
-      'within_tolerance': within_tolerance(new_median, ref_median, m),
+      'within_tolerance': within_tolerance(new_middle, ref_middle, m),
     }
 
   tests = []
@@ -426,12 +450,16 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
     for key in keys:
       new_value = (o.get('metrics') or {}).get(key)
       cell = diff_cell(new_value, ref_metrics.get(key))
-      if cell:
+      if cell and o['id'] in other_truth:
+        # what each of them has, and no change: the same code would give one
+        cells[key] = {**cell, 'delta': None, 'delta_relative': None}
+      elif cell:
         # only where there's a tolerance: comparisons can have thousands of cells
         cells[key] = {**cell, 'within_tolerance': within_tolerance(new_value, cell['ref'], info[key])} if info[key]['tolerance'] is not None else cell
       elif is_number(new_value):
         cells[key] = {'new': new_value, 'ref': None, 'delta': None, 'delta_relative': None}
     not_finite, reference_not_finite = diverged_metrics(o, metrics), diverged_metrics(output_ref, metrics)
+    annotations_changed = changes[o['id']]
     lost_metrics = {key: value for key, value in results_of(output_ref or {}, metrics).items() if number_of(o, key) is None or key in not_finite}
     tests.append({
       'id': o['id'],
@@ -440,6 +468,8 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       'public_id': o.get('public_id'),
       'reference_public_id': output_ref.get('public_id') if output_ref else None,
       'reference_mismatch': mismatch,
+      # they didn't get the same annotations: their numbers aren't compared
+      **({'annotations_changed': annotations_changed} if annotations_changed is not None else {}),
       **test_fields(o),
       # only when it's another one: a rule of the gate on some batches checked the reference run there
       **({'reference_batch': test_fields(output_ref)['batch']} if output_ref and test_fields(output_ref)['batch'] != test_fields(o)['batch'] else {}),

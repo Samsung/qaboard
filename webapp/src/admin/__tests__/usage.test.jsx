@@ -6,8 +6,8 @@ import { act, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 import { DateTime } from 'luxon';
 
-import { history } from '../../router';
-import { matchAppRoute } from '../../routes';
+import { history } from '../../routing/router';
+import { matchAppRoute } from '../../routing/routes';
 import { Usage, UsageChart, paramsFor, readFilters, usageFigure, bucket_label } from '../Usage';
 import { emailsOf, mailtoUrl } from '../UsagePeople';
 import { Overview } from '../Overview';

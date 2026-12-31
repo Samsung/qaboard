@@ -129,8 +129,8 @@ exclude = ["backend/alembic"]
 [tool.ty.analysis]
 # Compiled from source, with C headers: CI checks the types without them. Not typed, so nothing is lost
 replace-imports-with-any = ["ldap.**", "lxml.**", "onelogin.**", "psycopg2.**", "uwsgi", "xmlsec.**"]
-# cde: Samsung's image library, on some servers. The others: notifications/preview.py, a script, imports its neighbours
-allowed-unresolved-imports = ["cde.**", "batch_email", "mail"]
+# notifications/preview.py, a script, imports its neighbours
+allowed-unresolved-imports = ["batch_email", "mail"]
 
 [tool.ty.terminal]
 # warnings too: CI keeps them at zero

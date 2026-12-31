@@ -47,7 +47,8 @@ ENV HTTP_PROXY="" http_proxy="" \
     HTTPS_PROXY="" https_proxy="" \
     NO_PROXY=""
 
-# Default configuration. docker-compose.yml bind-mounts services/nginx over it, so edits apply without rebuilding
+# Default configuration. docker-compose.yml bind-mounts services/nginx over it, so edits apply without rebuilding.
+# Keep it the last layer: deploy.py doesn't recreate the proxy when only this copy changed (same_image)
 COPY . /tmp/etc/nginx
 
 EXPOSE 80 443

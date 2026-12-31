@@ -1,18 +1,19 @@
 // On a project's page, its subprojects: a repository has one landing page. Quiet ones come last (see ./tree.js).
 import { useMemo, useState } from "react";
-import { Link } from "../router";
+import { Link } from "../routing/router";
 
 import { Button, Card, Classes, Collapse, Icon } from "@blueprintjs/core";
 
-import { useProjects } from "../hooks";
+import { useProjects } from "../hooks/projects";
 import { usePrefsStore } from "../stores/prefs";
 import { build_tree, is_listed } from "./tree";
 import { LastActivity, QuietTag } from "./ExplorePage";
-import { project_url } from "../selection";
+import { project_url } from "../routing/selection";
 
 const nb_first = 8;
 
-// The project's subprojects, as Explore groups them: {nodes, quiet_nodes}, or null without any
+// The project's subprojects, as Explore groups them: {nodes, quiet_nodes, nb_projects, and their
+// last_activity and activity together}, or null without any
 export const useSubprojects = project => {
   const { data: projects } = useProjects();
   const favorites = usePrefsStore(state => state.favorites);
@@ -26,7 +27,7 @@ export const useSubprojects = project => {
     const { nodes, quiet_nodes } = build_tree(subset, { favorites, now });
     const node = [...nodes, ...quiet_nodes].find(n => n.id === project);
     if (!node || node.children.length + node.quiet_children.length === 0) return null;
-    return { nodes: node.children, quiet_nodes: node.quiet_children, nb_projects: node.nb_projects };
+    return { nodes: node.children, quiet_nodes: node.quiet_children, nb_projects: node.nb_projects, last_activity: node.last_activity, activity: node.activity };
   }, [projects, project, favorites, now]);
 };
 

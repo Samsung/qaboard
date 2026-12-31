@@ -17,6 +17,8 @@ from collections.abc import Iterable
 
 import yaml
 
+from .yaml_files import safe_load
+
 
 # Keys of batch files that are settings for their batches, not batches (like qaboard/iterators.py)
 BATCH_FILE_SETTINGS = ('database', 'aliases', 'groups', 'configs', 'configurations', 'platform', 'matrix')
@@ -43,7 +45,7 @@ def _dump(data) -> str:
 def load_batches_file(path) -> dict | None:
   """The batches of a file, as `qa batch` reads them, or None if it's empty or not a mapping."""
   with open(path, encoding='utf-8') as f:
-    batches = yaml.load(f, Loader=yaml.SafeLoader)
+    batches = safe_load(f)
   return batches if isinstance(batches, dict) and batches else None
 
 
@@ -85,14 +87,16 @@ def _names(value) -> list:
 
 
 def _pipeline_steps(definition) -> list[str]:
-  """The batches a pipeline's steps run (`configurations: [{batch: name or [names]}]`)."""
+  """The batches a pipeline's steps run (`steps: [{batch: name or [names]}]`, or in its `configurations`)."""
   if not isinstance(definition, dict) or definition.get('type') != 'pipeline':
     return []
   steps: list[str] = []
   for key, value in definition.items():
-    if str(key).lower() not in ('configuration', 'configurations', 'configs'):
+    if str(key).lower() not in ('steps', 'configuration', 'configurations', 'configs'):
       continue
-    for step in _names(value):
+    # YAML anchors can give lists of steps: - *common-steps
+    items = [s for item in _names(value) for s in (item if isinstance(item, list) else [item])]
+    for step in items:
       if isinstance(step, dict) and 'batch' in step:
         steps.extend(n for n in _names(step['batch']) if isinstance(n, str))
   return steps

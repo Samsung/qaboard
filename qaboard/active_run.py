@@ -40,7 +40,7 @@ from pathlib import Path
 from types import MappingProxyType
 from fnmatch import fnmatchcase
 from typing import Any, Literal
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes, process_exit, stopped, storage_quota, system_metrics
 from .commit_artifacts import folder_hash
@@ -50,6 +50,9 @@ from .metrics import DEFINITIONS_FILE, METRICS_FILE, declared_metrics, is_badge,
 from .payloads import results_payload, sent_input_metadata, serialize_path
 from .public_ids import new_public_id, is_public_id
 from .http_client import FINAL_RETRY_DELAYS
+from .input_collections import CollectionInput
+from .matching import INPUT_REGION
+from .run_annotations import told
 from .results import ResultsError, Run, outcome_text, _request, _script_source
 from .targets import KEY as MISSED, as_reasons, describe, misses, split_reasons
 from .series import NOT_AXES, Point, SeriesWriter, as_number, read_series
@@ -408,6 +411,11 @@ class _Setup:
     self.outputs_commit = self._outputs_dir(resolved, outputs_project_root) if outputs_project_root else None
 
 
+def _region_parameter(region: Mapping[str, Any] | None) -> dict[str, Any]:
+  """The parameter that says which region of its input a run is about, like `qa batch` gives it: it makes it another run"""
+  return {INPUT_REGION: dict(region)} if region else {}
+
+
 @dataclass(frozen=True)
 class RunPlan:
   """
@@ -425,6 +433,11 @@ class RunPlan:
   database: Path
   configurations: tuple[Any, ...]
   platform: str
+  # the region of the input it's about (iterators.region_of), and the annotation it came from, None when a script made it
+  region: Mapping[str, Any] | None
+  annotation: dict[str, Any] | None
+  # those the code uses, given to start_run(annotations=...)
+  annotations: list[dict[str, Any]] | None
   # shown in the web app; `offline`: the server isn't told about it
   share: bool
   offline: bool
@@ -448,17 +461,28 @@ class RunPlan:
   setup: '_Setup | None' = field(default=None, repr=False, compare=False)
 
 
-def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, batch: str | None = None,
+def plan_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence[Any] | None = None, batch: str | None = None,
              label: str | None = None, project: str | None = None, commit: str | None = None,
              output_dir: str | Path | None = None, share: bool | Literal['later'] | None = None, resume: bool = False,
              summary: str | Mapping[str, str] = 'last', database: str | Path | None = None,
-             platform: str | None = None, server: str | None = None, _from_upload: bool = False, _setup: '_Setup | None' = None) -> RunPlan:
+             platform: str | None = None, server: str | None = None, region: Mapping[str, Any] | None = None,
+             annotations: Iterable[CollectionInput | Mapping[str, Any]] | None = None, _from_upload: bool = False, _setup: '_Setup | None' = None) -> RunPlan:
   """
   Which run `start_run()` would start with these arguments (see there), and where, without starting it: it reads the
   project, git and the settings, and checks the arguments like start_run(), but writes nothing and sends nothing.
   """
+  said = None
+  if isinstance(input, CollectionInput):
+    database, region, said = database or input.database, region or input.region, input.annotation if region is None else None
+    input = input.path
   if input is not None and (not isinstance(input, (str, os.PathLike)) or not str(input).strip()):
-    raise TypeError(f"start_run(input=...) is a name or a path, like 'train/coco-mini', not {input!r}")
+    raise TypeError(f"start_run(input=...) is a name or a path, like 'train/coco-mini', or an item of a collection, not {input!r}")
+  from .iterators import region_of
+  from .run_annotations import annotation_of
+  region = jsonable(region)
+  if region is not None and region_of(region) is None:
+    raise TypeError(f"start_run(region=...) is a region of the input, in its pixels, like {{'x': 0, 'y': 0, 'w': 256, 'h': 128}}, or in seconds, like {{'start': 12.4, 'end': 15}}, not {region!r}")
+  about = region_of(region)
   configurations = list(configs) if configs is not None and not isinstance(configs, (str, Mapping)) else ([configs] if configs is not None else [])
   for c in configurations:
     if not isinstance(c, (str, Mapping)):
@@ -527,7 +551,7 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
     # `qa run`'s inputs are files, and their folder is named without their extension. Ours are names, often with
     # dots: "v1.2" and "v1.3" are two runs, in two folders
     named_input = input_path.with_name(f"{input_path.name}.name")
-    run_dir = base / run_dir_in_commit(batch_label, platform, configurations, {}, named_input, database_path, setup.config)
+    run_dir = base / run_dir_in_commit(batch_label, platform, configurations, _region_parameter(about), named_input, database_path, setup.config)
     if in_storage and attempts.reruns_mode(setup.config) != attempts.IN_PLACE:
       # like `qa run`: a run done again gets its own directory, and the previous attempt's log is kept
       run_dir = attempts.latest_dir(run_dir)
@@ -542,10 +566,19 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
     project=setup.project, commit=setup.commit, batch=batch_label, raw_batch=raw_batch,
     batch_name=batch if label and batch and batch != label else None,
     input=input_path.as_posix(), database=database_path, configurations=tuple(configurations), platform=platform,
+    region=about, annotation=annotation_of(region, said), annotations=None if annotations is None else [_annotation_used(a) for a in annotations],
     share=bool(share), offline=offline or not share, uploads_files=uploads_files, in_storage=in_storage,
     output_dir=run_dir, new_attempt=new_attempt, custom_output=output_dir is not None, resume=resume,
     summaries=MappingProxyType(summaries), server=server_url, server_source=server_source, notes=tuple(setup.notes), local_because=local_because, setup=setup,
   )
+
+
+def _annotation_used(annotation: Any) -> dict[str, Any]:
+  """One of start_run(annotations=...), like those of context.annotations: from an item of qaboard.annotations.find(), its `annotation`, or the script's own {region, labels}"""
+  said = annotation.annotation or {'region': annotation.region} if isinstance(annotation, CollectionInput) else annotation
+  if not isinstance(said, Mapping) or not (said.get('region') is None or isinstance(said['region'], Mapping)):
+    raise TypeError(f"start_run(annotations=...) is a list of what qaboard.annotations.find() gives, or of mappings like {{'labels': ['car'], 'region': {{'x': 0, 'y': 0, 'w': 8, 'h': 8}}}}, not {annotation!r}")
+  return jsonable({'labels': [], **said})
 
 
 # What we say of a run that failed or diverged: the server keeps as much (backend/api/outputs.py)
@@ -607,12 +640,13 @@ def _explain_defaults(plan: RunPlan) -> None:
     print(f"  - {line}", file=sys.stderr)
 
 
-def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None, metadata: Mapping[str, Any] | None = None,
+def start_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence[Any] | None = None, metadata: Mapping[str, Any] | None = None,
               experiment: str | None = None, batch: str | None = None, label: str | None = None,
               project: str | None = None, commit: str | None = None, output_dir: str | Path | None = None,
               share: bool | Literal['later'] | None = None, resume: bool = False, summary: str | Mapping[str, str] = 'last',
               database: str | Path | None = None, platform: str | None = None, capture_output: bool = True,
               server: str | None = None, token: str | None = None, x: str | Mapping[str, str] | None = None,
+              region: Mapping[str, Any] | None = None, annotations: Iterable[CollectionInput | Mapping[str, Any]] | None = None,
               _from_upload: bool = False) -> 'ActiveRun':
   """
   Starts a run from your code, and returns it: log to it, then `finish()` it, or use it as a context manager.
@@ -621,6 +655,15 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
   - `input`: what the run works on, e.g. a dataset, as a path relative to the inputs' database, or any name. With
     `database="s3://bucket/folder"` (a bucket connected for inputs), the input is downloaded first. Runs with
     the same input and configurations are compared from a commit to the next. Default: the script's name.
+    Or an item of a collection, `for item in qaboard.collections.get("street/cars"): start_run(item)`: its path, its
+    database, and the region it is about, if any.
+  - `region`: the region of the input the run is about, `{"x": 0, "y": 0, "w": 256, "h": 128}` in its pixels, or
+    `{"start": 12.4, "end": 15}` in seconds for a sound or a video (with `x`, `y`, `w`, `h` too for a part of the picture). It
+    makes the run: another region of the input is another run, named and compared like those of `qa batch`. Your code
+    does the crop, from `run.region`. When it's from an item, `run.annotation` has its labels too.
+  - `annotations`: those your code uses of the input, e.g. as the ground truth: `list(qaboard.annotations.find("labels/cars", inputs=[path]))`.
+    `run.annotations` has them, like `context.annotations` in `qa run` projects. QA-Board shows them on the run, and doesn't take for a
+    regression a score that changed because they did: give an empty list when the input has none.
   - `configs`: the configurations, texts and mappings like `qa --config`: `["resnet50", {"lr": 1e-3}]`. They make the
     run: other configurations are another run. `run.params` merges the mappings.
   - `metadata`: what describes the input, e.g. `{"device": "watch-6", "activity": "running"}`: the web app groups runs
@@ -668,10 +711,12 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
     label = '/'.join(part for part in experiment.split('/') if part.strip()) or experiment
   # which run, and where: no side effects, `qa upload --dryrun` prints the same
   plan = plan_run(input, configs=configs, batch=batch, label=label, project=project, commit=commit, output_dir=output_dir,
-                  share=share, resume=resume, summary=summary, database=database, platform=platform, server=server,
-                  _from_upload=_from_upload)
+                  share=share, resume=resume, summary=summary, database=database, platform=platform, server=server, region=region,
+                  annotations=annotations, _from_upload=_from_upload)
   for note in plan.notes:
     _say(note)
+  if isinstance(input, CollectionInput):
+    database = database or input.database
   if bucket_inputs.as_url(database) and input is not None and not _from_upload:
     # database="s3://bucket/folder": the input is a file there, downloaded like `qa run` does (qaboard/bucket_inputs.py).
     # A name that isn't there only gets said: runs from code often name what they work on
@@ -711,7 +756,18 @@ def _replaces(plan: RunPlan) -> str | None:
     return None
   if not isinstance(before, dict) or before.get('is_failed') is not False:
     return None
+  if _commit_in(plan.output_dir) not in (None, plan.commit):
+    # the project's output/ has the last run, of whatever commit: QA-Board has both
+    return None
   return "The same experiment, input and configs on the same commit are one run: to keep both, add what differs, e.g. {'seed': 1}, to configs=."
+
+
+def _commit_in(run_dir: Path) -> str | None:
+  """The commit of the run a folder has, as start_run() writes it (_write_run_json)"""
+  try:
+    return json.loads((run_dir / 'run.json').read_text()).get('commit')
+  except (OSError, ValueError, AttributeError):
+    return None
 
 
 def _make_run_dir(plan: RunPlan) -> Path:
@@ -720,7 +776,7 @@ def _make_run_dir(plan: RunPlan) -> Path:
   if plan.new_attempt:
     run_dir = attempts.reserve_or_keep(run_dir)
   if not plan.resume and not plan.custom_output and run_dir.exists():
-    from .utils import clean_output_dir
+    from .streams import clean_output_dir
     clean_output_dir(run_dir)
   _mkdir_shared(run_dir)
   if plan.new_attempt:
@@ -737,7 +793,7 @@ def _planned_run(plan: RunPlan, run_dir: Path, *, token: str | None = None, capt
     raw_batch=plan.raw_batch, batch_name=plan.batch_name, platform=plan.platform, output_dir=run_dir, share=plan.share,
     offline=plan.offline, resume=plan.resume, summaries=dict(plan.summaries), server=plan.server, token=token,
     capture_output=capture_output, uploads_files=plan.uploads_files, axes=axes,
-    input_metadata=sent_input_metadata(jsonable(input_metadata or {})),
+    input_metadata=sent_input_metadata(jsonable(input_metadata or {})), region=plan.region, annotation=plan.annotation, annotations=plan.annotations,
   )
 
 
@@ -781,7 +837,9 @@ class ActiveRun:
   def __init__(self, *, setup: _Setup, input: str, database: Path, configurations: list[Any], batch: str, raw_batch: str,
                platform: str, output_dir: Path, share: bool, offline: bool, resume: bool, summaries: dict[str, str],
                server: str, token: str | None, capture_output: bool, batch_name: str | None = None, uploads_files: bool = False,
-               axes: Mapping[str, str] | None = None, input_metadata: Mapping[str, Any] | None = None):
+               axes: Mapping[str, str] | None = None, input_metadata: Mapping[str, Any] | None = None,
+               region: Mapping[str, Any] | None = None, annotation: Mapping[str, Any] | None = None,
+               annotations: Sequence[Mapping[str, Any]] | None = None):
     self._setup = setup
     self.project = setup.project
     self.commit = setup.commit
@@ -789,6 +847,12 @@ class ActiveRun:
     # the experiment, as named: the batch without "@you| ", the Runs page's tree
     self.experiment = raw_batch
     self.input = input
+    # the region of the input the run is about, like context.annotation["region"] in run(): {type: 'bbox', x, y, w, h} or {type: 'interval', start, end}. None: the whole input
+    self.region: dict[str, Any] | None = dict(region) if region else None
+    # the annotation it comes from, with its labels, like context.annotation in run(). None for a whole input
+    self.annotation: dict[str, Any] | None = dict(annotation) if annotation else None
+    # those start_run(annotations=...) was given, like context.annotations in run()
+    self.annotations: list[dict[str, Any]] | None = None if annotations is None else [dict(a) for a in annotations]
     # what start_run(metadata=) said of the input, for all its runs
     self.input_metadata: Mapping[str, Any] = MappingProxyType(dict(input_metadata or {}))
     self.database = database
@@ -879,7 +943,7 @@ class ActiveRun:
     """The mappings of `configs` merged, then what `log_params()` reported: like `context.params` in `run()`"""
     from .filters import run_params
     with self._lock:
-      return MappingProxyType(run_params(list(self.configs), dict(self._params)))
+      return MappingProxyType(run_params(list(self.configs), {**_region_parameter(self.region), **self._params}))
 
   @property
   def metrics(self) -> Mapping[str, Any]:
@@ -899,12 +963,13 @@ class ActiveRun:
   @property
   def run(self) -> Run:
     """The run as a `Run`, like those of `qaboard.runs(url)`: a read-only picture of it now"""
+    extra = _region_parameter(self.region)
     with self._lock:
       data = {**self._data, **({'params': dict(self._params)} if self._params else {})}
       metrics, _ = split_reasons(self._current_metrics(final=self._finished))
       run = Run(
         project=self.project, commit=self.commit, batch=self.batch, input=self.input, database=str(self.database),
-        platform=self.platform, configs=self.configs, params=self.params, metrics=metrics, input_metadata=self.input_metadata,
+        platform=self.platform, configs=(*self.configs, *([extra] if extra else [])), params=self.params, extra_parameters=extra, metrics=metrics, input_metadata=self.input_metadata,
         type=self._setup.input_type, id=self.id, public_id=self.public_id, output_dir=self.output_dir,
         is_pending=not self._finished, is_running=not self._finished, is_failed=self.is_failed, missed=self._misses(metrics) if self._finished else [], data=jsonable(data),
         created_at=datetime.datetime.fromtimestamp(self._started_at, datetime.UTC).isoformat(timespec='seconds'),
@@ -1259,7 +1324,7 @@ class ActiveRun:
     # SIGTERM (a job that is killed, a preempted node) ends the block like Ctrl+C: the run is marked as failed.
     # Unless the program handles it: its handler decides
     if threading.current_thread() is threading.main_thread() and self._entered_sigterm is None and not stopped.left_to_users_handler():
-      from .utils import interrupted_by_sigterm
+      from .signals import interrupted_by_sigterm
       self._entered_sigterm = interrupted_by_sigterm()
       self._entered_sigterm.__enter__()
     return self
@@ -1509,7 +1574,7 @@ class ActiveRun:
         'input_path': self.input,
         'input_type': self._setup.input_type,
         'configurations': list(self.configs),
-        'extra_parameters': {},
+        'extra_parameters': _region_parameter(self.region),
         'platform': self.platform,
         'project': self.project,
         'commit': self.commit,
@@ -1557,7 +1622,7 @@ class ActiveRun:
     return self._previous_time + (self._ended_at or time.time()) - self._started_at
 
   def _capture(self) -> None:
-    from .utils import TeeStream
+    from .streams import TeeStream
     try:
       self._log_file = open(self.output_dir / 'log.txt', 'a', encoding='utf-8', errors='replace')
     except OSError as e:
@@ -1570,7 +1635,7 @@ class ActiveRun:
       self._tees.append((name, tee, stream))
 
   def _release_output(self) -> None:
-    from .utils import TeeStream
+    from .streams import TeeStream
     for name, tee, stream in reversed(self._tees):
       current = getattr(sys, name)
       if current is tee:
@@ -1661,7 +1726,8 @@ class ActiveRun:
       **({'input_metadata': dict(self.input_metadata)} if self.input_metadata else {}),
       # not `configuration`, their legacy text: the server would parse it instead of the list
       'configurations': list(self.configs),
-      'extra_parameters': {},
+      'extra_parameters': _region_parameter(self.region),
+      **(told(self.annotation, self.annotations) if self.region or self.annotations is not None else {}),
       'output_directory': self.output_dir,
       'is_pending': not final,
       'is_running': not final,
@@ -1878,7 +1944,7 @@ class ActiveRun:
       (self.output_dir / METRICS_FILE).write_text(json.dumps(jsonable(metrics), sort_keys=True, indent=2, separators=(',', ': ')))
       if definitions or (self.output_dir / DEFINITIONS_FILE).exists():
         (self.output_dir / DEFINITIONS_FILE).write_text(json.dumps(definitions, sort_keys=True, indent=2, separators=(',', ': ')))
-      from .utils import save_outputs_manifest, total_storage
+      from .manifests import save_outputs_manifest, total_storage
       manifest = save_outputs_manifest(self.output_dir, config=self._setup.config)
       self._data['storage'] = total_storage(manifest)
       if self.share:

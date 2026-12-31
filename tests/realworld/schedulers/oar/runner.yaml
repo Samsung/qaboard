@@ -1,0 +1,13 @@
+runners:
+  default: dask
+  dask:
+    concurrency: 8         # at most 8 runs at the same time
+    cluster:
+      type: oar
+      queue: default
+      cores: 2             # runs per worker job
+      memory: 1GB          # what Dask thinks a worker job has: OAR isn't told
+      memory_per_core_property_name: not_applicable
+      walltime: "00:30:00"
+    driver:
+      walltime: "02:00:00"   # for --no-wait

@@ -16,14 +16,30 @@ What each section means: [README.md](README.md).
 ## To fix
 
 ### Quality gate
-- **GitLab's `/qa accept`**: read the merge request's notes and the members' access level, and retry the job. GitHub has it
-  (`docs/rfcs/gate-accept.md`). [M, behaviour]
+- **GitLab: run the gate again when someone writes `/qa accept`**. No pipeline starts on a comment, so people run the gate's job again. A webhook of the
+  project's *comment* events could ask QA-Board's server to do it, with a token that has the `api` scope and the Developer role. [M, behaviour]
+- **`qa` in a job of a GitLab with a private CA**: its calls to GitLab fail on the certificate, though the runner gives the CA in
+  `CI_SERVER_TLS_CA_FILE`. `website/docs/ci-integration.mdx` has the workaround. `qa` could try again with that file, only for the job's GitLab, when
+  the CAs it knows don't do. [S, behaviour]
 - The first commit with a `gate:` section lists all its rules under "This commit changes the gate's rules": one line would do. [S, behaviour]
 - Two limits of one kind on a metric, like 1% with `allowed_tests: 5%` and a strict 10%, have the same name in `/qa accept`: neither can be
-  accepted. One line could accept all the rules of its name that it covers (`qaboard/gate_accept.py`). [S, behaviour]
+  accepted. One line could accept all the rules of its name that it covers (`qaboard/gate/accept.py`). [S, behaviour]
 - The web app's gate settings keep the project's `accept` and don't show it: only the API sets it (`webapp/src/projectAdmin/rules.js`). [S, behaviour]
 
 ### CLI
+- **`qa` can crash, and maybe hang, as it exits** while its daily check for a new version (`check_for_updates.py`) is in a TLS handshake: the
+  check runs in a daemon thread, and `exit()` frees OpenSSL's memory under it. Seen with Python 3.11.5 and OpenSSL 3.0 (conda) in a script that
+  does only that: 1% of exits ended with SIGSEGV or SIGABRT ("double free"), in `OPENSSL_cleanup`. Never seen with `qa` itself, but two tests whose
+  `qa` made the check hung in a CI (December 2026). Tests don't make it anymore. Fix: check in a separate process, which `qa` doesn't wait
+  for either. `analytics.py` has the same thread, waited for 1 s: a slower server leaves it running. [S]
+- Runs that send their log to the server sleep at least 0.1 s each time they send it before they end (`wait_for_the_log` in `qa.py`, called
+  by `reporting.py`; twice in a short run, a third of its time): they wait for the log's size to stop changing. The thread that
+  copies what the run prints (`fd_tee.py`) could say when it wrote everything instead. Seen against a stub server. [S]
+- `qa batch` with two batches that list the same run (same input, configurations and label, e.g. `--batch images
+  --batch one-image` where both have `a.jpg`) starts it twice. Where runs done again get a new folder (CI, shared
+  runs), the second goes to `_attempt2` while the first one's job is checked in the first folder, and fails ("no
+  metrics.json"). Fix: start each run once, and list it under each batch. Found by the pipelines' tests (December
+  2026). [S, behaviour]
 - `qa upload estimate.tum ate.json` counts the files it uploads as uncommitted changes when git doesn't ignore them ("6 files, +803"): on a
   first try, the commit page starts with a banner about them. [S, behaviour]
 - Reruns' directories (qaboard/attempts.py): `qa batch` writes *latest_attempt.txt* when it reserves a new attempt
@@ -60,7 +76,7 @@ What each section means: [README.md](README.md).
 - `qa batch` keeps the variables it set for its jobs (`restore_local_changes`) when it ends early or raises: only code that calls it
   in-process sees it. A `try`/`finally`. [S, no change]
 - Logs (qaboard/log_setup.py): `qa -v` logs a summary of the project it resolved (`log_config`), not each step. [S]
-- `look_at_output` (qaboard/evidence_outputs.py) reads files of a format whole up to 32 MB (decompressed too), but the
+- `look_at_output` (qaboard/evidence/outputs.py) reads files of a format whole up to 32 MB (decompressed too), but the
   parsers have no limit of their own: a 32 MB folded profile of short unique stacks, or a series.jsonl of many keys,
   still takes a few hundred MB while it's compared. series.py's `parse_series` keeps only numbers (or gaps) in a
   series.json's values, min and max; the web app's (webapp/src/viewers/series/series.js) keeps what the file says. [S]
@@ -108,6 +124,11 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
 
 ## To decide
 
+### Pipelines
+- **Make QA-Board's pipeline engine the default** (`pipelines.engine: builtin`, `qaboard/pipelines.py`). It's opt-in
+  while projects that ran pipelines in their own `run()` (HW_ALG's wrapper) check it on their pipelines; their old
+  branches keep running in CI. The web app shows every pipeline's steps either way. [S, behaviour]
+
 ### CLI
 - **Parameters projects describe** (`params(context)`, `qaboard/params_contract.py`), before a release makes it public:
   - Fields we don't know (`unit`, `step`, `group`, `widget`...) are dropped by the project's `qa`, the agent and the server.
@@ -125,6 +146,9 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   Found by an agent integrating a project from the docs only (November 2026). [M, behaviour]
 
 ### Quality gate
+- **`--post-status gitlab` and `allow_failure`**: a failed status fails the pipeline, also when the gate's job may fail, and GitLab ignores `allow_failure` in a
+  status. The docs say to leave the status out while the gate only reports. Or an option that posts `success` with the verdict in its description? Or no status
+  in the docs' GitLab example, as the job already blocks and the comment has the link? [S, behaviour]
 - A limit on the median hides a minority of runs that collapse, 2 of 5 at -80%, and so does accepting it. Say it in a note? [S, behaviour]
 - A configuration that's renamed is compared with the closest name, even when that run already has its own same test. Match by elimination, with the
   reference runs that no other run is? When one configuration is renamed, the gate then compares the right ones. When all are at once, names
@@ -154,7 +178,7 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   callout show them as changed settings: params that describe a run rather than configure it need a place of their
   own (run metadata, or a prefix the params diff skips). [S, behaviour]
 - The step and the opened sample are in `?controls=` (`media_step`, `media_focus` with the run's id), not in
-  `src/selection.js`: several cards on a page would collide on a page-level key or sample. [S, decide]
+  `src/routing/selection.js`: several cards on a page would collide on a page-level key or sample. [S, decide]
 
 ### W&B and MLflow code
 - MLflow datasets (`log_input`) are parameters, `datasets/<context>/<name>` = digest and source type, never
@@ -164,19 +188,23 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
 
 ## To check
 
+### Pipelines
+- `commit:` on a batch step (lists another commit's results by setting `CI_COMMIT_SHA` for `qa batch --list
+  --action-on-existing=assert-exists`: it needs a server) and `runner: windows` on a run step (needs the Jenkins
+  Windows runner) were ported from the first implementation without a test. [S, behaviour]
+
 ### Quality gate
-- `/qa accept` on GitHub (`docs/rfcs/gate-accept.md`) worked on one real pull request: status, comment, acceptance, blocking again. Not tried: the workflow
-  that runs the job again (it must be on the default branch), a fork's read-only token, comments from GitHub's mobile app and `gh` (without
-  `performed_via_github_app`?), what `commits/{sha}/pulls` answers after each kind of merge and in a merge queue, `updated_at` when a comment is hidden
-  or gets a reaction, GitHub Enterprise.
-- GitLab: the statuses of `--post-status gitlab` count in the pipeline. Try on a real GitLab that `--allow-undecidable` keeps it green, and that
-  **Pipelines must succeed** blocks on a gate that fails.
+- `/qa accept` on GitHub (`docs/rfcs/gate-accept.md`) worked on real pull requests: status, comment, acceptance, blocking again, and the workflow of the docs that runs
+  the gate's job again (green 43 s after the comment). A merge commit's pull request is found from it (`commits/{sha}/pulls`). Not tried: a fork's read-only token,
+  comments from GitHub's mobile app and `gh` (without `performed_via_github_app`?), what `commits/{sha}/pulls` answers after a squash, a rebase and in a merge
+  queue, `updated_at` when a comment is hidden or gets a reaction, GitHub Enterprise.
+- GitLab's statuses, comments and **Pipelines must succeed** are checked on a real GitLab CE 19.7 (`tests/realworld/gitlab`, by hand). Not there: merged
+  results pipelines and merge trains (Premium), where the status goes on the pipeline's temporary commit (`gitlab_pipeline` in `qaboard/git_hosts.py`,
+  written from GitLab's documentation), gitlab.com, and older versions.
 
 ### CI
 - The branch, tag and commit of Azure Pipelines, Buildkite, Bitbucket Pipelines, Travis CI, Jenkins multibranch and GitLab's
   merged results come from their documentation (`qaboard/ci_commit.py`), never from a real job.
-- `lastest_successful_ci_commit` (git_hosts.py) asks GitLab for the reference commit's statuses with `ref=` *our* branch: GitLab
-  may answer none, which counts as "the CI passed", and `qa check-bit-accuracy` wouldn't wait for it.
 
 ### Runs created from code
 - Verified end to end only without a shared storage (CI's `docker` job, `.github/scripts/uploads_e2e.py`); with a
@@ -196,7 +224,7 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   (`backend/backend/compare.py`), for `qa` from before August 2027. Nothing else should read them: remove them with a major version. [S, API]
 
 ### Metrics
-- `plain_limits_warning` in `qaboard/gate_checks.py` warns about limits on changes written as plain numbers under 1, that were
+- `plain_limits_warning` in `qaboard/gate/checks.py` warns about limits on changes written as plain numbers under 1, that were
   fractions until June 2027. Remove it, and its note in `quality-gate-reference.mdx`, by mid 2028: it also shows for people who mean 0.05
   in the metric's unit, and metrics without a unit can't say it otherwise. [S, cleanup]
 - `qa doctor` could suggest to move off a metrics file: definitions in code, `key=True` instead of its lists
@@ -209,7 +237,7 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   A limit on changes does, and so does a logged series that ended NaN.
 - **A rule's own `reference` that changes isn't "looser"** (`rules_changes`): it's listed, and doesn't fail projects that refuse looser rules.
 - **A new configuration is compared with the closest one of the reference** when a test of the reference on the same input didn't run, or failed: it may be
-  that one, renamed (`with_new_tests` in `qaboard/gate_checks.py`). The gate says how many runs are compared with other settings.
+  that one, renamed (`with_new_tests` in `qaboard/gate/checks.py`). The gate says how many runs are compared with other settings.
 - **What `/qa accept` doesn't stop**: `docs/rfcs/gate-accept.md`, "What it doesn't stop".
 - **`qa gate` trusts its CI job and the code it checks**: a commit can remove the step, add `--reference`, or measure otherwise.
 
@@ -265,7 +293,7 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   declared axis. Another series picked in the web app's axis menu is matched by step (`at_steps` in
   `webapp/src/viewers/series/series.js`): exact until that series is downsampled (~1000 points), then the mean of
   its bucket, e.g. a fractional epoch at an epoch's boundary. Points logged before the axis was declared have no x
-  (a gap). `qa mcp`'s series comparisons (`evidence_outputs.py`) are by step only. [S, behaviour]
+  (a gap). `qa mcp`'s series comparisons (`qaboard/evidence/outputs.py`) are by step only. [S, behaviour]
 - In notebooks, `capture_output` wraps `sys.stdout` and `sys.stderr` until `finish()`: what every cell prints meanwhile
   goes to the run's log.txt too. The wrapper passes ipykernel's `set_parent()` on (`TeeStream.DELEGATED`), not other
   attributes of the stream it wraps. [S, behaviour]
@@ -354,3 +382,25 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   nor the unpushed commits' patch of a run without uncommitted changes, whenever it answers. [S, behaviour]
 - With a storage shared with the server, `qa` writes the patches itself: `runs.local_changes` is followed by `qa`,
   not enforced. Only uploads are refused. [M, behaviour]
+
+### Pipelines (`qaboard/pipelines.py`)
+- **The pipeline's run waits for its batches**: on LSF and the like it holds a job slot while it only waits, and the
+  machine it runs on must be able to start runs (`runner: local` on the pipeline runs it where it was started).
+- **Where runs went** comes from `qa batch --save-runs`, written once the batch is done: never from a `--list` made
+  before (it says where a run *would* go, and runs reused or pending elsewhere stay where they were). `commit:` steps
+  still use `--list`: they start nothing. A batch that crashes before saving its runs fails its step.
+- **Kept for compatibility**: a step's `batches_file` is also given to the next steps; *batches.json* is keyed by
+  batch name, so a batch run twice keeps only its last runs there (the steps' `runs.json` don't have this problem);
+  `PIPELINE_OUTPUT_DIR` and `PIPELINE_TUNING_FILE` are set in the process' environment (postprocess code read them);
+  a list of commands is joined with `&&`; `{{output_dir}}` ends up replaced too, since commands are formatted until
+  they stop changing.
+- **Interpolation exposes the environment**: `{ANY_ENV_VAR}` works, like `$ANY_ENV_VAR`. Commands are written by the
+  people who can already run code in the project, so it's not a new trust boundary.
+- **Steps are not runs**: the web app reads them from `pipeline.json` (or the definition, for pipelines a project's
+  own `run()` does). No comparison of a step with the reference's pipeline, no "rerun from this step"
+  (`docs/dag-pipelines-proposal.md`). Editing a step changes the pipeline's folder (its configurations), so
+  `use_cache` misses on batch steps whose `configs`/`database` use `{output_dir}`.
+- **Tuning Analysis** leaves pipelines out when their batch also has other runs; `qa optimize` on a pipeline would
+  mix the runs of its batch steps into its objective (they share the `label|iterN` label): give them their own label.
+- **Matrices**: siblings that run the same batch step at the same time use each other's pending runs
+  (`--action-on-pending=sync`); without a server (`--offline`) they can't see them and run them each.

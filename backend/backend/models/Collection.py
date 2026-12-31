@@ -2,11 +2,11 @@
 Inputs and collections (docs/design/inputs-and-collections.md).
 
 - input_projects: which projects used which input. The Inputs tab reads only this table; it is upserted when runs
-  are created (api/outputs.py, backend/input_catalog.py:record_run).
+  are created (api/outputs.py, backend/inputs/catalog.py:record_run).
 - collections: named lists of inputs of a project, versioned. Versions never change once written. Collections are
   archived, never deleted. Subprojects see their ancestors' collections.
 
-The API reads and writes them with SQL (backend/input_catalog.py). The migration b8d0f2a4c6e1 creates them: keep both
+The API reads and writes them with SQL (backend/inputs/catalog.py). The migration b8d0f2a4c6e1 creates them: keep both
 the same, since new databases get the tables from these models (Base.metadata.create_all).
 """
 import datetime
@@ -18,7 +18,7 @@ from sqlalchemy import Integer, String, Text, Boolean, DateTime, ForeignKey, Ind
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.models import Base
+from backend.database import Base
 from backend.public_ids import public_id_column
 
 
@@ -122,4 +122,30 @@ class CollectionPin(Base):
     UniqueConstraint('collection_id', 'group_id', name='uq_collection_pins_collection_id_group_id'),
     # NULLs are distinct in unique constraints (until PostgreSQL 15's NULLS NOT DISTINCT): one pin for everyone
     Index('uq_collection_pins_everyone', 'collection_id', unique=True, postgresql_where=text('group_id IS NULL')),
+  )
+
+
+class InputEdge(Base):
+  """
+  Lineage: an input was made from another input, by a run (docs/design/export-to-collection.md, docs/data-plan.md).
+  Written when exported files of runs are saved as a collection (api/export_files.py, backend/inputs/lineage.py).
+  `producer` keeps what made it, so the edge still says something once the run or the source are deleted.
+  The migration e7b3d9f1a5c2 creates it: keep both the same.
+  """
+  __tablename__ = 'input_edges'
+
+  id: Mapped[int] = mapped_column(Integer, primary_key=True)
+  child_input_id: Mapped[int] = mapped_column(Integer, ForeignKey('test_inputs.id', ondelete='CASCADE'), nullable=False, index=True)
+  # null: made from no input (or the source was deleted)
+  parent_input_id: Mapped[int | None] = mapped_column(Integer, ForeignKey('test_inputs.id', ondelete='SET NULL'), nullable=True, index=True)
+  # null: not made by a run (or the run was deleted)
+  output_id: Mapped[int | None] = mapped_column(Integer, ForeignKey('outputs.id', ondelete='SET NULL'), nullable=True)
+  # {output, batch, commit, project, configurations, file, region, side, export}
+  producer: Mapped[dict[str, Any]] = mapped_column(JSONB(), nullable=False, default=dict, server_default=text("'{}'::jsonb"))
+  created_by: Mapped[int | None] = mapped_column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+  created_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, default=clock.utcnow)
+
+  __table_args__ = (
+    # the inputs a run made (and the foreign key's check when outputs are deleted)
+    Index('ix_input_edges_output_id', 'output_id', postgresql_where=text('output_id IS NOT NULL')),
   )

@@ -133,7 +133,7 @@ def test_qa_lists_and_downloads_inputs_through_the_server(team, s3):
 
 
 def test_the_server_reads_inputs_in_buckets_for_the_viewers(team, s3, client):
-  from backend import app
+  from backend.flask_app import app
   token = bearer(new_token(team['alice'])['token'])
   run = lambda path: ingest(app.test_client(), headers=token, database=DATABASE, rel_input_path=path, is_pending=True, is_running=True)
 
@@ -199,6 +199,17 @@ def test_the_server_reads_inputs_in_buckets_for_the_viewers(team, s3, client):
   bucket_id = team['alice'].get('/api/v1/project/storage', query_string={"scope": PROJECT}).get_json()["buckets"][0]["id"]
   assert team['alice'].delete(f'/api/v1/project/storage/{bucket_id}', query_string={"scope": PROJECT}).status_code == 200
   assert where(team['carol'], f"{ROOT}/{DATA}/sets/night/0001.png").status_code in (403, 404)
+
+
+def test_inputs_of_a_new_project_show_at_once(team, s3):
+  """Each server process keeps the list of projects for minutes: one that doesn't know the bucket's project yet reads it again"""
+  import time
+  from backend.api import files
+  assert connect(team['alice']).status_code == 200
+  asked = lambda client: client.get('/api/v1/files/object', query_string={"path": f"{ROOT}/{DATA}/sets/night/0001.png"}).status_code  # noqa: E731
+  for name, status in (('carol', (302,)), ('dave', (403, 404))):
+    files._scope_projects.update(expires=time.monotonic() + 60, ids=())
+    assert asked(team[name]) in status, name
 
 
 def test_input_bucket_names_mean_one_storage(team, s3, monkeypatch):

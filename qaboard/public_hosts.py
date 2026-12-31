@@ -1,6 +1,6 @@
 """
 Files at URLs that people or models name, read by a server that must not become their way into its own network:
-`compare_files` of `qa mcp` (qaboard/evidence_files.py). With `public_only`, connections to addresses that aren't on the
+`compare_files` of `qa mcp` (qaboard/evidence/files.py). With `public_only`, connections to addresses that aren't on the
 internet are refused (loopback, private networks, cloud metadata services), where the connection is made: a host can't
 answer a public address to a first lookup and a private one to the connection (DNS rebinding), and redirects are checked
 like the URL. Link-local addresses are refused always.

@@ -25,7 +25,8 @@ from typing import Optional
 from flask import request, jsonify
 from qaboard.targets import missed_targets
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .auth import is_authorized_user, forbidden_project
 from ..commit_ids import id_filter
 from ..git_refs import on_branch, is_on_branch
@@ -37,6 +38,7 @@ from ..storage import is_storage_path
 from ..milestone_numbers import find as find_by_ref
 from ..attempts import reruns_of, rerun_counts
 from ..project_settings import gate_settings, metrics_settings
+from .commit_lists import serialize_commit
 
 
 def is_ci_alias(label: str) -> bool:
@@ -186,16 +188,6 @@ def resolve_reference(commit, reference: str, label: str):
       info['type'] = 'commit'
       return found, info
   return find_branch_commit(commit.project_id, reference, label, commit), info
-
-
-def describe_commit(commit) -> dict:
-  return {
-    'id': commit.hexsha,
-    'branch': re.sub('^origin/', '', commit.branch) if commit.branch else '',
-    'message': commit.message,
-    'committer_name': commit.committer_name,
-    'authored_datetime': commit.authored_datetime.isoformat() if commit.authored_datetime else None,
-  }
 
 
 def read_manifest(output):
@@ -351,11 +343,11 @@ def compare_commit(commit_id):
     'project': project_id,
     'status': status,
     'messages': messages,
-    'commit': {**describe_commit(commit), 'batch': batch.label if batch else label, 'runs': new_counts, 'reruns': rerun_counts(compared_dicts),
+    'commit': {**serialize_commit(commit), 'batch': batch.label if batch else label, 'runs': new_counts, 'reruns': rerun_counts(compared_dicts),
                'metrics': comparison['new_metrics']},
     'reference': {
       **ref_info,
-      **(describe_commit(ref_commit) if ref_commit else {'id': None}),
+      **(serialize_commit(ref_commit) if ref_commit else {'id': None}),
       'batch': ref_batch.label if ref_batch else ref_label,
       'runs': ref_counts,
       # `metrics` below may only have the commit's, or those asked: `qa gate` must know what the reference has and it doesn't

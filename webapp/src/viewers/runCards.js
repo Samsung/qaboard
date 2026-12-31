@@ -1,9 +1,10 @@
-// The run cards and the current run (src/currentRun.js): j and k, the buttons of the sections and links (?run=) go to a
+// The run cards and the current run (src/routing/currentRun.js): j and k, the buttons of the sections and links (?run=) go to a
 // run's card. Its section unfolds, it's rendered if it wasn't yet, and it comes to the top of the page.
 import { useEffect, useEffectEvent } from "react";
 
-import { goToRun, run_after, run_element, shown_now, useCurrentRunStore } from "../currentRun";
+import { goToRun, run_after, run_element, shown_now, useCurrentRunStore } from "../routing/currentRun";
 import { is_named } from "../publicIds";
+import { shown_sections } from "../attention/sectionElements";
 import { controls_defaults } from "./controls";
 
 // Cards grow as their files load: the one people went to is kept in place for a moment, until they scroll
@@ -67,11 +68,11 @@ export const useRunCards = ({ outputs, onReveal, enabled = true }) => {
 };
 
 
-// The section whose header has the focus, as after Shift+j, if people still see it
-export const focused_section = top => {
+// Which of the sections has the focus on its header, as after Shift+j, if people still see it, else -1
+export const focused_section = (sections, top) => {
   const toggle = document.activeElement?.closest?.('.qa-runs-section-toggle');
   const rect = toggle?.getBoundingClientRect();
-  return rect && rect.bottom > top - 1 && rect.top < window.innerHeight ? toggle.closest('.qa-runs-section') : null;
+  return rect && rect.bottom > top - 1 && rect.top < window.innerHeight ? sections.findIndex(({ header }) => header.contains(toggle)) : -1;
 };
 
 // What people look at: the first card under `top`, where the page's headers end, and whether they see its beginning
@@ -97,8 +98,9 @@ export const stepCard = (by, top = 0) => {
     if (next !== null) goToRun(next);
     return;
   }
-  const section = focused_section(top);
-  const first = section?.querySelector('.output-card[data-run]');
+  const sections = shown_sections();
+  const section = sections[focused_section(sections, top)];
+  const first = section?.runs[0];
   // folded: Enter unfolds it
   if (section && !first && by > 0) return;
   const at = first ? { run: first.dataset.run, from_start: true } : card_at(top);

@@ -7,7 +7,7 @@
 // Spinners say what loads ("Loading the tokens"). Retry shows only when retrying can help (not on 4xx answers).
 import { AnchorButton, Button, Classes, Intent, NonIdealState as BlueprintNonIdealState, Spinner, SpinnerSize, Utils } from "@blueprintjs/core";
 
-import { useLinkClickHandler } from "../router";
+import { useLinkClickHandler } from "../routing/router";
 import { errorMessage, errorStatus, errorTitle, isRetryable } from "../api/http";
 import { Callout, Heading } from "./headings";
 

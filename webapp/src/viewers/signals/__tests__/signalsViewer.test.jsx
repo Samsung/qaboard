@@ -20,6 +20,8 @@ const files = {
   '/new/sensor.raw': new Uint8Array(4096).fill(64),
   '/new/broken.s2p': '1 2 3',
 };
+// loaded on demand: on a busy machine their first import can take longer than the first test waits
+beforeAll(() => Promise.all([import('../../signals-viewer'), import('../../raw-viewer'), import('../../binary-viewer')]), 60_000);
 beforeEach(() => {
   drawn.length = 0;
   vi.stubGlobal('fetch', vi.fn(async url => url in files ? new Response(files[url]) : new Response('', { status: 404, statusText: 'NOT FOUND' })));
@@ -56,9 +58,15 @@ describe("the signals' viewer", () => {
     expect(onControlsChange).toHaveBeenCalledWith({ signals: { 'tran.raw': { shown: ['v(out)', 'i(v1)'] } } });
   });
 
-  it("leaves cameras' images to the image viewer", async () => {
-    render('sensor.raw');
+  it("leaves cameras' images to the image server that reads them, else to the viewer of binary files", async () => {
+    const { unmount } = render('sensor.raw');
+    fireEvent.click(await screen.findByRole('button', { name: 'Show with the image server' }));
     expect(await screen.findByTestId('image')).toBeInTheDocument();
+    unmount();
+    renderWithProviders(<OutputViewer path="sensor.raw" output_new={{ id: 1, output_dir_url: '/new' }}/>, { siteConfig: { image_servers: { 'raw,dng': '/raw-images' } } });
+    expect(await screen.findByTestId('image')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show its numbers and bytes' }));
+    expect(await screen.findByRole('tablist', { name: 'Lenses' })).toBeInTheDocument();
     // and those the project says are images aren't even looked at
     fetch.mockClear();
     render('other.raw', { type: 'image/raw' });

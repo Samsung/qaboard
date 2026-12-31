@@ -4,12 +4,16 @@
 // `qa gate` has the same in Python: qaboard/point_of_view/facts.py, tested on the same cases (__tests__/parity.test.js). Change one,
 // change the other. Here so that it follows filters: with everything in the page already, nothing to ask the server.
 // It's computed each time the runs shown change, for thousands of runs: loop over them once per metric, no more.
-import { key_metrics, automatic_metrics } from "../keyMetrics";
-import { compared_values, is_number, misses_target, summary_outputs, summary_stats } from "../utils/compare";
+import { key_metrics, automatic_metrics } from "../metrics/keyMetrics";
+import { compared_values, misses_target, summary_outputs, summary_stats } from "../utils/compare";
 import { has_tolerance, within_tolerance } from "../utils/tolerance";
 import { previousAttempts } from "../utils/attempts";
-import { metric_info, run_ref } from "../utils";
+import { metric_info } from "../metrics/metricDefinitions";
+import { run_ref } from "../utils/runFilters";
 import { small_change } from "../selectors/attention";
+import { compared_run } from "../utils/annotationsChange";
+import { INPUT_REGION, is_region, with_area } from "../utils/runArea";
+import { is_object, is_number } from "../utils/types";
 
 // Times measured once move by themselves: small up to this, when the project gives no tolerance
 const small_time_change = 0.10;
@@ -113,27 +117,46 @@ const short_setting = value => {
   const text = setting_text(value).trim().replace(/\s+/g, ' ');
   return text.length <= max_value ? text : `${text.slice(0, max_value - 1)}…`;
 };
-// Links shown on the run's card, that runs send as settings: they don't change what runs
+// Without the links shown on the run's card, that runs send as settings: they don't change what runs. Nor the region of the input
+// the run is about: it's in its name
 const without_badges = settings => {
   if (settings === null || typeof settings !== 'object' || Array.isArray(settings)) return settings;
-  const { badges: _badges, ...others } = settings;
-  return others;
+  return Object.fromEntries(Object.entries(settings).filter(([key, value]) => key !== 'badges' && !(key === INPUT_REGION && is_region(value))));
 };
-const configurations_of = configurations => (configurations ?? []).map(without_badges).map(setting_text).filter(text => text !== '{}');
+// One entry per setting, by name, like the tags of the runs' cards: {"isp": {"gain": 4}} => {"isp.gain": 4}. A list of values is one
+// setting, a list of objects has theirs: "layers[0].type"
+const add_leaves = (value, path, leaves) => {
+  if (is_object(value) && (Object.keys(value).length > 0 || !path)) {
+    for (const [key, v] of Object.entries(value)) if (v !== undefined) add_leaves(v, path ? `${path}.${key}` : key, leaves);
+  } else if (Array.isArray(value) && value.some(v => is_object(v) && Object.keys(v).length > 0)) {
+    value.forEach((v, i) => add_leaves(v, `${path}[${i}]`, leaves));
+  } else leaves.set(path, value);
+};
+const leaf_settings = (...objects) => {
+  const leaves = new Map();
+  for (const settings of objects) add_leaves(without_badges(settings), '', leaves);
+  return new Map([...leaves].sort(([a], [b]) => compare_text(a, b)));
+};
+// ["low-light", "isp.gain: 4", "strength=2"]
+const settings_texts = output => [
+  ...(output.configurations ?? []).flatMap(c => is_object(c) ? [...leaf_settings(c)].map(([key, value]) => `${key}: ${setting_text(value)}`) : [setting_text(c)]),
+  ...[...leaf_settings(output.extra_parameters ?? {})].map(([key, value]) => `${key}=${setting_text(value)}`),
+];
 
-const input_of = output => output.test_input_metadata?.label || output.test_input_path;
+const input_of = output => with_area(output.test_input_metadata?.label || output.test_input_path, output);
 
-// Its input, with its named configurations when they're enough to tell it from the other runs of this input, else all its settings
+// Its input, with its named configurations when they're enough to tell it from the other runs of this input, else the settings they
+// don't all have
 const run_name = (output, by_input) => {
   const input = input_of(output) || `run ${run_ref(output)}`;
   const same = by_input.get(input_of(output)) ?? [];
   if (same.length <= 1) return input;
   const names = named_configurations(output).join(', ');
   if (same.filter(o => named_configurations(o).join(', ') === names).length === 1) return `${input} (${names || 'no configuration'})`;
-  const params = without_badges(output.extra_parameters ?? {});
+  const others = same.map(o => new Set(settings_texts(o)));
   const details = [
     ...(output.platform && same.some(o => o.platform !== output.platform) ? [output.platform] : []),
-    ...configurations_of(output.configurations), ...(Object.keys(params).length > 0 ? [json_text(params)] : []),
+    ...settings_texts(output).filter(text => !others.every(settings => settings.has(text))),
   ];
   return details.length > 0 ? `${input} (${details.join(', ')})` : input;
 };
@@ -144,18 +167,22 @@ const settings_change = kept(output => {
   if (!other || output.reference_id === undefined) return found;
   const is_other = key => other[key] !== null && other[key] !== undefined;
   if (is_other('platform')) found.set('the platform', `${short_setting(output.platform)} instead of ${short_setting(other.platform)}`);
+  // settings with a name, by their name: not the JSON of the configuration they're in
+  const named = [];
   if (is_other('configurations')) {
-    const [now, before] = [output.configurations, other.configurations].map(configurations_of);
+    const both = [output.configurations ?? [], other.configurations];
+    const [now, before] = both.map(configurations => configurations.filter(c => !is_object(c)).map(setting_text));
     const added = now.filter(c => !before.includes(c)).map(short_setting), gone = before.filter(c => !now.includes(c)).map(short_setting);
     if (added.length > 0 && gone.length > 0) found.set('the configurations', `${added.join(', ')} instead of ${gone.join(', ')}`);
     else if (added.length + gone.length > 0) found.set('the configurations', `${added.length > 0 ? 'with' : 'without'} ${[...added, ...gone].join(', ')}`);
+    named.push(both.map(configurations => leaf_settings(...configurations.filter(is_object))));
   }
-  if (is_other('extra_parameters')) {
-    const now = without_badges(output.extra_parameters ?? {}), before = without_badges(other.extra_parameters);
-    for (const key of [...new Set([...Object.keys(now), ...Object.keys(before)])].sort(compare_text)) {
-      if (!(key in before)) found.set(key, `${key} ${short_setting(now[key])}`);
-      else if (!(key in now)) found.set(key, `without ${key}`);
-      else if (json_text(now[key]) !== json_text(before[key])) found.set(key, `${key} ${short_setting(now[key])} instead of ${short_setting(before[key])}`);
+  if (is_other('extra_parameters')) named.push([output.extra_parameters ?? {}, other.extra_parameters].map(params => leaf_settings(params)));
+  for (const [now, before] of named) {
+    for (const key of [...new Set([...now.keys(), ...before.keys()])].sort(compare_text)) {
+      if (!before.has(key)) found.set(key, `${key} ${short_setting(now.get(key))}`);
+      else if (!now.has(key)) found.set(key, `without ${key}`);
+      else if (json_text(now.get(key)) !== json_text(before.get(key))) found.set(key, `${key} ${short_setting(now.get(key))} instead of ${short_setting(before.get(key))}`);
     }
   }
   return found;
@@ -287,7 +314,10 @@ export const facts_of = ({ new_batch, ref_batch, attention, metrics, reference =
   const unlike = new Set(differences.filter(o => shared.get(o.reference_id) > 1));
   const failed = outputs.filter(o => o.is_failed);
   const new_failures = failed.filter(o => reference_of(o) && !reference_of(o).is_failed);
-  const new_misses = outputs.filter(o => attention[o.id]?.kind === 'missed' && reference_of(o) && !attention[o.id].like_reference);
+  const new_misses = outputs.filter(o => attention[o.id]?.kind === 'missed' && reference_of(o) && compared_run(o, reference_of(o)) && !attention[o.id].like_reference);
+  // both worked, but they're about another area, or got other annotations
+  const matched = outputs.filter(o => !o.is_failed && !unlike.has(o) && reference_of(o) && !reference_of(o).is_failed);
+  const compared = matched.filter(o => compared_run(o, reference_of(o)));
   const { available_metrics } = metrics;
   const reason_of = output => attention[output.id].reasons.map(reason => missed_reason(reason, available_metrics)).join(', ');
 
@@ -297,12 +327,11 @@ export const facts_of = ({ new_batch, ref_batch, attention, metrics, reference =
     new_misses: new_misses.length, new_miss_reasons: [...new Set(new_misses.map(reason_of))].slice(0, 3),
     added: outputs.filter(o => !reference_of(o)).length,
     removed: status === 'complete' && same_label && !filtered ? ref_runs.length - new Set(outputs.map(o => o.reference_id).filter(id => id !== undefined)).size : 0,
-    other_settings: differences.length, unlike: unlike.size, settings_change: common_change(differences.filter(o => !unlike.has(o)).map(settings_change)),
+    other_settings: differences.length, unlike: unlike.size, not_compared: matched.length - compared.length, settings_change: common_change(differences.filter(o => !unlike.has(o)).map(settings_change)),
     passed_after_retry: outputs.filter(o => !o.is_failed && previousAttempts(o).some(a => a.status === 'failed' || a.status === 'unfinished')).length,
     metrics: [], others_worse: 0, slices: [], first: [],
   };
 
-  const compared = outputs.filter(o => !o.is_failed && !unlike.has(o) && reference_of(o) && !reference_of(o).is_failed);
   const pairs = compared.map(output => [output.metrics ?? {}, reference_of(output).metrics ?? {}]);
   const traits = shared_traits(compared);
   const summary = summary_outputs(new_batch, ref_batch, { count_failed: metrics.count_failed_runs });

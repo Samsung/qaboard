@@ -1,5 +1,5 @@
 """
-The inputs' data.metadata as rows, for the Inputs page's metadata facets: backend/metadata_sync.py says what they keep
+The inputs' data.metadata as rows, for the Inputs page's metadata facets: backend/inputs/metadata_sync.py says what they keep
 and how triggers on test_inputs keep them in sync. The migration c4e6a8b0d2f4 creates them on existing databases (and
 fills them): keep both the same, since new databases get the tables from these models (Base.metadata.create_all).
 """
@@ -8,8 +8,8 @@ import decimal
 from sqlalchemy import Integer, SmallInteger, Text, Numeric, ForeignKey, PrimaryKeyConstraint, UniqueConstraint, DDL, event
 from sqlalchemy.orm import Mapped, mapped_column
 
-from backend.models import Base
-from backend.metadata_sync import sync_sql
+from backend.database import Base
+from backend.inputs.metadata_sync import sync_sql
 
 
 class MetadataKey(Base):

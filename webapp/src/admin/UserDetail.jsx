@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Classes, Dialog, DialogBody, DialogFooter, HTMLTable, Intent, Tooltip } from "@blueprintjs/core";
 
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { UserAvatar } from "../components/avatars";

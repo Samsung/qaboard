@@ -6,7 +6,7 @@ import { screen, fireEvent, waitFor, within, act } from '@testing-library/react'
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { ExportPlugin } from '../ExportPlugin';
-import { history } from '../../router';
+import { history } from '../../routing/router';
 import { renderWithProviders } from '../../test-utils';
 import { usePrefsStore } from '../../stores/prefs';
 import { setPathMappings } from '../../utils/paths';
@@ -153,6 +153,19 @@ describe('ExportPlugin', () => {
     expect(previews(fetch).some(body => body.type === 'copy')).toBe(true);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Export 4 files' })).toBeEnabled());
     expect(screen.queryByText("You can't write in this folder")).not.toBeInTheDocument();
+  });
+
+  it("offers copies when the server can't write links in the folder", async () => {
+    const fetch = server({ preview: body => body.type === 'copy' ? plan({ type: 'copy' }) : {} });
+    const answer = fetch.getMockImplementation();
+    fetch.mockImplementation((url, init) => url.startsWith('/api/v1/exports/preview') && JSON.parse(init.body).type === 'link'
+      ? json({ error: "Links are made by the QA-Board server, and it can't write in /mine.", reason: 'folder_not_writable' }, 403)
+      : answer(url, init));
+    open();
+    expect(await screen.findByText(/Links are made by the QA-Board server/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Export copies instead' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Export 4 files' })).toBeEnabled());
+    expect(previews(fetch).at(-1).type).toBe('copy');
   });
 
   it("says when the server can't make copies at all, and offers links instead", async () => {
@@ -463,6 +476,113 @@ describe('ExportPlugin', () => {
     await waitFor(() => expect(usePrefsStore.getState().exportLast.p).toMatchObject({ layout: 'by-side', template: '{side}/{input}__{settings}__{file}__{region}', files: 'debug/*/out.png', settings_keys: null, file_in_names: 'auto' }));
   });
 
+  // the collection's name is checked apart from the preview (GET /collections/name-check)
+  const name_check = (url, taken = []) => {
+    const name = new URL(url, 'http://x').searchParams.get('name');
+    return json({ name, ref: name, available: !taken.includes(name), reason: taken.includes(name) ? 'name_taken' : null,
+      error: taken.includes(name) ? `p already has a collection named ${name}.` : null });
+  };
+
+  it('saves the exported files as a collection: copies, with where they come from', async () => {
+    const check = body => body.collection ? { collection_check: { name: body.collection.name ?? null, ref: null, shared: false, error: null, reason: null } } : {};
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+      if (url.startsWith('/api/v1/collections/name-check')) return name_check(url);
+      if (url.startsWith('/api/v1/collections')) return json({ collections: [], can_create: true, can_share: true });
+      if (url.startsWith('/api/v1/exports/preview')) return json({ ...plan({ type: 'copy' }), ...check(JSON.parse(init.body)), copy_check: { user: 'alice', nb_checked: 2, unreadable: [], folder_error: null } });
+      if (url.startsWith('/api/v1/exports')) return json({ ...plan({ type: 'copy' }), nb_files_exported: 4, export_id: 7, mapping: '0.export.csv', skipped: [], nb_skipped: 0,
+        collection: { id: 3, public_id: 'c0ffee', name: 'sim/training', ref: 'sim/training', version: 1, size: 4, shared: false } });
+      return json({});
+    });
+    open({ filter_batch_new: 'scenes' });
+    const step = await screen.findByRole('region', { name: 'Save as a collection' });
+    fireEvent.click(within(step).getByRole('switch', { name: 'Save the exported files as a collection' }));
+    // links break when runs are cleaned up
+    expect(within(step).getByText(/copied/)).toBeInTheDocument();
+    // where they come from, prefilled
+    expect(within(step).getByLabelText('Notes for version 1')).toHaveValue('Exported from p, commit abc, batch default, filter "scenes": debug/*/out.png.');
+    // a name first
+    expect(await screen.findByRole('button', { name: 'Export 4 files as a collection' })).toBeDisabled();
+    await waitFor(() => expect(previews(fetch).at(-1)).toMatchObject({ type: 'copy', collection: {} }));
+    const planned = previews(fetch).length;
+    fireEvent.change(within(step).getByLabelText('Collection name'), { target: { value: ' sim / training ' } });
+    fireEvent.change(within(step).getByLabelText(/^Description/), { target: { value: 'flat maps' } });
+    fireEvent.change(within(step).getByLabelText('Notes for version 1'), { target: { value: 'from the simulator' } });
+    await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.includes('/api/v1/collections/name-check') && url.includes('name=sim+%2F+training'))).toBe(true));
+    expect(await screen.findByText(/Then saved as the collection/)).toHaveTextContent('sim / training');
+    // typing the name, the description or the notes doesn't plan the export again (past the preview's debounce)
+    await act(() => new Promise(resolve => setTimeout(resolve, 600)));
+    expect(previews(fetch)).toHaveLength(planned);
+    await moreOptions();
+    expect(screen.getByRole('radio', { name: 'Links' })).toBeDisabled();
+    const button = await screen.findByRole('button', { name: 'Export 4 files as a collection' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    const result = await screen.findByRole('region', { name: 'Last export' });
+    const [, init] = fetch.mock.calls.find(([url]) => url.startsWith('/api/v1/exports?'));
+    expect(JSON.parse(init.body).collection).toEqual({ name: 'sim / training', description: 'flat maps', notes: 'from the simulator', shared: false });
+    expect(await within(result).findByRole('link', { name: 'sim / training' })).toHaveAttribute('href', '/p/collections/c0ffee');
+    expect(result).toHaveTextContent('qaboard.collections.get("sim/training")');
+    // the copies were forced: the next export starts with the user's own choice
+    await waitFor(() => expect(usePrefsStore.getState().exportLast.p).toBeDefined());
+    expect(usePrefsStore.getState().exportLast.p.type).toBeUndefined();
+  });
+
+  it("says why an export can't be saved as a collection, and that the files are there when saving failed", async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+      if (url.startsWith('/api/v1/collections/name-check')) return name_check(url, ['taken']);
+      if (url.startsWith('/api/v1/collections')) return json({ collections: [], can_create: true, can_share: true });
+      if (url.startsWith('/api/v1/exports/preview')) {
+        const body = JSON.parse(init.body);
+        return json({ ...plan({ type: 'copy' }), ...(body.collection ? { collection_check: { name: null, error: null, reason: null } } : {}) });
+      }
+      if (url.startsWith('/api/v1/exports')) return json({ ...plan({ type: 'copy' }), nb_files_exported: 4, mapping: '0.export.csv', skipped: [], nb_skipped: 0,
+        collection: { error: 'The files are exported, but QA-Board could not save them as a collection: boom', reason: 'registration_failed' } });
+      return json({});
+    });
+    open();
+    const step = await screen.findByRole('region', { name: 'Save as a collection' });
+    fireEvent.click(within(step).getByRole('switch', { name: 'Save the exported files as a collection' }));
+    fireEvent.change(within(step).getByLabelText('Collection name'), { target: { value: 'taken' } });
+    expect(await within(step).findByText('p already has a collection named taken.')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /as a collection/ })).toBeDisabled();
+    fireEvent.change(within(step).getByLabelText('Collection name'), { target: { value: 'free' } });
+    const button = await screen.findByRole('button', { name: 'Export 4 files as a collection' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    const result = await screen.findByRole('region', { name: 'Last export' });
+    expect(await within(result).findByText('Not saved as a collection')).toBeInTheDocument();
+    expect(result).toHaveTextContent('4 files exported');
+    expect(result).toHaveTextContent('could not save them as a collection: boom');
+  });
+
+  it('says files already in the folder keep an export from being a collection', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+      if (url.startsWith('/api/v1/collections/name-check')) return name_check(url);
+      if (url.startsWith('/api/v1/collections')) return json({ collections: [], can_create: true, can_share: true });
+      if (url.startsWith('/api/v1/exports/preview')) return json({ ...plan({ type: 'copy' }), ...(JSON.parse(init.body).collection ? { collection_check: { name: null, reason: 'files_exist',
+        error: "2 of these files are already in the folder: a collection's files are never replaced, its versions keep pointing at them. Export into a new folder." } } : {}) });
+      return json({});
+    });
+    open();
+    const step = await screen.findByRole('region', { name: 'Save as a collection' });
+    fireEvent.click(within(step).getByRole('switch', { name: 'Save the exported files as a collection' }));
+    fireEvent.change(within(step).getByLabelText('Collection name'), { target: { value: 'free' } });
+    expect(await screen.findByText(/2 of these files are already in the folder/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Export 4 files as a collection' })).toBeDisabled());
+  });
+
+  it('offers collections to the developers of the project only, who add inputs to it', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      if (url.startsWith('/api/v1/collections')) return json({ collections: [], can_create: true, can_share: false });
+      if (url.startsWith('/api/v1/exports/preview')) return json(plan());
+      return json({});
+    });
+    open();
+    const step = await screen.findByRole('region', { name: 'Save as a collection' });
+    await waitFor(() => expect(within(step).getByRole('switch', { name: 'Save the exported files as a collection' })).toBeDisabled());
+    expect(step).toHaveTextContent("adds them to p's inputs: only its developers can");
+  });
+
   // a zip: the browser downloads it itself, from a form submitted into a hidden frame
   const zip_plan = (overrides = {}) => {
     const { folder: _folder, folder_exists: _exists, ours: _ours, existing_policy: _policy, nb_existing: _nb, existing: _existing, ...rest } = plan();
@@ -550,6 +670,27 @@ describe('ExportPlugin', () => {
     // even when the last export went to a folder
     usePrefsStore.setState({ exportLast: { p: { folder_mode: 'path', folder_path: '/algo/mine' } } });
     expect(screen.getByRole('button', { name: /as a zip/ })).toBeInTheDocument();
+  });
+
+  it("saves collections from folders only: not from zips", async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      if (url.startsWith('/api/v1/collections/name-check')) return json({ name: 'night', available: true, error: null });
+      if (url.startsWith('/api/v1/collections')) return json({ collections: [], can_create: true, can_share: true });
+      if (url.startsWith('/api/v1/exports/zip/preview')) return json(zip_plan());
+      if (url.startsWith('/api/v1/exports/preview')) return json(plan({ type: 'copy' }));
+      return json({});
+    });
+    const submitted = forms();
+    open(undefined, { siteConfig: { exports: { destinations: ['folder', 'zip'] } } });
+    const step = await screen.findByRole('region', { name: 'Save as a collection' });
+    fireEvent.click(within(step).getByRole('switch', { name: 'Save the exported files as a collection' }));
+    await waitFor(() => expect(previews(fetch).at(-1)).toMatchObject({ collection: {} }));
+    // a zip isn't in the server's folders: no collection, nothing about one in its request
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Where' })).getByRole('radio', { name: 'A zip to download' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Save as a collection' })).not.toBeInTheDocument());
+    fireEvent.click(await screen.findByRole('button', { name: 'Download 4 files as a zip' }));
+    expect(zip_previews(fetch).every(body => !('collection' in body))).toBe(true);
+    expect(submitted[0].request).not.toHaveProperty('collection');
   });
 
   // big zips: the server writes them, the dialog follows them, then offers them to download

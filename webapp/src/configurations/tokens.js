@@ -5,12 +5,24 @@
 // shown and compared like the others, but they're kept apart from the configuration's (`source: 'tuning'`).
 // Pure functions: the commit page calls them for each of its 1000s of runs, so they're memoized.
 // config_distance is ported to Python in qaboard/matching.py, both are tested against tests/fixtures/config-distance.json.
+import { INPUT_ANNOTATIONS, INPUT_REGION, is_region } from '../utils/runArea';
+import { is_object } from '../utils/types';
 
 // Some configuration keys are used and shown by viewers - we don't display them as settings
-export const hidden_keys = ["badges", "roi", "auto_rois", "view"];
+export const hidden_keys = ["badges", "roi", "auto_rois", "view", INPUT_REGION];
 // `view` is what a run asks to show (viewers/runView.js) when it's a mapping: else it's a project's own parameter
 export const is_hidden = (key, value) => hidden_keys.includes(key)
-  && (key !== 'view' || (value !== null && typeof value === 'object' && !Array.isArray(value)));
+  && (key !== 'view' || (value !== null && typeof value === 'object' && !Array.isArray(value)))
+  // the region of its input a run is about is in its name (utils/runArea.js), unless it's a project's own parameter
+  && (key !== INPUT_REGION || is_region(value));
+
+// Which annotations the run's batch asked for, { sets: ['noise/flat'], labels: ['dark'] }: one setting, that QA-Board added
+const is_annotations = (key, value) => key === INPUT_ANNOTATIONS && is_object(value) && Array.isArray(value.sets);
+// The parameters people chose: without what QA-Board adds to tell runs apart
+export const without_annotations = tuning => is_object(tuning) ? Object.fromEntries(Object.entries(tuning).filter(([key, value]) => !is_annotations(key, value))) : tuning;
+export const own_parameters = tuning => is_object(tuning)
+  ? Object.fromEntries(Object.entries(without_annotations(tuning)).filter(([key, value]) => !(key === INPUT_REGION && is_region(value))))
+  : tuning;
 
 // Values as people write them: [1, 0.98, 0.95] rather than JSON's [1,0.98,0.95]
 export const format_value = value => {
@@ -32,7 +44,11 @@ const param_token = (key, value, item, source) => {
   };
 };
 
-const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const annotations_token = (value, item) => ({
+  ...param_token(INPUT_ANNOTATIONS, value, item, 'annotations'), name: 'annotations',
+  display: [value.sets, value.labels].filter(names => Array.isArray(names)).map(names => names.join(', ')).join(' · '),
+});
+
 const has_objects = array => array.some(v => is_object(v) && Object.keys(v).length > 0);
 
 // Each leaf is a setting. Lists of objects (e.g. layers: [{type: "conv", ...}, ...]) have a setting per leaf too,
@@ -41,6 +57,7 @@ const visit = (value, path, item, source, tokens) => {
   if (is_object(value) && Object.keys(value).length > 0) {
     for (const [key, v] of Object.entries(value)) {
       if (!path && is_hidden(key, v)) continue;
+      if (!path && is_annotations(key, v)) { tokens.push(annotations_token(v, item)); continue; }
       visit(v, path ? `${path}.${key}` : key, item, source, tokens);
     }
   } else if (Array.isArray(value) && has_objects(value)) {

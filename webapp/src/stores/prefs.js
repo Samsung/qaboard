@@ -2,7 +2,7 @@
 // which groups of milestones are collapsed. Kept in localStorage.
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { is_metrics_view, normalize_view } from "../views";
+import { is_metrics_view, normalize_view } from "../routing/views";
 
 const empty = {};
 const run_name_origins = ['auto', 'always', 'never'];
@@ -34,7 +34,7 @@ export const usePrefsStore = create()(persist(
     tuning: {},
     // which Run tests / tuning form people use: 'new' (the default) or 'previous', kept for a while (tuning/FormVersion.jsx)
     tuningForm: 'new',
-    // "system" (follows the OS), "light" or "dark", see src/theme.js
+    // "system" (follows the OS), "light" or "dark", see src/design/theme.js
     theme: 'system',
     // how lists of commits look: "comfortable" (a few lines per commit) or "compact" (one line per commit)
     commitListDensity: 'comfortable',
@@ -64,11 +64,15 @@ export const usePrefsStore = create()(persist(
     // project => { [visualization, or '*' for all of them]: 'overlay' | 'side-by-side' }: how people want to see their Plotly
     // plots compared. Others: what qaboard.yaml says, else what suits the plot (viewers/plotly/)
     plotViews: {},
+    // project => [names]: the order people gave the visualizations of the runs' cards. Others: the default (viewers/viewOrder.js)
+    visualizationsOrder: {},
     // { prose, code: boolean }: whether the text viewers wrap long lines, per kind of file. Those people didn't choose: prose
     // wraps, code doesn't (viewers/text.jsx)
     textWrap: {},
     // the audio viewers draw waveforms in dB (viewers/audio/)
     audioWaveformDb: false,
+    // over the runs' sounds and videos, what people marked on their input and the run didn't use (viewers/timedAnnotations.js)
+    timedAnnotations: false,
     // project => true: run cards are as wide as the page, whatever width qaboard.yaml sets them (outputs.style.width)
     cardsFullWidth: {},
     // the width of the run pane (components/runPane/), in px. null: about half of the page
@@ -83,9 +87,19 @@ export const usePrefsStore = create()(persist(
     imageSensor: {},
     // project => the size of the differences users look for in "Where they differ": { min, max } in pixels, or null
     imageDiffSize: {},
-    // annotation source => { [group id]: shown }: the groups of annotations users picked to see, e.g. IQE workspaces.
-    // Groups they didn't pick show if they're theirs.
+    // annotation source => { [group id]: shown }: the groups of annotations users picked to see in the Inputs viewer, where they
+    // annotate. Those they didn't pick: QA-Board's show, an app's if they're theirs.
     annotationGroups: {},
+    // project => the id of the set of annotations people drew into last there ('': in any project)
+    annotationDrawInto: {},
+    // set of annotations => its labels on the keys 1-9, in their order (inputs/labelKeys.js). Nothing until people label in it.
+    // The 40 sets used last
+    annotationLabels: {},
+    // the colors of the regions people mark: 'set' (whose they are) or 'label'
+    annotationColorBy: 'set',
+    // project => { [layer]: { on, name } }: the layers people turned on or off over its runs' images: a set of annotations, a
+    // whole namespace, the boxes runs log... (viewers/images/runLayers.js). Nothing for those they didn't touch
+    imageLayers: {},
     // runs show only the settings of their configuration that not all runs share
     hide_shared_settings: true,
     // runs' long settings (paths, commands, lists) are shortened with "…": click one to see them all in full
@@ -131,7 +145,7 @@ export const usePrefsStore = create()(persist(
     // Others have the one guessed from their values (inputs/scale.js)
     metadataScales: {},
 
-    // the tab of the commit page's picker (components/HeaderPickers.jsx) people last used, for the new results and for
+    // the tab of the commit page's picker (commitPage/HeaderPickers.jsx) people last used, for the new results and for
     // references: 'commits', 'batches' or 'milestones'
     pickerTab: { new: 'commits', reference: 'commits' },
     // ...and whose batches it lists: 'mine' or 'project'
@@ -174,7 +188,13 @@ export const usePrefsStore = create()(persist(
       const { [plot]: _previous, ...others } = plot === '*' ? {} : state.plotViews?.[project ?? ''] ?? {};
       return { plotViews: { ...state.plotViews, [project ?? '']: view ? { ...others, [plot]: view } : others } };
     }),
+    // order: undefined to go back to the default
+    setVisualizationsOrder: (project, order) => set(state => {
+      const { [project ?? '']: _previous, ...others } = state.visualizationsOrder ?? {};
+      return { visualizationsOrder: order ? { ...others, [project ?? '']: order } : others };
+    }),
     setAudioWaveformDb: on => set({ audioWaveformDb: !!on }),
+    setTimedAnnotations: on => set({ timedAnnotations: !!on }),
     setTextWrap: (kind, on) => set(state => ({ textWrap: { ...state.textWrap, [kind]: !!on } })),
     setCardsFullWidth: (project, on) => set(state => {
       const { [project ?? '']: _previous, ...others } = state.cardsFullWidth ?? {};
@@ -186,6 +206,14 @@ export const usePrefsStore = create()(persist(
     setImageSensor: (project, sensor) => set(state => ({ imageSensor: { ...state.imageSensor, [project]: sensor } })),
     // choices: { [group id]: shown }, merged
     setAnnotationGroups: (source, choices) => set(state => ({ annotationGroups: { ...state.annotationGroups, [source]: { ...state.annotationGroups[source], ...choices } } })),
+    setAnnotationColorBy: annotationColorBy => set({ annotationColorBy }),
+    setAnnotationLabels: (id, labels) => set(state => ({ annotationLabels: Object.fromEntries([...Object.entries(state.annotationLabels).filter(([other]) => other !== id).slice(-39), [id, labels]]) })),
+    setAnnotationDrawInto: (project, id) => set(state => ({ annotationDrawInto: { ...state.annotationDrawInto, [project ?? '']: String(id), '': String(id) } })),
+    // choices: null to go back to the default
+    setImageLayers: (project, choices) => set(state => {
+      const { [project ?? '']: _previous, ...others } = state.imageLayers ?? {};
+      return { imageLayers: choices ? { ...others, [project ?? '']: choices } : others };
+    }),
     setImageDiffSize: (project, size) => set(state => ({ imageDiffSize: { ...state.imageDiffSize, [project]: size } })),
     setCommitListDensity: density => set({ commitListDensity: density === 'compact' ? 'compact' : 'comfortable' }),
     setBranchTrendsOpen: open => set({ branchTrendsOpen: !!open }),
@@ -243,6 +271,8 @@ export const usePrefsStore = create()(persist(
 ));
 
 export const useCardsFullWidth = project => usePrefsStore(state => !!state.cardsFullWidth?.[project ?? '']);
+// undefined: the default order
+export const useVisualizationsOrder = project => usePrefsStore(state => state.visualizationsOrder?.[project ?? '']);
 export const useTuningForm = project => usePrefsStore(state => state.tuning[project] ?? empty);
 // whatever was saved, "comfortable" or "compact"
 export const useCommitListDensity = () => usePrefsStore(state => state.commitListDensity === 'compact' ? 'compact' : 'comfortable');

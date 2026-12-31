@@ -1,7 +1,13 @@
 // How wide a run's plots can be: the width given in qaboard.yaml, or the card's
 import { useCallback, useState } from "react";
 
-export const px = (value, fallback) => parseFloat(String(value ?? fallback).replace(/px$/, ''));
+// The number of pixels of a CSS size (840, "840px", "50%"), for figures drawn at a fixed size. Percentages are of the room
+// there is, when we know it. Other sizes (auto, 50vw...): the fallback
+export const px = (value, fallback, room) => {
+  const [, number, unit] = /^\s*(\d+(?:\.\d+)?|\.\d+)\s*(px|%)?\s*$/.exec(String(value ?? '')) ?? [];
+  if (number === undefined || (unit === '%' && !room)) return fallback;
+  return unit === '%' ? parseFloat(number) / 100 * room : parseFloat(number);
+};
 
 // Figures are drawn at a fixed width (Plotly's layout.width), and the card grows to fit them (OutputCard's minWidth):
 // on phones, the width configured (outputs.style.width) or saved in the figure would be wider than the page. They

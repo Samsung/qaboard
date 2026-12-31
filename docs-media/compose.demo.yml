@@ -41,6 +41,10 @@ services:
       # The seeder and the shots' qa commands send results without a token: whatever the admin panel says. The admin
       # panel's Settings show it as set by the environment (admin/settings)
       - QABOARD_INGEST_AUTH=off
+      # Exports copy files as their user: the collection of commit/export-collection needs the detector's author to have an
+      # account. An uid nobody has: files keep showing the owner they have
+      - 'QABOARD_ACCOUNTS_COMMAND=echo arjun:x:2101:2101::/tmp:/bin/sh'
+      - 'QABOARD_GROUPS_COMMAND=echo arjun:x:2101:'
     volumes:
       - ${QABOARD_DEMO_RESULTS:-/mnt/qaboard}:${QABOARD_DEMO_RESULTS:-/mnt/qaboard}
 

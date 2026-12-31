@@ -5,16 +5,16 @@ import { useEffect, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Button, Classes } from "@blueprintjs/core";
 
-import { STEP_CURSOR_COLOR } from "../../sideColors";
+import { STEP_CURSOR_COLOR } from "../../design/sideColors";
 import { useMediaContext } from "./context";
 import { STICKY_MARGIN, useScrollIntoView } from "./scroll";
 import { Thumbnail, slotSize } from "./ImageGrid";
-import { evolution, formatStep, itemAt, matchItem } from "./media";
+import { referenceFilters, evolution, formatStep, itemAt, matchItem } from "./media";
 
 const SIZE = 104;
 const GAP = 6;
 
-const EvolutionStrip = ({ name, sample, model_new, model_ref, output_new, output_ref, step, onStep, onClose, names, colors, filters }) => {
+const EvolutionStrip = ({ name, sample, model_new, model_ref, output_new, output_ref, step, onStep, onClose, names, colors, filters, annotations_on, onShowHidden }) => {
   const { fileUrl } = useMediaContext();
   const scroll = useRef(null);
   const frames = evolution(model_new, name, sample).filter(frame => frame.item);
@@ -57,10 +57,10 @@ const EvolutionStrip = ({ name, sample, model_new, model_ref, output_new, output
             const is_selected = frame_step === step;
             return <div key={virtual.key} style={{ position: 'absolute', left: 0, top: 0, width: SIZE, transform: `translateX(${virtual.start}px)`, display: 'flex', flexDirection: 'column', gap: 2 }}>
               <span style={{ fontSize: 10, fontWeight: is_selected ? 700 : 400, color: is_selected ? STEP_CURSOR_COLOR : undefined, height: 16 }}>{formatStep(frame_step)}</span>
-              <Thumbnail src={fileUrl(output_new, item.path)} item={item} size={SIZE} selected={is_selected} filters={filters} onClick={() => onStep(frame_step)} title={`${names.new}, step ${frame_step}`}/>
+              <Thumbnail src={fileUrl(output_new, item.path)} item={item} size={SIZE} selected={is_selected} filters={filters} annotations={annotations_on?.(output_new)} onShowHidden={onShowHidden} onClick={() => onStep(frame_step)} title={`${names.new}, step ${frame_step}`}/>
               {model_ref && (ref
                 ? <>
-                  <Thumbnail src={fileUrl(output_ref, ref.path)} item={ref} size={SIZE} color={colors.reference} filters={filters} onClick={() => onStep(frame_step)} title={`${names.reference}, step ${at_ref.step}`}/>
+                  <Thumbnail src={fileUrl(output_ref, ref.path)} item={ref} size={SIZE} color={colors.reference} filters={referenceFilters(filters)} annotations={annotations_on?.(output_ref)} onShowHidden={onShowHidden} onClick={() => onStep(frame_step)} title={`${names.reference}, step ${at_ref.step}`}/>
                   {/* the reference's row is named in the header: here only its step, when it isn't this one */}
                   <span className={Classes.TEXT_MUTED} style={{ fontSize: 10, height: 16 }} title={at_ref.step !== frame_step ? `${names.reference}'s last before ${formatStep(frame_step)}` : undefined}>{at_ref.step !== frame_step ? `@ ${formatStep(at_ref.step)}` : ''}</span>
                 </>

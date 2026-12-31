@@ -31,13 +31,16 @@ def response(status, body):
 
 class FakeServer:
   """Answers POST /inputs like the real endpoint: ids by (database, path), `new` the first time. Keeps the requests."""
-  def __init__(self, status=200):
+  def __init__(self, status=200, databases=()):
     self.status = status
+    self.databases = databases
     self.requests = []
     self.ids = {}
 
   def __call__(self, method, url, params=None, headers=None, json=None, **kwargs):
     self.requests.append({"method": method, "url": url, "json": json, "headers": dict(headers or {})})
+    if method == 'GET':
+      return response(200, {"inputs": [], "databases": [{"database": d, "count": 1} for d in self.databases]})
     if self.status != 200:
       return response(self.status, {"error": "Forbidden", "reason": "missing_role"})
     answer = []
@@ -59,8 +62,8 @@ class FakeServer:
 
 
 class FakeServerTestCase(unittest.TestCase):
-  def serve(self, status=200):
-    server = FakeServer(status)
+  def serve(self, status=200, databases=()):
+    server = FakeServer(status, databases)
     for p in server.patch():
       self.addCleanup(p.stop)
     return server
@@ -83,6 +86,52 @@ class TestAdd(FakeServerTestCase):
     # again: known
     again = qaboard.inputs.add(['night/1.raw'], database='/mnt/data', project='group/repo')
     self.assertEqual((again.added, again.known), (0, 1))
+
+  def add_absolute(self, server, paths, **arguments):
+    """[(database, path)] sent, and what is said"""
+    import qaboard
+    with mock.patch('click.echo') as echo:
+      added = qaboard.inputs.add(paths, project='group/repo', **arguments)
+    sent = [(i['database'], i['path']) for i in server.requests[-1]['json']['inputs']]
+    self.assertEqual([(i.database, i.path) for i in added], sent)
+    return sent, [call.args[0] for call in echo.call_args_list]
+
+  def test_absolute_paths_are_in_the_databases_of_the_project(self):
+    """Else they'd be other inputs than its runs', under /"""
+    server = self.serve(databases=['/', '.', '/mnt/data', '/mnt/other'])
+    sent, said = self.add_absolute(server, ['/mnt/data/night/1.raw', Path('/mnt/other/2.raw'), {"path": '/mnt/data/3.raw'}, '/mnt/database/4.raw'])
+    self.assertEqual(sent, [('/mnt/data', 'night/1.raw'), ('/mnt/other', '2.raw'), ('/mnt/data', '3.raw'), ('/', 'mnt/database/4.raw')])
+    self.assertEqual(said[:2], ["qaboard: 2 inputs in /mnt/data, a database of group/repo", "qaboard: 1 input in /mnt/other, a database of group/repo"])
+    self.assertIn('give it: database="/folder"', said[2])
+    # those that say their database keep it, without asking
+    asked = len(server.requests)
+    self.assertEqual(self.add_absolute(server, ['/mnt/data/1.raw', ('/', 'mnt/data/2.raw')], database='/'), ([('/', 'mnt/data/1.raw'), ('/', 'mnt/data/2.raw')], []))
+    self.assertEqual(self.add_absolute(server, ['/mnt/data/night/1.raw'], database='/mnt/data/night')[0], [('/mnt/data/night', '1.raw')])
+    self.assertEqual(len(server.requests), asked + 2)
+
+  def test_absolute_paths_through_a_link(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      real = Path(tmp).resolve() / 'data'
+      real.mkdir()
+      (Path(tmp) / 'link').symlink_to(real)
+      self.assertEqual(self.add_absolute(self.serve(databases=[str(real)]), [f'{tmp}/link/1.raw'])[0], [(str(real), '1.raw')])
+
+  def test_absolute_paths_in_the_database_of_qaboard_yaml(self):
+    server = self.serve()
+    with mock.patch('qaboard.inputs.current_project', return_value='group/repo'), mock.patch('qaboard.config.get_default_database', return_value=Path('/mnt/data')):
+      self.assertEqual(self.add_absolute(server, ['/mnt/data/night/1.raw'])[0], [('/mnt/data', 'night/1.raw')])
+
+  def test_absolute_paths_in_a_relative_database(self):
+    """`database: data`: a folder of the repository, that the project's runs name so"""
+    with tempfile.TemporaryDirectory() as tmp:
+      root = Path(tmp).resolve()
+      with mock.patch('qaboard.inputs.current_project', return_value='group/repo'), mock.patch('qaboard.config.get_default_database', return_value=Path('data')), \
+           mock.patch('qaboard.config.root_qatools', root):
+        self.assertEqual(self.add_absolute(self.serve(databases=['/']), [root / 'data/street/1.png'])[0], [('data', 'street/1.png')])
+        from qaboard.input_collections import CollectionInput
+        self.assertEqual(CollectionInput(id=1, database='data', path='street/1.png').absolute_path, root / 'data/street/1.png')
+    # another project's: we don't know where its repository is
+    self.assertEqual(self.add_absolute(self.serve(databases=['data']), ['/somewhere/data/1.png'])[0], [('/', 'somewhere/data/1.png')])
 
   def test_kinds_of_inputs(self):
     from qaboard.inputs import as_input

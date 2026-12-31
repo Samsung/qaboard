@@ -1,12 +1,13 @@
 ---
 # https://help.github.com/en/actions/reference/workflow-syntax-for-github-actions
-# - python, webapp, docker, helm and helm-e2e run in parallel
-# - Docker layers are cached in the GitHub Actions cache: unchanged images build in seconds
-# - The images are built once, tested (smoke tests, backend unit tests, a zero-downtime rolling deploy; the helm chart
-#   on kind, with a real `qa batch`), and published to the GitHub container registry, ghcr.io/<owner>/qaboard
+# - python, webapp, backend, docker, helm and helm-e2e run in parallel
+# - Docker layers are cached in the GitHub Actions cache: unchanged images build in seconds. Branches read master's, and
+#   only save theirs when they change what the slow layers are built from (IMAGE_CACHE in ci_changes.py)
+# - The images are built once, tested (smoke tests, uploads, a zero-downtime rolling deploy; the backend's tests in
+#   its image; the helm chart on kind, with a real `qa batch`), and published to the GitHub container registry, ghcr.io/<owner>/qaboard
 #   (no secret needed: GITHUB_TOKEN). The official repository publishes to ghcr.io/samsung/qaboard, the default
 #   of docker-compose.yml and of the chart; forks publish to their own namespace.
-#   - on master: <service>-<commit> once built and tested, then <service> (latest) once every job passed
+#   - on master: <service>-<commit> once the docker job deployed them, then <service> (latest) once every job passed
 #   - on releases: <service>-<version> (e.g. backend-1.2.0) once every job passed
 #   Docker Hub is an optional mirror (arthurflam/qaboard), when the DOCKERHUB_USERNAME/DOCKERHUB_TOKEN secrets are set.
 # - Then the helm chart is published to oci://ghcr.io/<owner>/charts/qaboard, see publish-chart
@@ -57,12 +58,14 @@ jobs:
       mode: ${{ steps.changes.outputs.mode }}
       python: ${{ steps.changes.outputs.python }}
       webapp: ${{ steps.changes.outputs.webapp }}
+      backend: ${{ steps.changes.outputs.backend }}
       docker: ${{ steps.changes.outputs.docker }}
       helm: ${{ steps.changes.outputs.helm }}
       quickstart: ${{ steps.changes.outputs.quickstart }}
       helm-e2e: ${{ steps.changes.outputs.helm-e2e }}
       kubernetes-runner-e2e: ${{ steps.changes.outputs.kubernetes-runner-e2e }}
       site-directory: ${{ steps.changes.outputs.site-directory }}
+      image-cache: ${{ steps.changes.outputs.image-cache }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -157,8 +160,9 @@ jobs:
           uv build
           uvx twine check dist/*
 
-  # In 3 parallel parts: the unit tests in 2 shards, and lint, types, build and the Playwright tests. One after the
-  # other, they took about 10 minutes, the longest job. ci-ok and the publishing jobs wait for all of them.
+  # In 4 parallel parts, about as long as each other: the unit tests in 2 shards, and the Playwright tests in 2 shards
+  # (each builds the app). The first one, with fewer slow tests, also has lint, types and the app of `qa mcp`.
+  # More Playwright workers per runner don't help: the browsers draw WebGL on the CPU. ci-ok waits for all of them.
   webapp:
     name: webapp (${{ matrix.part }})
     runs-on: ubuntu-24.04 # playwright 1.56 has no chromium for ubuntu 26.04
@@ -168,7 +172,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ['tests 1/2', 'tests 2/2', 'build and e2e']
+        part: ['tests 1/2', 'tests 2/2', 'e2e 1/2', 'e2e 2/2']
     defaults:
       run:
         working-directory: webapp
@@ -194,25 +198,28 @@ jobs:
           echo "vitest seed: $seed (npm test -- --run --sequence.shuffle --sequence.seed=$seed --shard=$SHARD)"
           npm test -- --run --sequence.shuffle --sequence.seed=$seed --shard=$SHARD
       - run: npm run lint
-        if: matrix.part == 'build and e2e'
+        if: matrix.part == 'e2e 1/2'
       - run: npm run typecheck
-        if: matrix.part == 'build and e2e'
+        if: matrix.part == 'e2e 1/2'
       # The docker image builds it again, but this takes seconds and fails faster
       - run: npm run build
-        if: matrix.part == 'build and e2e'
-      - run: npx playwright install --with-deps chromium
-        if: matrix.part == 'build and e2e'
-      - run: npm run e2e
-        if: matrix.part == 'build and e2e'
+        if: startsWith(matrix.part, 'e2e')
+      - run: ../.github/scripts/install_chromium.sh npx playwright
+        if: startsWith(matrix.part, 'e2e')
+      - name: npm run e2e
+        if: startsWith(matrix.part, 'e2e')
+        env:
+          SHARD: ${{ matrix.part == 'e2e 1/2' && '1/2' || '2/2' }}
+        run: npm run e2e -- --shard=$SHARD
       # The app of `qa mcp` (built above: build/mcp-app.html) in a host that uses the official MCP Apps bridge and
       # applies the specification's Content-Security-Policy, with the tools of `qa mcp` against the tests' fake
       # QA-Board: the protocol's messages, the viewers, the image viewer's stream. See tests/mcp_app/README.md
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        if: matrix.part == 'build and e2e'
+        if: matrix.part == 'e2e 1/2'
         with:
           python-version: '3.14'
       - name: The app of qa mcp, in an MCP Apps host
-        if: matrix.part == 'build and e2e'
+        if: matrix.part == 'e2e 1/2'
         working-directory: tests/mcp_app
         run: |
           uv sync --locked --extra dev --extra mcp --project ../..
@@ -222,13 +229,70 @@ jobs:
           timeout 60 sh -c 'until curl -sf http://127.0.0.1:5199/fake > /dev/null; do sleep 1; done'
           npm run check
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure() && matrix.part == 'build and e2e'
+        if: failure() && startsWith(matrix.part, 'e2e')
         with:
-          name: playwright-results
+          # a name per part: they upload at the same time
+          name: playwright-results-${{ matrix.part == 'e2e 1/2' && '1' || '2' }}
           path: |
             webapp/test-results/
             tests/mcp_app/screenshots/
           retention-days: 7
+
+  # The backend's tests, in its image. Not in the docker job: they were two thirds of its 18 minutes, on the path of every
+  # run, also of changes to the web app alone. It builds from the layers the docker job caches (it only reads the cache).
+  backend:
+    name: backend (PostgreSQL ${{ matrix.postgres }})
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # default: docker-compose.yml's. SIRC and DSK still run 12, pinned by QABOARD_POSTGRES_VERSION until they upgrade
+        # (docs/todo/deployments.md): the queries and migrations must work there too. Remove it once they upgraded.
+        postgres: ['default', '12']
+    env:
+      # empty: docker-compose.yml's default
+      QABOARD_POSTGRES_VERSION: ${{ matrix.postgres != 'default' && matrix.postgres || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false  # no step pushes
+      - name: Version
+        run: |
+          echo "QABOARD_VERSION=${GITHUB_SHA::8}" >> "$GITHUB_ENV"
+          echo "QABOARD_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/qaboard" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cleanup: false  # see the docker job
+      - name: Build the image
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          source: .
+          files: docker-compose.yml
+          targets: backend
+          load: true
+          set: |
+            backend.cache-from=type=gha,scope=backend
+      - name: Start the database and Redis
+        run: |
+          ./deployments/deploy.py deployments/production.env compose up -d --wait db redis
+          ./deployments/deploy.py deployments/production.env compose exec -T db postgres --version
+      - name: Unit tests
+        # The database tests (e.g. the metrics' aggregation) use temporary tables in transactions they roll back
+        run: >-
+          ./deployments/deploy.py deployments/production.env compose run --rm -T --no-deps --pull never
+          -e QABOARD_TEST_DATABASE_URL=postgresql://qaboard:password@db:5432/qaboard
+          backend python -m pytest -q -p no:cacheprovider -n 4 tests
+      - name: Integration tests
+        # The real app, without mocks, in a database the tests create and drop (see backend/integration_tests/conftest.py).
+        # In 4 processes (pytest-xdist), each with its own database
+        run: >-
+          ./deployments/deploy.py deployments/production.env compose run --rm -T --no-deps --pull never
+          -e BACKEND_TEST_MODE=no-mock
+          -e QABOARD_TEST_DATABASE_URL=postgresql://qaboard:password@db:5432/qaboard
+          backend python -m pytest -q -p no:cacheprovider -n 4 integration_tests --durations=15
 
   docker:
     runs-on: ubuntu-latest
@@ -253,30 +317,34 @@ jobs:
           # The image names in docker-compose.yml. They must be lowercase, unlike some owners
           echo "QABOARD_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/qaboard" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # the runner is deleted after the job: removing the builder and its layers first took 20 to 70 s
+          cleanup: false
       - name: Build the images
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           source: .
           files: docker-compose.yml
           load: true
-          # One cache scope per image, or they overwrite each other.
+          # One cache scope per image, or they overwrite each other. Saving them takes 15 to 90 s at the end of the build:
+          # not on branches that build the slow layers from the same files as master (image-cache, ci_changes.py)
           # The labels link the published images to this repository on GitHub, and to their commit
           # (docs-media/snapshot.py records it as the demo data's app version).
           set: |
             *.labels.org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             *.labels.org.opencontainers.image.revision=${{ github.sha }}
             backend.cache-from=type=gha,scope=backend
-            backend.cache-to=type=gha,scope=backend,mode=max,ignore-error=true
+            ${{ needs.changes.outputs.image-cache == 'true' && 'backend.cache-to=type=gha,scope=backend,mode=max,ignore-error=true' || '' }}
             frontend.cache-from=type=gha,scope=frontend
-            frontend.cache-to=type=gha,scope=frontend,mode=max,ignore-error=true
+            ${{ needs.changes.outputs.image-cache == 'true' && 'frontend.cache-to=type=gha,scope=frontend,mode=max,ignore-error=true' || '' }}
             website.cache-from=type=gha,scope=website
-            website.cache-to=type=gha,scope=website,mode=max,ignore-error=true
+            ${{ needs.changes.outputs.image-cache == 'true' && 'website.cache-to=type=gha,scope=website,mode=max,ignore-error=true' || '' }}
             proxy.cache-from=type=gha,scope=proxy
-            proxy.cache-to=type=gha,scope=proxy,mode=max,ignore-error=true
+            ${{ needs.changes.outputs.image-cache == 'true' && 'proxy.cache-to=type=gha,scope=proxy,mode=max,ignore-error=true' || '' }}
             cantaloupe.cache-from=type=gha,scope=cantaloupe
-            cantaloupe.cache-to=type=gha,scope=cantaloupe,mode=max,ignore-error=true
+            ${{ needs.changes.outputs.image-cache == 'true' && 'cantaloupe.cache-to=type=gha,scope=cantaloupe,mode=max,ignore-error=true' || '' }}
             embeddings.cache-from=type=gha,scope=embeddings
-            embeddings.cache-to=type=gha,scope=embeddings,mode=max,ignore-error=true
+            ${{ needs.changes.outputs.image-cache == 'true' && 'embeddings.cache-to=type=gha,scope=embeddings,mode=max,ignore-error=true' || '' }}
       - name: Deploy
         # Silent runs fail after a minute, not 15: the end-to-end test of uploads kills one (.env: see docker-compose.yml).
         # It also starts a batch from the web app: the server runs it in its container only when asked to (local runner)
@@ -292,34 +360,6 @@ jobs:
           curl -sSf http://localhost:5151/api/v1/projects > /dev/null
           curl -sSf http://localhost:5151/api/v1/config > /dev/null
           curl -sSf --retry 5 --retry-delay 2 http://localhost:5151/docs/ > /dev/null
-      - name: Backend unit tests
-        # The database tests (e.g. the metrics' aggregation) use temporary tables in transactions they roll back
-        run: >-
-          ./deployments/deploy.py deployments/production.env compose exec -T
-          -e QABOARD_TEST_DATABASE_URL=postgresql://qaboard:password@db:5432/qaboard
-          backend python -m pytest -q -p no:cacheprovider -n 4 tests
-      - name: Backend integration tests
-        # The real app, without mocks, in a database the tests create and drop (see backend/integration_tests/conftest.py).
-        # In 4 processes (pytest-xdist), each with its own database: one took about 5 minutes, the longest step
-        run: >-
-          ./deployments/deploy.py deployments/production.env compose exec -T
-          -e BACKEND_TEST_MODE=no-mock
-          -e QABOARD_TEST_DATABASE_URL=postgresql://qaboard:password@db:5432/qaboard
-          backend python -m pytest -q -p no:cacheprovider -n 4 integration_tests
-      - name: Backend tests on PostgreSQL 12
-        # The server above runs docker-compose.yml's default PostgreSQL; SIRC and DSK still run 12, pinned by
-        # QABOARD_POSTGRES_VERSION until they upgrade (docs/todo/deployments.md): the queries and migrations must work there too.
-        # Remove this step once they upgraded.
-        run: |
-          docker run -d --name pg12 --network qaboard_default -e POSTGRES_USER=qaboard -e POSTGRES_PASSWORD=password \
-            -e POSTGRES_DB=qaboard --health-cmd "pg_isready -U qaboard -d qaboard" --health-interval 2s postgres:12-alpine
-          timeout 60 sh -c 'until [ "$(docker inspect -f {{.State.Health.Status}} pg12)" = healthy ]; do sleep 1; done'
-          pytest_on_pg12() {
-            ./deployments/deploy.py deployments/production.env compose exec -T \
-              -e QABOARD_TEST_DATABASE_URL=postgresql://qaboard:password@pg12:5432/qaboard "$@"
-          }
-          pytest_on_pg12 backend python -m pytest -q -p no:cacheprovider -n 4 tests
-          pytest_on_pg12 -e BACKEND_TEST_MODE=no-mock backend python -m pytest -q -p no:cacheprovider -n 4 integration_tests
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
@@ -393,6 +433,8 @@ jobs:
           printf '[project]\nname = "cde"\nversion = "0.1"\ndependencies = ["numpy", "pandas"]\n[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n' > ../qaboard-site/example/fake-cde/pyproject.toml
           printf 'import numpy\nimport pandas\nImageType = None\n' > ../qaboard-site/example/fake-cde/cde/image.py
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cleanup: false  # see the docker job
       - name: Build the images with the site directory
         # the backend installs its site package, the docs build its site docs
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
@@ -410,7 +452,7 @@ jobs:
           "
           docker run --rm qaboard-site-example:website sh -c 'find build/site -name "*.html" | grep installation'
 
-  # The development setup of CONTRIBUTING.md starts: development.yml isn't used anywhere else in CI (#140).
+  # The Docker Compose setup of backend/README.md starts: development.yml isn't used anywhere else in CI (#140).
   # On master only, and not needed to publish the images: a broken dev setup doesn't block a release.
   dev-server:
     runs-on: ubuntu-latest
@@ -500,6 +542,8 @@ jobs:
           echo "QABOARD_VERSION=${GITHUB_SHA::8}" >> "$GITHUB_ENV"
           echo "QABOARD_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/qaboard" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cleanup: false  # see the docker job
       # The images of the docker job, from its layer cache
       - name: Build the images
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
@@ -532,7 +576,7 @@ jobs:
           echo "docker compose up took $((SECONDS - start))s"
       - name: Check the demo data
         run: |
-          uvx --from playwright==1.56.0 playwright install --with-deps chromium
+          .github/scripts/install_chromium.sh uvx --from playwright==1.56.0 playwright
           uv run .github/scripts/demo_data_e2e.py http://localhost:5151
       - name: Start again
         run: |
@@ -576,11 +620,16 @@ jobs:
           echo "QABOARD_VERSION=${GITHUB_SHA::8}" >> "$GITHUB_ENV"
           echo "QABOARD_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/qaboard" >> "$GITHUB_ENV"
       - name: Make room on the disk
-        # The images are stored up to 3 times at once (docker, kind's archive, the node), the runner's disk is small
+        # The images are stored up to 4 times at once (buildx, docker, kind's archive, the node). Deleting takes 1 to 2
+        # minutes, only do it when needed: runners had 85 GB free without it
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          if [ "$(df --output=avail -BG / | tail -n 1 | tr -dc 0-9)" -lt 50 ]; then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          fi
           df -h /
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cleanup: false  # see the docker job
       # The images of the docker job, from its layer cache. The first time a Dockerfile changes, they are built in parallel.
       - name: Build the images
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
@@ -602,9 +651,6 @@ jobs:
             docs-media/*.py
             .github/scripts/*.py
             uv.lock
-      # quickstart.yaml restores the demo data, from the demo-data image of this version
-      - name: Demo data
-        run: .github/scripts/demo_data_fixture.sh "$QABOARD_IMAGE:demo-data-$QABOARD_VERSION"
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v4.3.0
@@ -613,17 +659,36 @@ jobs:
           curl -sSfLo kind "https://kind.sigs.k8s.io/dl/$KIND_VERSION/kind-linux-amd64"
           sudo install kind /usr/local/bin/ && rm kind
           kind version && kubectl version --client
-      # The quickstart's commands, with the images built above instead of the published ones (no registry: they are
-      # loaded in the node, and the chart's image.pullPolicy is IfNotPresent)
-      - name: Quickstart
+      # quickstart.yaml restores the demo data, from the demo-data image of this version.
+      # Making it takes 2 minutes, mostly waiting: meanwhile, the quickstart's cluster starts and gets the images built
+      # above, instead of the published ones (no registry: they are loaded in the node, and the chart's image.pullPolicy
+      # is IfNotPresent)
+      - name: Demo data, and the cluster with the images
         run: |
           mkdir -p /tmp/qaboard
-          kind create cluster --name qaboard --config charts/qaboard/kind.yaml
-          docker buildx prune --all --force > /dev/null
           images=()
-          for service in backend frontend website proxy cantaloupe embeddings demo-data; do images+=("$QABOARD_IMAGE:$service-$QABOARD_VERSION"); done
-          kind load docker-image --name qaboard "${images[@]}"
-          docker image rm "${images[@]}" > /dev/null
+          for service in backend frontend website proxy cantaloupe embeddings; do images+=("$QABOARD_IMAGE:$service-$QABOARD_VERSION"); done
+          {
+            kind create cluster --name qaboard --config charts/qaboard/kind.yaml &&
+            echo "The cluster took ${SECONDS}s" &&
+            kind load docker-image --name qaboard "${images[@]}" &&
+            echo "The cluster and its images took ${SECONDS}s"
+          } > /tmp/kind.log 2>&1 &
+          cluster=$!
+          .github/scripts/demo_data_fixture.sh "$QABOARD_IMAGE:demo-data-$QABOARD_VERSION"
+          echo "The demo data took ${SECONDS}s"
+          failed=0
+          wait "$cluster" || failed=$?
+          cat /tmp/kind.log
+          if [ "$failed" != 0 ]; then
+            echo "::error::Could not create the cluster or load the images"
+            exit 1
+          fi
+          kind load docker-image --name qaboard "$QABOARD_IMAGE:demo-data-$QABOARD_VERSION"
+          df -h /
+      # The quickstart's commands, in this cluster
+      - name: Quickstart
+        run: |
           # Helm 4.2.1 waited out the full --timeout after deleting hooks, then reported success anyway
           # (https://github.com/helm/helm/issues/32214): an install of a few minutes took 30. Fail instead.
           start=$SECONDS
@@ -656,7 +721,7 @@ jobs:
       - name: Check the demo data
         run: |
           kubectl logs deploy/qaboard-backend -c demo-data
-          uvx --from playwright==1.56.0 playwright install --with-deps chromium
+          .github/scripts/install_chromium.sh uvx --from playwright==1.56.0 playwright
           uv run .github/scripts/demo_data_e2e.py http://localhost:5151
       # A CI pipeline's `qa batch` in the cluster, then a batch started from the web app for a project without a shared
       # storage, on the backend: it reaches QA-Board at QABOARD_HOST, its runs send their results with a token
@@ -760,7 +825,7 @@ jobs:
     # Also when a job failed or the run was cancelled: a skipped ci-ok would pass the required check
     if: always()
     timeout-minutes: 5
-    needs: [changes, python, webapp, docker, site-directory, helm, quickstart, helm-e2e, kubernetes-runner-e2e]
+    needs: [changes, python, webapp, backend, docker, site-directory, helm, quickstart, helm-e2e, kubernetes-runner-e2e]
     steps:
       - name: Every job passed or wasn't needed
         env:
@@ -783,7 +848,7 @@ jobs:
     runs-on: ubuntu-latest
     if: (github.event_name == 'push' && github.ref == 'refs/heads/master') || github.event_name == 'release'
     timeout-minutes: 15
-    needs: [python, webapp, docker, site-directory, helm, helm-e2e, quickstart]
+    needs: [python, webapp, backend, docker, site-directory, helm, helm-e2e, quickstart]
     permissions:
       contents: read
       packages: write

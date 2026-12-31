@@ -75,7 +75,7 @@ lists, wildcards). People already know them, and a filter copied from a batch fi
 `search`, `folder` and `database` are for paths.
 
 **Decided: filters run on the server, never in the client.** `GET /inputs` takes `only` and `exclude` and turns them
-into SQL (`backend/input_collections.py` `match_sql`); an integration test checks on PostgreSQL that it keeps the
+into SQL (`backend/inputs/collections.py` `match_sql`); an integration test checks on PostgreSQL that it keeps the
 inputs batches' `match` keeps. What is left of two ways to filter:
 - The web app's facets send `meta` (exact values to tick, ranges), in the same query. They can move to `only` when
   the facets count the way `only` matches (any case, wildcards). A `query` text syntax (`iso>=800 sensor:imx-a`)
@@ -116,8 +116,8 @@ different readers.
     registration and by whatever extracts file metadata, not by runs.
   - **project sets**: a project's facts (`isp/tuning:calibration`, `ml/detector:labels/pedestrians-v2`). Each
     project has a default one, where its runs' `metadata()` goes.
-  - **personal sets**: one person's, in a project. Personal by default, shared when they choose, exactly like
-    collections and milestones (`shared`, pins for a group or everyone, favorites). No new permission model.
+  - **personal sets**: one person's, in a project. Shared when they choose.
+  - **Annotations' sets** are shared like the inputs, seen from every project by default (`docs/design/annotations.md`).
 - **Reads go through a view: an ordered list of sets.** The default view from project P for user U is: base, then
   P's ancestors' default sets, then P's, then U's personal ones that are turned on. This is what run code gets as
   `context.input_metadata` and `item.metadata`: flat, merged, so code doesn't care where a fact came from.
@@ -134,9 +134,10 @@ different readers.
   can write, or tags living in the project that added them with other projects' views including it. The first is
   simpler to explain and risks a mess of spellings; the second keeps ownership and needs views to be configured.
   Start with the first only if someone will curate the vocabulary.
-- **Metadata and annotations are one store.** A metadata key is an annotation of the whole input; a box is an
-  annotation with a region. One table of facts `(set, input, region?, key/label, value, author, time)`, one filter
-  engine, one permission model. Today's `data.metadata` becomes base plus each project's default set.
+- **Metadata and annotations are two stores** (decided in December 2026; this plan first had one). Metadata is a property
+  of the input; annotations are what people and tools say on top of it, with labels, a region and an author
+  (`docs/design/annotations.md`). The sets and views of this section are about metadata. If they are built, today's
+  `data.metadata` becomes base plus each project's default set.
 
 ### Challenges we know about
 1. **Splitting today's metadata**: which existing keys are base and which are a project's? Runs' `metadata()`
@@ -144,7 +145,7 @@ different readers.
    explicit extractor. Then inputs shared by projects show different metadata per project until base exists.
 2. **Who extracts file metadata, and when.** Deliberately untouched for now. Both the site (formats, sensors,
    conventions shared by all) and projects (their own sidecars) have a say; thumbnails already have site decoders
-   (`qaboard.thumbnails` entry points) and sidecar rules are per site. Open: is it a hook of the site package, of
+   (`qaboard.images` and `qaboard.thumbnails` entry points) and sidecar rules are per site. Open: is it a hook of the site package, of
    the project, or both; and does it run at registration, on a schedule, in capture scripts, or on demand? Don't
    build a sync or a scanner before one real workflow answers this.
 3. **Reproducibility.** Collections are immutable versions; sets change. A run that read corrected white balance
@@ -215,8 +216,7 @@ Design it with tuning sessions' lineage (`docs/rfcs/enterprise-roadmap.md`, "Dat
 ## Next
 1. **RFC: sets and views** (the section above made precise: schema, how runs' metadata moves, the filter SQL,
    the default view). The decision that everything else waits for.
-2. Then, in the order users ask: regions and `item.region`; tags, a box and a note in the viewer; a COCO importer
-   and the first hosted tool; lineage edges; `qa collections export`.
+2. Then, in the order users ask: regions and `item.region`; tags, a box and a note in the viewer; the first hosted tool (COCO files are imported since: `qa annotations import`); lineage edges; `qa collections export`.
 3. Small and independent: `qa collections create/save`, the web app's facets on `only`, who registered an input.
 
 Not planned: receiving or moving users' files, caches of derived data, a labeling editor, virtual filesystems,

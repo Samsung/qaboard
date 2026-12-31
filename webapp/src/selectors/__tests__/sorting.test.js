@@ -1,6 +1,7 @@
 // Sorting runs on the commit page: by name, batch, database, status, configuration, metrics...
 // Run with: cd webapp && npm test -- sorting
-import { change_key, change_size, changed_metric, default_sort_by, effective_sort_order, order_labels, sort_label, sorted_ids } from '../sorting';
+import { change_key, change_size, changed_metric, default_sort_by, effective_sort_order, order_labels, pipelines_first, sort_label, sorted_ids } from '../sorting';
+import { grouped } from '../groups';
 import { compute_batches } from '../batches';
 import { normalize_commit } from '../../api/normalize';
 
@@ -18,6 +19,21 @@ describe('sorted_ids', () => {
     const runs = [run(1, 'frame_10.png'), run(2, 'Frame_2.png'), run(3, 'frame_1.png')];
     expect(sort(runs, 'test_input_path')).toEqual([3, 2, 1]);
     expect(sort(runs, 'test_input_path', -1)).toEqual([1, 2, 3]);
+  });
+
+  test('pipelines come first in each section, not before all of them', () => {
+    const outputs = by_id([
+      run(1, 'a.png', { batch: 'day' }), run(2, 'PIPELINE', { output_type: 'pipeline', batch: 'night' }),
+      run(3, 'b.png', { batch: 'night' }), run(4, 'c.png', { batch: 'night' }),
+    ]);
+    const kinds = { 1: 'regressed', 2: 'unmatched', 3: 'unmatched', 4: 'improved' };
+    const sections = (ids, group_by, reversed) => grouped(ids, outputs, group_by, id => ({ kind: kinds[id] }), reversed).map(({ label, ids }) => [label, ids]);
+    expect(sections([1, 4, 3, 2], 'attention')).toEqual([['Regressed', [1]], ['Improved', [4]], ['Without a reference run', [2, 3]]]);
+    expect(sections([3, 2, 4, 1], 'attention', true)).toEqual([['Without a reference run', [2, 3]], ['Improved', [4]], ['Regressed', [1]]]);
+    // the first run says which section is first, not the pipeline
+    expect(sections([1, 3, 2, 4], 'batch')).toEqual([['day', [1]], ['night', [2, 3, 4]]]);
+    // without sections, the runs are one
+    expect(pipelines_first([4, 1, 2, 3], outputs)).toEqual([2, 4, 1, 3]);
   });
 
   test('sorts by batch, then by name', () => {
@@ -55,6 +71,19 @@ describe('sorted_ids', () => {
   });
 });
 
+
+describe('a metric with the name of an order', () => {
+  const metrics = { available_metrics: { attention: { label: 'Attention' } }, default_metric: 'attention' };
+  test('sorts the runs, also those that do not have it', () => {
+    const runs = [run(1, 'a.png'), run(2, 'b.png', { metrics: { attention: 3 } }), run(3, 'c.png', { metrics: { attention: 5 } }), run(4, 'd.png', { is_failed: true })];
+    expect(sort(runs, 'attention', -1)).toEqual([3, 2, 1, 4]);
+    // the page's default order with a failed run, "What changed": then by the project's default metric
+    const new_commit = normalize_commit({ id: 'n', batches: { default: { label: 'default', data: {}, outputs: by_id(runs) } } });
+    const { new_batch, sorting } = compute_batches({ new_commit, ref_commit: undefined, selected: { selected_batch_new: 'default', selected_batch_ref: 'default' }, metrics });
+    expect(sorting.by).toBe('attention');
+    expect(new_batch.filtered.outputs).toHaveLength(4);
+  });
+});
 
 describe('defaults', () => {
   test('the default metric, else the batches when runs come from several, else the names', () => {

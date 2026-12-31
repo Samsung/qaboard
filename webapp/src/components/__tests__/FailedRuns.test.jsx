@@ -4,9 +4,9 @@
  */
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '../../test-utils';
-import { BatchStatusMessages } from '../messages';
+import { BatchStatusMessages } from '../../commitPage/messages';
 import { OutputTags } from '../tags';
-import { match_query, shows_only_failed, only_failed_filter, without_failed_filter, only_run_filter, filter_batch } from '../../utils';
+import { match_query, shows_only_failed, only_failed_filter, without_failed_filter, only_run_filter, filter_batch } from '../../utils/runFilters';
 
 const run = (id, path, more = {}) => ({ id, test_input_path: path, test_input_database: 'db', configurations: [], is_failed: true, output_dir_url: `/s/${id}`, ...more });
 const batch_of = runs => ({
@@ -91,6 +91,44 @@ describe("the runs that couldn't send all their files", () => {
   it("is on the run's card", () => {
     renderWithProviders(<OutputTags output={finished(1, 'a.raw', 3)}/>);
     expect(screen.getByText('3 files missing')).toBeInTheDocument();
+  });
+});
+
+
+describe("the runs about a region whose code didn't read which one", () => {
+  const finished = (id, region_not_read, more) => run(id, `${id}.raw`, { is_failed: false, data: { region_not_read }, ...more });
+
+  it('says how many, and what to do', () => {
+    render([finished(1, true), finished(2, true), finished(3, undefined), finished(4, true, { is_pending: true })]);
+    expect(screen.getByText('2 runs about a region ran on the whole input')).toBeInTheDocument();
+    expect(screen.getByText('context.annotation')).toBeInTheDocument();
+  });
+
+  it('says nothing when there are none', () => {
+    render([finished(1, undefined)]);
+    expect(screen.queryByText(/region/)).not.toBeInTheDocument();
+  });
+
+  it("is on the run's card", () => {
+    renderWithProviders(<OutputTags output={finished(1, true)}/>);
+    expect(screen.getByText('on the whole input')).toBeInTheDocument();
+  });
+
+  it('says when the reference run got other annotations', () => {
+    const used = (id, label) => ({ ...finished(id, undefined), data: { annotations: [{ id: 'a', labels: [label] }], annotations_used: { version: 1, digest: label, count: 1 } } });
+    const { unmount } = renderWithProviders(<OutputTags output={used(1, 'van')} output_ref={used(2, 'car')}/>);
+    expect(screen.getByText('Annotations changed')).toBeInTheDocument();
+    unmount();
+    renderWithProviders(<OutputTags output={used(1, 'van')} output_ref={used(2, 'van')}/>);
+    expect(screen.queryByText('Annotations changed')).not.toBeInTheDocument();
+    // the reference's batch asked for none
+    const without = renderWithProviders(<OutputTags output={used(1, 'van')} output_ref={{ ...finished(2, undefined), data: {} }}/>);
+    expect(screen.getByText('Reference has no annotations')).toBeInTheDocument();
+    without.unmount();
+    // its area was redrawn too: said once
+    renderWithProviders(<OutputTags output={used(1, 'van')} output_ref={used(2, 'car')} mismatch={{ region: { x: 0, y: 0, w: 9, h: 9, redrawn: true } }}/>);
+    expect(screen.getByText('Area redrawn')).toBeInTheDocument();
+    expect(screen.queryByText('Annotations changed')).not.toBeInTheDocument();
   });
 });
 

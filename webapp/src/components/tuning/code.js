@@ -59,11 +59,13 @@ const helper_values = Object.values(code_helpers);
 
 // `new Function` adds 2 lines before the code: "function anonymous(...\n) {\n"
 const HEADER_LINES = 2;
-// The line of the code where it threw, from V8's stack ("<anonymous>:5:3"). Other browsers: unknown.
-const error_line = (error, offset) => {
-  const match = String(error?.stack ?? '').match(/<anonymous>:(\d+):\d+/);
-  if (!match) return null;
-  const line = Number(match[1]) - HEADER_LINES - offset;
+// The line of the code where it threw, from the stack: "<anonymous>:5:3" in Chrome, "> Function:5:3" in Firefox. Safari's
+// doesn't say, but its errors have the line where they were made, and a sourceURL when it's in a file, e.g. a helper's.
+export const error_line = (error, offset = 0) => {
+  const match = String(error?.stack ?? '').match(/(?:<anonymous>|> Function):(\d+):\d+/);
+  const at = match ? Number(match[1]) : Number.isInteger(error?.line) && !error.sourceURL ? error.line : null;
+  if (at === null) return null;
+  const line = at - HEADER_LINES - offset;
   return line >= 1 ? line : null;
 };
 
@@ -93,6 +95,7 @@ const call = (compiled, offset) => {
 
 const message_of = error => error?.message ? `${error.name && error.name !== 'Error' ? `${error.name}: ` : ''}${error.message}` : String(error);
 
+// this file runs alone in a worker: it imports nothing
 const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 // What the code must return: {key: value or [values]}, or a list of those

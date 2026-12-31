@@ -16,7 +16,8 @@ from requests import Request
 from requests.utils import quote
 from requests.auth import HTTPBasicAuth
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..config import qaboard_data_dir
 from ..git_hosts import git_hosts
 from ..git_utils import check_project_path

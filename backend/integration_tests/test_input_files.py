@@ -1,5 +1,5 @@
 """
-Inputs whose files were deleted (backend/input_files.py): "Check files" marks them, the Inputs page hides them, and
+Inputs whose files were deleted (backend/inputs/files.py): "Check files" marks them, the Inputs page hides them, and
 they come back when their file does (a thumbnail, a check) or when a run records them. Unmounted folders aren't marked.
 """
 import os
@@ -116,7 +116,8 @@ def test_inputs_out_of_the_servers_reach_are_hidden(inputs, data, logged_in, mon
   Folders the server doesn't see (an empty mount point here, users' homes on an automounter) are remembered: the web
   app hides their inputs (`unreachable=hide`), scripts see them (the default). The viewer's own home stays shown.
   """
-  from backend import hybrid_cache, input_files
+  from backend import hybrid_cache
+  from backend.inputs import files as input_files
   # each process checks the folders itself: parallel tests share Redis
   monkeypatch.setattr(hybrid_cache, 'redis_available', lambda: False)
   input_files.reset_caches()

@@ -139,9 +139,9 @@ def api(monkeypatch):
   import backend.models as models
   monkeypatch.setattr(auth, 'is_authorized_user', MagicMock(return_value=True))
   monkeypatch.setattr(auth, 'get_current_user', MagicMock(return_value={'is_authenticated': True, 'user_id': 2, 'user_name': 'bob'}))
-  from backend.api import milestones
+  from backend.api import inputs, milestones
   monkeypatch.setattr(milestones, 'is_authorized_user', auth.is_authorized_user)
-  monkeypatch.setattr(milestones, 'get_current_user', auth.get_current_user)
+  monkeypatch.setattr(inputs, 'get_current_user', auth.get_current_user)  # current_user_info's
   monkeypatch.setattr(milestones, 'favorite_ids', lambda user_id, ids=None: set())
   # numbers need the database's counter: integration_tests/test_milestone_numbers.py
   monkeypatch.setattr(milestones, 'next_number', lambda session, project_id: 1)
@@ -211,7 +211,8 @@ def test_links_need_access_to_the_project(api, dummy_app):
 
 
 def test_saving_needs_a_login(api, dummy_app):
-  api.get_current_user.return_value = {'is_authenticated': False}
+  from backend.api import inputs
+  inputs.get_current_user.return_value = {'is_authenticated': False}
   response = call(dummy_app, api.create_milestone, method='POST', json={'project': 'p', 'commit': SHA})
   assert response.status_code == 401
   assert 'Sign in' in response.get_json()['error']

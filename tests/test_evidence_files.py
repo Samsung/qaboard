@@ -1,15 +1,18 @@
 """
-Tests of `compare_files` of `qa mcp` (qaboard/evidence_files.py, evidence_images.py): which files are read for whom, and
+Tests of `compare_files` of `qa mcp` (qaboard/evidence/files.py, evidence/images.py): which files are read for whom, and
 what is said of two of them. Against the fake server of tests/fake_qaboard.py, a temporary folder and a local web server.
 """
 import base64
 import gzip
 import io
+import json
 import os
+import struct
 import sys
 import tempfile
 import threading
 import unittest
+import zipfile
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -20,9 +23,10 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fake_qaboard as fake  # noqa: E402
 
-from qaboard import evidence, evidence_images, public_hosts  # noqa: E402
-from qaboard.evidence_base import EvidenceError  # noqa: E402
-from qaboard.evidence_files import Files, compare_files, default_folders, files_content, raw_url  # noqa: E402
+from qaboard.evidence import answers as evidence, images as evidence_images
+from qaboard import public_hosts  # noqa: E402
+from qaboard.evidence.base import EvidenceError  # noqa: E402
+from qaboard.evidence.files import File, Files, compare_files, default_folders, files_content, files_part, raw_url  # noqa: E402
 
 FOLDER = '/mnt/shared/crème brûlée'
 
@@ -326,7 +330,52 @@ class TestFormats(FilesTest):
   def test_binary_files(self):
     answer = compare_files(self.here, self.write('a.bin', b'\x00\x01\x02'), self.write('b.bin', b'\x00\x01\x03\x04'))
     self.assertEqual(answer.data['view'], 'binary')
-    self.assertIn('different from byte 2 on (3 B, 4 B for the reference)', answer.text)
+    self.assertIn('A binary file of 3 bytes, 4 bytes for the reference.', answer.text)
+    self.assertIn('- 0x2, 1 byte: 03 → 02\n- 0x3, 1 byte removed: 04', answer.text)
+
+  def test_archives_and_models(self):
+    def archive(**files):
+      out = io.BytesIO()
+      with zipfile.ZipFile(out, 'w') as z:
+        for name, content in files.items():
+          z.writestr(zipfile.ZipInfo(name), content)
+      return out.getvalue()
+    answer = compare_files(self.here, self.write('a.zip', archive(same='1', changed='2', added='3')), self.write('b.zip', archive(same='1', changed='1', removed='3')))
+    self.assertIn('Of its 3 entries, 1 are the same.\n- changed: `changed`\n- only in the new file: `added`\n- only in the reference: `removed`', answer.text)
+    def model(value):
+      header = json.dumps({'layer.0': {'dtype': 'F32', 'shape': [2, 2], 'data_offsets': [0, 16]}, 'layer.1': {'dtype': 'F32', 'shape': [4], 'data_offsets': [16, 32]}}).encode()
+      return struct.pack('<Q', len(header)) + header + bytes(16) + struct.pack('<4f', 1, 2, 3, value)
+    answer = compare_files(self.here, self.write('a.safetensors', model(4)), self.write('b.safetensors', model(5)))
+    self.assertIn('- changed: `layer.1 (F32 4)`', answer.text)
+    # corrupt ones don't raise
+    self.assertIn('ZIP', compare_files(self.here, self.write('c.zip', archive(a='1')[:-9]), 'b.zip').text)
+
+  def test_numpy_arrays(self):
+    def npy(array):
+      out = io.BytesIO()
+      np.save(out, array)
+      return out.getvalue()
+    depth = np.linspace(0, 1, 64 * 48, dtype='f4').reshape(48, 64)
+    answer = compare_files(self.here, self.write('a.npy', npy(np.asfortranarray(depth * 2))), self.write('b.npy', npy(np.asfortranarray(depth))))
+    self.assertIn('Every value is multiplied by 2', answer.text)
+    self.assertEqual((answer.data['layout'], answer.data['size']), ('float32 48x64 +128 transpose', [64, 48]))
+
+  def test_large_files_are_read_in_parts(self):
+    from qaboard.evidence import binaries
+    name = self.write('large.bin', b'')
+    with open(self.folder / name, 'r+b') as f:
+      f.truncate(20_000_000_000)
+      f.seek(10_000_000_000)
+      f.write(bytes(range(256)) * 4000)
+    read = []
+    part = File.part
+    with mock.patch.object(File, 'part', lambda file, start, end: read.append(end - start) or part(file, start, end)):
+      answer = compare_files(self.here, name, name)
+    self.assertLess(sum(read), 10_000_000)
+    self.assertIn('No difference in the', answer.text)
+    self.assertIn('too large to read whole here', answer.text)
+    self.assertIn('too large to show', compare_files(self.here, name, name, layout='uint16 100000x50000').text)
+    self.assertGreater(binaries.FRAME_BYTES, 48_000_000 * 2)
 
 
 class TestForTheApp(FilesTest):
@@ -351,8 +400,9 @@ class TestForTheApp(FilesTest):
     self.assertNotEqual(data['new'], data['reference'])
 
   def test_binary_and_large_files(self):
-    with self.assertRaisesRegex(EvidenceError, 'binary'):
-      files_content(self.here, self.write('a.bin', b'\x00'), 'a.bin')
+    data = files_content(self.here, self.write('a.bin', b'\x00\x01'), self.write('b.bin', b'\x00\x01\x02')).data
+    self.assertEqual((data['kind'], data['sizes']), ('binary', {'new': 2, 'reference': 3}))
+    self.assertEqual(base64.b64decode(files_part(self.here, 'b.bin', [1, 3]).data['bytes']), b'\x01\x02')
     self.write('large.txt', 'x' * 5_000_000)
     self.assertTrue(files_content(self.here, 'large.txt', 'large.txt').data['truncated'])
 

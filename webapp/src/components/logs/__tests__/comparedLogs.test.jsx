@@ -6,9 +6,9 @@ import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { setupIntersectionMocking, resetIntersectionMocking } from 'react-intersection-observer/test-utils';
 
 import { renderWithProviders } from '../../../test-utils';
-import { SidesContext } from '../../../hooks';
+import { SidesContext } from '../../../comparison/useComparison';
 import { shown_sides } from '../../../comparison/sides';
-import { side_color } from '../../../sideColors';
+import { side_color } from '../../../design/sideColors';
 import { RunLogs } from '../RunLogs';
 import { hideTimestamps, plainLog } from '../logText';
 

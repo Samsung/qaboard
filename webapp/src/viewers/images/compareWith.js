@@ -2,11 +2,11 @@
 // input (runInput), then its other files, e.g. the ground truth next to an output. The likeliest come first: the same
 // name in another folder (gt/0001.png for out/0001.png), names that start alike in the same folder (0001_gt.png)...
 // The video viewer offers the run's other videos the same way (isVideoFile), and shares what's picked (useComparedStore).
-import { useLocation } from 'react-router';
 import { create } from 'zustand';
 
-import { useComparison } from '../../hooks';
+import { usePage } from '../../comparison/useComparison';
 import { is_image } from './utils';
+import { is_video } from '../fileTypes';
 import { input_file_path, is_bucket_url } from '../../utils/paths';
 
 const dirname = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
@@ -37,8 +37,7 @@ export const isImageFile = (path, image_servers) => is_image({ path }) || Object
   .filter(extensions => extensions !== 'default')
   .some(extensions => extensions.toLowerCase().split(',').map(e => e.trim()).includes(extension(path)));
 
-// Videos the video viewer compares frame by frame. Not animated images (.gif, .webp): browsers play them on their own.
-export const isVideoFile = path => /\.(mp4|m4v|mov|webm|mkv|ogv)$/i.test(path);
+export const isVideoFile = is_video;
 
 // The files `is` picks in a manifest, sorted: once per manifest, for all the viewers and renders. Runs can have
 // thousands of images, and the menu lists the files of each reference shown.
@@ -215,7 +214,4 @@ export const useComparedStore = create(set => ({
 }));
 
 // The page a pick is for: its commit and batch. Switching references keeps it.
-export const useNewPageKey = () => {
-  const comparison = useComparison();
-  return [useLocation().pathname, comparison?.new_batch?.id].join(' ');
-};
+export const useNewPageKey = () => usePage()?.new_key ?? window.location.pathname;

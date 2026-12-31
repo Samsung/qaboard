@@ -4,6 +4,8 @@ with the server faked: requests get the answers of GET /api/v1/collections/resol
 """
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from importlib import import_module, reload
@@ -305,6 +307,64 @@ class TestBatches(FakeServerTestCase):
     # the project of the qaboard.yaml
     self.assertEqual(server.requests[0]['params'], {"project": "group/repo/sub", "ref": "night/hard@2"})
 
+  def test_regions_of_members_are_given_to_their_runs(self):
+    """A member about a region of its input (a crop) is a run of its own, that gets it as RunContext.annotation"""
+    from qaboard.run import RunContext
+    answer = resolved(inputs=self.inputs('a.txt', 'a.txt', 'b.txt'))
+    answer['inputs'][0]['region'] = {'x': 1, 'y': 2, 'w': 3, 'h': 4, 'image_width': 10, 'image_height': 10,
+                                     'annotation': {'id': 'abcdefghijklmnop', 'labels': ['flat-dark', 'sky'], 'set': 'noise/flat', 'project': 'group/repo', 'version': 3}}
+    answer['inputs'][1]['region'] = {'x': 5, 'y': 5, 'w': 5, 'h': 5}
+    self.serve({('group/repo/sub', 'crops'): (200, answer)})
+    runs = self.runs('my-batch:\n  collections: crops\n')
+    self.assertEqual([(r.rel_input_path.as_posix(), (r.annotation or {}).get('region')) for r in runs], [
+      ('a.txt', {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4, 'image_width': 10, 'image_height': 10}), ('a.txt', {'type': 'bbox', 'x': 5, 'y': 5, 'w': 5, 'h': 5}), ('b.txt', None)])
+    # in the run's parameters: another run folder than the whole input's, or another region's
+    self.assertEqual(runs[0].extra_parameters, {'input_region': {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4}})
+    self.assertEqual(runs[0].params, {})
+    self.assertEqual(runs[2].extra_parameters, {})
+    from qaboard.conventions import run_dir_in_commit
+    # which box it was, with its labels. Not in its parameters: when a label is corrected, the run is done again in its place (run_annotations.py)
+    region = {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4, 'image_width': 10, 'image_height': 10}
+    self.assertEqual([r.annotation for r in runs], [
+      {'id': 'abcdefghijklmnop', 'labels': ['flat-dark', 'sky'], 'set': 'noise/flat', 'project': 'group/repo', 'version': 3, 'region': region},
+      # one that a script made
+      {'labels': [], 'region': {'type': 'bbox', 'x': 5, 'y': 5, 'w': 5, 'h': 5}}, None])
+    # the batch didn't ask for those of its inputs
+    self.assertEqual([r.annotations for r in runs], [None] * 3)
+    self.assertNotIn('sky', json.dumps(runs[0].params))
+    # collections saved before servers kept the labels
+    answer['inputs'][0]['region']['annotation'] = {'id': 'abcdefghijklmnop'}
+    self.assertEqual(self.runs('my-batch:\n  collections: crops\n')[0].annotation, {'id': 'abcdefghijklmnop', 'labels': [], 'region': region})
+    dirs = {run_dir_in_commit('b', r.platform, r.configurations, r.extra_parameters, r.rel_input_path, r.database, {}) for r in runs}
+    self.assertEqual(len(dirs), 3)
+    # runs without a collection have none
+    self.assertIsNone(RunContext(type='t', input_path=self.database / 'c.txt', database=self.database, platform='linux', configurations=[]).annotation)
+
+  def test_intervals_are_given_to_their_runs(self):
+    """Some time of a sound or a video, with a box or not. Two times of an input are two runs"""
+    from qaboard.conventions import run_dir_in_commit
+    from qaboard.iterators import region_of
+    time, box = {'type': 'interval', 'start': 12.4, 'end': 15}, {'x': 1, 'y': 2, 'w': 3, 'h': 4}
+    answer = resolved(inputs=self.inputs('a.txt', 'a.txt', 'a.txt', 'a.txt'))
+    said = {'annotation': {'id': 'abcdefghijklmnop', 'labels': ['horn'], 'version': 3}}
+    for item, region in zip(answer['inputs'], ({**time, **said}, {**time, 'end': 16.5}, {**time, **box, 'image_width': 10, 'image_height': 10})):
+      item['region'] = region
+    self.serve({('group/repo/sub', 'horns'): (200, answer)})
+    runs = self.runs('my-batch:\n  collections: horns\n')
+    self.assertEqual([(r.annotation or {}).get('region') for r in runs], [{**time, 'end': 15.0}, {**time, 'end': 16.5}, {**time, **box}, None])
+    self.assertIsInstance(runs[0].annotation['region']['end'], float)
+    self.assertEqual(runs[0].annotation, {'id': 'abcdefghijklmnop', 'labels': ['horn'], 'version': 3, 'region': time})
+    self.assertEqual(len({run_dir_in_commit('b', r.platform, r.configurations, r.extra_parameters, r.rel_input_path, r.database, {}) for r in runs}), 4)
+    # boxes of datasets aren't on whole pixels: to 1/100th, like the server keeps them
+    self.assertEqual(region_of({'x': 1.004, 'y': 2.0, 'w': 3.456, 'h': 4}), {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3.46, 'h': 4})
+    for bad in ({**box, 'x': -5.7}, {**box, 'w': 0}, {**box, 'h': '4'}, {**box, 'y': True}, {**box, 'w': float('nan')}):
+      self.assertIsNone(region_of(bad), bad)
+    # what isn't a region
+    for bad in ({'start': 2, 'end': 1}, {'start': 1}, {'start': -1, 'end': 1}, {'start': True, 'end': 2}, {'start': '1', 'end': 2}, {**time, 'x': 1},
+                # later than the server takes: comparisons with such a run failed
+                {'start': 1, 'end': sys.float_info.max}, {'start': 1, 'end': 10**400}, {'start': 1, 'end': 10_000_001}):
+      self.assertIsNone(region_of(bad), bad)
+
   def test_only_collections(self):
     """Without inputs, a batch runs on its collections only, not on every input of the database"""
     self.serve({('group/repo/sub', 'night'): (200, resolved(name='night', inputs=self.inputs('b.txt')))})
@@ -479,6 +539,24 @@ class TestShow(FakeServerTestCase):
     self.assertEqual(result.exit_code, 0, result.output)
     self.assertEqual(result.stdout, "/data\ta.txt\n/data\tb.txt\n")
     self.assertIn("night/hard-cases@2: 2 inputs", result.stderr)
+
+  def test_outside_a_project(self):
+    """The collection says its project: no qaboard.yaml is needed"""
+    env = {**os.environ, 'PYTHONPATH': str(ROOT), 'QABOARD_URL': 'http://127.0.0.1:9', 'QABOARD_IGNORE_SITE': '1', 'QA_NO_CHECK_FOR_UPDATES': '1'}
+    with tempfile.TemporaryDirectory() as tmp:
+      show = lambda ref: subprocess.run([sys.executable, '-m', 'qaboard', 'collections', 'show', ref], cwd=tmp, env=env, capture_output=True, text=True).stderr
+      # it asks the server, which is away here
+      self.assertIn("Could not reach QA-Board at http://127.0.0.1:9", show('group/repo:night@2'))
+      self.assertIn("Which project's collection? Write group/repo:night@2, give --project group/repo", show('night@2'))
+
+  def test_regions_are_told_apart(self):
+    from qaboard.input_collections import collections
+    answer = {**resolved(), "inputs": [{"id": 1, "database": "/data", "path": "a.txt", "region": {"type": "bbox", "x": x, "y": 2, "w": 3, "h": 4, **more}}
+                              for x, more in ((1, {"annotation": {"id": "abcdefghijklmnop", "labels": ["car", "dark"]}}), (5, {}))]}
+    answer["inputs"].append({"id": 2, "database": "/data", "path": "a.wav", "region": {"type": "interval", "start": 12.4, "end": 15.0}})
+    self.serve({('group/repo', 'crops'): (200, answer)})
+    result = CliRunner().invoke(collections, ['show', 'crops', '--project', 'group/repo'])
+    self.assertEqual(result.stdout, "/data\ta.txt\tcar, dark 3×4 at (1, 2)\n/data\ta.txt\t3×4 at (5, 2)\n/data\ta.wav\t0:12.4–0:15\n")
 
   def test_json(self):
     from qaboard.input_collections import collections

@@ -1,0 +1,21 @@
+# What run.py runs on each storage: its inputs are in a bucket, its runs' files go to another
+project:
+  name: realworld/${provider}
+  description: The checks of tests/realworld/s3
+  entrypoint: qa/main.py
+
+inputs:
+  database: s3://datasets-${provider}/scenes
+  batches: qa/batches.yaml
+
+outputs:
+  visualizations:
+    - name: Output
+      path: out.png
+    - name: TIFF, from the image server
+      path: big.tiff
+
+# No `storage`: runs send their files
+runners:
+  local:
+    concurrency: 2

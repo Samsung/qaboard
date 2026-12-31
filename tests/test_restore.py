@@ -89,10 +89,11 @@ class TestRestore(unittest.TestCase):
     return clone
 
   def qa(self, *args, cwd):
+    from tests.environment import run_python
     env = {k: v for k, v in os.environ.items() if not k.startswith(('QA', 'CI', 'GITHUB_'))}
-    env.update({'PYTHONPATH': str(ROOT), 'HOME': str(self.tmp), 'XDG_CONFIG_HOME': str(self.tmp), 'QABOARD_IGNORE_SITE': '1',
+    env.update({'PYTHONPATH': str(ROOT), 'HOME': str(self.tmp), 'XDG_CONFIG_HOME': str(self.tmp), 'QABOARD_IGNORE_SITE': '1', 'QA_NO_CHECK_FOR_UPDATES': '1',
                 'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@example.com', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@example.com'})
-    return subprocess.run([sys.executable, '-m', 'qaboard', 'restore', *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=120)
+    return run_python([sys.executable, '-m', 'qaboard', 'restore', *args], cwd=cwd, env=env)
 
   def test_uncommitted_changes(self):
     (self.work / 'train.py').write_text("lr = 0.2\n")

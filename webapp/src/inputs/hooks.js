@@ -4,7 +4,7 @@ import { Intent } from "@blueprintjs/core";
 import { errorMessage } from "../api/http";
 import { optimistic } from "../api/optimistic";
 import { toaster } from "../toaster";
-import { track } from "../analytics";
+import { track } from "../telemetry/analytics";
 import {
   collectionsQuery, createCollection, saveVersion, updateCollection, setFavorite, setPin, pretty_name,
   is_pinned_for, pin_key, pin_label, everyone, collection_keys,
@@ -41,6 +41,7 @@ export const useCollectionActions = project => {
     for (const key of collection_keys(collection)) {
       queryClient.invalidateQueries({ queryKey: ['collection', key] });
       queryClient.invalidateQueries({ queryKey: ['collection-inputs', key] });
+      queryClient.invalidateQueries({ queryKey: ['collection-changed-regions', key] });
     }
   };
   // The changes of a cached collection everywhere, lists and pages. `change(collection)`: the fields that change
@@ -72,11 +73,11 @@ export const useCollectionActions = project => {
     }
   };
 
-  // a new version with these inputs, on top of `base_version`
-  const save = async (collection, { inputs, base_version, notes }) => {
+  // a new version with these inputs, on top of `base_version` (`update_regions`: see saveVersion)
+  const save = async (collection, { inputs, base_version, notes, update_regions }) => {
     try {
-      const saved = await saveVersion(ref(collection), { inputs, base_version, notes });
-      track('collection_version', { inputs: inputs.length }, { project_id: project });
+      const saved = await saveVersion(ref(collection), { inputs, base_version, notes, update_regions });
+      track('collection_version', { inputs: inputs?.length ?? saved?.version?.size }, { project_id: project });
       refresh(collection);
       return saved;
     } catch (error) {

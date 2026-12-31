@@ -9,7 +9,8 @@ Secrets come in, and never go out.
 """
 from flask import request, jsonify, g
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from .. import bucket_files, buckets, uploads
 from ..access import authorize, can, denied
 from ..buckets import BucketError
@@ -17,15 +18,11 @@ from .access import project_param
 from .auth import login_required, reads_only
 from ..public_ids import resolves
 from ..models import Bucket
+from .storage import is_admin
 
 
 def refused(e: BucketError):
   return jsonify({"error": str(e), "reason": e.reason}), e.status
-
-
-def is_admin() -> bool:
-  actor = g.get('actor')
-  return bool(actor is not None and actor.acts_as_admin)
 
 
 def scope_param(value, write=True):

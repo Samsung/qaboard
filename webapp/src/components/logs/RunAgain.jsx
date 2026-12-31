@@ -5,11 +5,11 @@ import { AnchorButton, Button, Classes, Colors, Dialog, DialogBody, DialogFooter
 import { DateTime } from "luxon";
 
 import { usePrefsStore } from "../../stores/prefs";
-import { updateSelected } from "../../selection";
+import { updateSelected } from "../../routing/selection";
 import { copyWithToast } from "../../utils/clipboard";
 import { againLabel, formPrefill, runSpec, snapshotFileName, terminalCommands } from "./reproduce";
-import { useBatchSituation } from "../../batchSituation";
-import { BatchesUnavailable } from "../BatchesUnavailable";
+import { useBatchSituation } from "../../batches/batchSituation";
+import { BatchesUnavailable } from "../../batches/BatchesUnavailable";
 import { Callout } from "../headings";
 import { toRelative } from '../../utils/dates';
 

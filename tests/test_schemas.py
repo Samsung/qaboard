@@ -92,7 +92,7 @@ class TestSchemas(unittest.TestCase):
     from qaboard.metrics import FIELDS
     from qaboard.junit import junit_metrics
     self.assertEqual(set(self.schemas['metrics.schema.json']['$defs']['metric']['properties']), set(FIELDS))
-    # the values too: the web app's trends are tested against the schema's (webapp/src/__tests__/CommitsTrends.test.js)
+    # the values too: the web app's trends are tested against the schema's (webapp/src/commitLists/__tests__/CommitsTrends.test.js)
     from qaboard.metrics import AGGREGATIONS, INTENTS
     properties = self.schemas['metrics.schema.json']['$defs']['metric']['properties']
     self.assertEqual(set(properties['aggregation']['enum']), set(AGGREGATIONS))
@@ -135,7 +135,23 @@ class TestSchemas(unittest.TestCase):
       },
       'b': {'inputs': {'d.jpg': None, 'e.jpg': ['tuned']}, 'type': 'movie', 'globs': '*.mp4'},
       'c': {'inputs': 'folder/*.jpg', 'only': {'iso': '>=800'}},
+      'd': {'collections': 'night/hard-cases@2'},
+      'e': {'collections': ['night/hard-cases@2', {'name': 'hdr/regression', 'configurations': [{'gain': 2}], 'lsf': {'queue': 'long'}}], 'inputs': ['a.jpg']},
+      'f': {'inputs': ['a.jpg'], 'annotations': {'sets': 'labels/cars', 'labels': ['car', 'van']}, 'one_run_per': 'annotation'},
+      'g': {'inputs': ['a.jpg'], 'annotations': {'sets': ['noise/*']}},
       'aliases': {'nightly': ['a', 'b'], 'single': 'c'},
+      'pipeline': {
+        'type': 'pipeline',
+        'matrix': {'gain': [1, 2]},
+        'steps': [
+          {'batch': 'a', 'label': 'calibration', 'use-cache': True, 'tuning': {'gain': '${matrix.gain}'}},
+          {'name': 'calibrate', 'run': 'python calibrate.py {steps.a.output_dirs}', 'allow_failure': True},
+          {'run': ['cd /tmp', 'ls']},
+          {'batch': ['b', 'c'], 'configs': ['{output_dir}/calibration.yaml'], 'database': '{output_dir}/images', 'batches-file': '{output_dir}/batches.yaml'},
+        ],
+      },
+      # the first syntax: steps among the configurations, their options in the list
+      'old-pipeline': {'type': 'pipeline', 'configurations': [{'batch': ['a', {'label': 'x'}]}, {'run': 'echo ok'}]},
     }
     self.assertEqual(self.errors('batches.schema.json', valid), [])
     self.assertEqual(self.errors('batches.schema.json', None), [])
@@ -143,14 +159,32 @@ class TestSchemas(unittest.TestCase):
       {'a': {'inpts': ['a.jpg']}},
       {'a': {'inputs': [1]}},
       {'a': {'matrix': {'size': 320}}},
+      {'a': {'collections': []}},
+      {'a': {'collections': [{'configurations': ['base']}]}},
+      {'a': {'collections': [{'name': 'night/hard-cases', 'database': '/data'}]}},
+      {'a': {'annotations': 'labels/cars'}},
+      {'a': {'annotations': {'set': 'labels/cars'}}},
+      {'a': {'annotations': {'sets': 'labels/cars', 'labels': []}}},
+      {'a': {'annotations': {}}},
+      {'a': {'annotations': {'labels': 'car'}}},
+      {'a': {'one_run_per': 'frame'}},
       {'a': {'runner': 'lfs'}},
       {'a': {'lsf': {'max_memmory': 1}}},
       {'a': ['a.jpg']},
       {'aliases': {'nightly': {'a': 1}}},
+      {'a': {'steps': {'first': {'batch': 'b'}}}},
+      {'a': {'steps': [{'batch': 'b', 'lable': 'typo'}]}},
+      {'a': {'steps': ['python report.py']}},
     ]
     for value in invalid:
       with self.subTest(value):
         self.assertNotEqual(self.errors('batches.schema.json', value), [])
+
+  def test_collections_settings(self):
+    # those `qa batch` accepts (parse_collections)
+    from qaboard.iterators import COLLECTION_SETTINGS, _runner_names
+    as_mapping = self.schemas['batches.schema.json']['$defs']['collection']['anyOf'][1]
+    self.assertEqual(set(as_mapping['properties']), {'name', *COLLECTION_SETTINGS, *_runner_names()})
 
   def test_qaboard_config(self):
     self.assertEqual(self.errors('qaboard.schema.json', {
@@ -175,7 +209,7 @@ class TestSchemas(unittest.TestCase):
 
   def test_gate_rules(self):
     """The schema and `qa gate` agree on what a gate can be"""
-    from qaboard.gate_config import GateConfigError, GATE_KEYS, RULE_KINDS, RULE_OPTIONS, RULE_SCOPES, parse_config
+    from qaboard.gate.config import GateConfigError, GATE_KEYS, RULE_KINDS, RULE_OPTIONS, RULE_SCOPES, parse_config
     gate = self.schemas['qaboard.schema.json']['$defs']['gate']['properties']
     self.assertEqual(set(gate), set(GATE_KEYS))
     self.assertEqual(set(gate['rules']['items']['properties']), {'metric', *RULE_KINDS, *RULE_OPTIONS, *RULE_SCOPES})

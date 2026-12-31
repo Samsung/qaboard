@@ -1,5 +1,5 @@
 // Several references: the new commit is compared with one at a time, users switch between them in the header's rows
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 // this year's dates: names say the others' year
@@ -138,9 +138,9 @@ test('a reference has one name, in its row and the viewers', async ({ page }) =>
   await expect.poll(() => row_names(page)).toEqual(['new', 'tuning/sharpen · Sep 1', 'master']);
   await comparing(page, 'tuning/sharpen · Sep 1');
 
-  // the "⋯" menu: duplicate the first one
+  // the "⋯" menu: add the first one again
   await row(page, 'tuning/sharpen · Sep 1').getByRole('button', { name: 'Commit and batch actions' }).click();
-  await page.getByRole('menuitem', { name: /Compare with a copy/ }).click();
+  await page.getByRole('menuitem', { name: /Add as another reference/ }).click();
   // the copy is next to it, the baseline stays
   await expect.poll(() => row_names(page)).toEqual(['new', 'tuning/sharpen · Sep 1', 'tuning/sharpen · Sep 1 (2)', 'master']);
   await comparing(page, 'tuning/sharpen · Sep 1');
@@ -175,7 +175,7 @@ test('a reference has one name, in its row and the viewers', async ({ page }) =>
 test('a name opened while the menu closes stays open', async ({ page }) => {
   await page.goto(`/${project}/commit/${a}?reference=${c}`);
   await row(page, 'tuning/sharpen · Sep 1').getByRole('button', { name: 'Commit and batch actions' }).click();
-  const copy = page.getByRole('menuitem', { name: /Compare with a copy/ });
+  const copy = page.getByRole('menuitem', { name: /Add as another reference/ });
   await expect(copy).toBeVisible();
   // in the page: a click from the test could come after the menu closed
   await page.evaluate(() => new Promise(resolve => {
@@ -186,16 +186,16 @@ test('a name opened while the menu closes stays open', async ({ page }) => {
       name.click();
       resolve();
     }, 5);
-    [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.includes('Compare with a copy')).click();
+    [...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.includes('Add as another reference')).click();
   }));
   await expect(page.locator('.bp6-popover')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: /^Name instead of/ })).toBeFocused();
 });
 
-test('the "Rename" menu item renames the row', async ({ page }) => {
+test('the "Name these results…" menu item names the row', async ({ page }) => {
   await page.goto(`/${project}/commit/${a}?reference=${c}&compare=${d}`);
   await header(page).getByRole('button', { name: 'Actions on master' }).click();
-  await page.getByRole('menuitem', { name: /Rename/ }).click();
+  await page.getByRole('menuitem', { name: /Name these results/ }).click();
   const field = page.getByRole('textbox', { name: 'Name instead of “master”' });
   await expect(field).toBeFocused();
   await page.waitForTimeout(500);
@@ -203,6 +203,38 @@ test('the "Rename" menu item renames the row', async ({ page }) => {
   await field.fill('night');
   await page.keyboard.press('Enter');
   await expect.poll(() => row_names(page)).toEqual(['new', 'tuning/sharpen · Sep 1', 'night']);
+  await page.waitForLoadState('networkidle');
+});
+
+// jsdom doesn't show it: the popover also says it opens right after the menu opened it, and it listed the commits again
+test('the menu shows runs of the commit from another project', async ({ page }) => {
+  await page.route('**/api/v1/commit-projects*', route => route.fulfill({ json: [
+    { project, commit: a, batches: 1, latest_output_datetime: '2026-09-01T10:00:00Z' },
+    { project: 'group/fork', commit: a, batches: 2, latest_output_datetime: '2026-09-01T10:00:00Z' },
+  ] }));
+  await page.goto(`/${project}/commit/${a}?reference=${c}`);
+  await row(page, 'new').getByRole('button', { name: 'Commit and batch actions' }).click();
+  await page.getByRole('menuitem', { name: /another project/ }).click();
+  await expect(page.getByRole('combobox', { name: 'Find a project' })).toBeFocused();
+  await expect(page.locator('.bp6-menu')).toHaveCount(0);
+  await expect(page.getByRole('option')).toHaveCount(1);
+  await page.keyboard.type('fork');
+  await expect(page.getByRole('option')).toContainText('group/fork');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/new_project=group(\/|%2F)fork/);
+  await page.waitForLoadState('networkidle');
+});
+
+test('the stars of milestones are above each other, whatever else their rows show', async ({ page }) => {
+  // two milestones for the reference's results: its row names them, next to the star
+  const milestones = ['v1', 'v1 again'].map((label, i) => ({ id: 10 + i, project, commit: c, batch: 'default', label, is_mine: true, shared: false }));
+  await page.route('**/api/v1/milestones*', route => route.fulfill({ json: { milestones, favorite_groups: [] } }));
+  await page.setViewportSize({ width: 1600, height: 700 });
+  await page.goto(`/${project}/commit/${a}?reference=${c}`);
+  await expect(header(page).getByText('+1')).toBeVisible();
+  const empty = await header(page).getByRole('button', { name: 'Save as a milestone' }).locator('svg').boundingBox();
+  const filled = await header(page).getByRole('button', { name: /^Milestone: v1/ }).locator('svg').boundingBox();
+  expect(Math.abs(empty.x - filled.x)).toBeLessThan(1);
   await page.waitForLoadState('networkidle');
 });
 
@@ -294,6 +326,43 @@ test('narrow windows: the rows line up, their picker opens under them', async ({
   }
   // what failed is said in words
   await expect(header(page).getByRole('button', { name: /^Batch: default 2 failed/ })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+});
+
+// The batches' column is as wide as the longest name shown, while the commits' messages keep some room. Longer names lose
+// their middle: their end always shows.
+test("long batches' names: whole when there's room, else cut in their middle", async ({ page }) => {
+  const batches = ['0.50', '0.75'].map(n => `night-outdoor/guided-denoise-strength-${n}`);
+  const tuned = { ...commits[f], batches: Object.fromEntries(batches.map((label, i) => [label, { ...commits[c].batches.default, id: 10 + i, label }])) };
+  await page.route(url => url.pathname === `/api/v1/commit/${f}`, route => route.fulfill({ json: tuned }));
+  await page.setViewportSize({ width: 2200, height: 800 });
+  await page.goto(`/${project}/commit/${a}?reference=${f}&batch_ref=${batches[0]}&compare[0][commit]=${f}&compare[0][batch]=${batches[1]}`);
+  await expect(header(page).locator('.qa-batch-name-end')).toHaveText(['-strength-0.50', '-strength-0.75']);
+  // read whole at any width
+  await expect(header(page).getByRole('button', { name: `Batch: ${batches[0]}` })).toBeVisible();
+  const measure = () => header(page).locator('.qa-row').evaluateAll(rows => rows.map(row => {
+    const box = selector => row.querySelector(selector)?.getBoundingClientRect();
+    const start = row.querySelector('.qa-batch-name > [aria-hidden]');
+    const [name, end, batch] = ['.qa-batch-name', '.qa-batch-name-end', '.qa-row-batch'].map(box);
+    return {
+      x: Math.round(batch.x), message: box('.qa-row-context').width,
+      cut: !!start && start.scrollWidth > start.clientWidth, end_shown: !end || end.right <= name.right + 1,
+      inside: row.scrollWidth <= row.clientWidth,
+    };
+  }));
+  for (const [width, cut] of [[2200, false], [1440, true], [1000, true]]) {
+    await page.setViewportSize({ width, height: 800 });
+    // (the filters' width is animated)
+    await expect(async () => {
+      const rows = await measure();
+      expect(rows.some(row => row.cut), `cut at ${width}px`).toBe(cut);
+      expect(new Set(rows.map(row => row.x)).size, `the batches line up at ${width}px`).toBe(1);
+      for (const row of rows) {
+        expect(row.message, `the message keeps some room at ${width}px`).toBeGreaterThan(100);
+        expect(row, `at ${width}px`).toMatchObject({ end_shown: true, inside: true });
+      }
+    }).toPass({ timeout: 5000 });
+  }
   await page.waitForLoadState('networkidle');
 });
 

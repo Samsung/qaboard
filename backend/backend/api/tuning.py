@@ -29,8 +29,10 @@ from qaboard.utils import merge
 from qaboard.iterators import iter_inputs, resolve_aliases, recording_missing_inputs, resolving_collections_with, BATCH_FILE_SETTINGS
 from qaboard.conventions import deserialize_config, location_from_spec, Reason
 from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
+from qaboard.run_annotations import asking_annotations_with
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..commit_ids import id_filter
 from ..models import CiCommit, Project, Batch
 from ..config import qaboard_data_shared_dir
@@ -371,12 +373,14 @@ def resolve_collections(files_batches, project_id) -> Optional[dict]:
   an answer about these batches depends on it, so api/tuning_params.py keys its answers by its digest.
   Only the collections the project sees (its own and its ancestors'): the commit's code reads what it resolved to, and
   whoever pushed it may not read the other projects the viewer reads (they would name them to get their inputs).
+  Without collections, still a value when batches use annotations: with a file, `qa` lists batches with `one_run_per: annotation`
+  without asking us for their annotations (run_annotations.with_annotations).
   """
   refs = collection_refs([batches for _, batches in files_batches if batches])[:MAX_LISTED_COLLECTIONS]
-  if not refs:
+  if not refs and not any(isinstance(batch, dict) and ('annotations' in batch or 'one_run_per' in batch) for _, batches in files_batches if batches for batch in batches.values()):
     return None
   from qaboard.input_collections import CollectionError
-  from ..input_collections import parse_ref, is_visible_from
+  from ..inputs.collections import parse_ref, is_visible_from
   from .collections import in_process_resolver
   resolve = in_process_resolver(project_id)
   resolved = {}
@@ -643,10 +647,13 @@ def get_group():
         default_database = commit_database(get_default_database(input_settings, commit_interpolation_vars(project)), ci_commit)
         # batches' `collections` resolve here, not with a request to our own API (api/collections.py)
         from .collections import in_process_resolver
+        # and so do their annotations: `one_run_per: annotation`
+        from .input_annotations import in_process_finder
         # databases in buckets connected for inputs (s3://...): listed here, with the project's bucket (bucket_inputs.py)
         from qaboard.bucket_inputs import listing_with
         from .. import bucket_inputs
         with recording_missing_inputs() as missing, resolving_collections_with(in_process_resolver(project_id)), \
+             asking_annotations_with(in_process_finder(project_id)), \
              listing_with(lambda url, prefix: bucket_inputs.listing(project_id, url, prefix)):
             tests = list(
                 iter_inputs(
@@ -670,7 +677,7 @@ def get_group():
 # `lab-db: &lab-db {linux: /mnt/lab, windows: //lab}`
 BATCH_KEYS = (
     'inputs', 'tests', 'configs', 'configurations', 'configuration', 'database', 'platform', 'type', 'runner',
-    'matrix', 'only', 'exclude', 'globs', 'glob', 'use_parent_folder',
+    'matrix', 'only', 'exclude', 'globs', 'glob', 'use_parent_folder', 'collections', 'annotations', 'one_run_per',
 )
 
 def describe_batches(files_batches):
@@ -1119,8 +1126,11 @@ def pipeline_batches(batches, merged_batches):
         if not isinstance(batch_context, dict) or batch_context.get('type', " ") != 'pipeline':
             continue
         for key in batch_context.keys():
-            if key.lower() in ['configuration', 'configurations', 'configs']:
-                for step in batch_context.get(key, []) or []:
+            if key.lower() in ['steps', 'configuration', 'configurations', 'configs']:
+                steps = batch_context.get(key, []) or []
+                # YAML anchors can give lists of steps: - *common-steps
+                steps = [s for item in (steps if isinstance(steps, list) else [steps]) for s in (item if isinstance(item, list) else [item])]
+                for step in steps:
                     if isinstance(step, dict) and 'batch' in step.keys():
                         step_config = step.get('batch')
                         if isinstance(step_config, str): batches.append(step_config)
@@ -1310,7 +1320,7 @@ def check_tuning_request(ci_commit, data, user_name=None):
         "batches": batches,
         "definitions": definitions,
         "batches_files": batches_files,
-        # those of the errors that say that nothing runs batches from here (webapp/src/batchSituation.js says it first)
+        # those of the errors that say that nothing runs batches from here (webapp/src/batches/batchSituation.js says it first)
         "runner_problems": runner_problems,
     }
 

@@ -168,19 +168,23 @@ without their database.
   the range, inclusive. Only `jsonb_typeof = 'number'` values are cast, behind a `CASE` (an `AND` doesn't fix the
   order): `"n/a"`, `"800"` (a string) or `true` never match a range and never fail the query. Ranges compare numbers,
   so `"800"` stored as text is a value to tick: projects that want ranges write numbers.
+  Or `{text: words}` (`text_terms`, `text_sql` in `inputs/collections.py`): the value contains all the words, in any case
+  and order, `-word` and `"two words"` like the other searches, `*` for any text. Only words left out: the inputs
+  without the key stay, like `{not: [values]}`. No regular expressions: people type names, and a typo must not be an error.
 - `metadata` lists the 50 most common keys: `type` (`number`, `string`, `boolean` when all their values have that
   JSON type, else `mixed`), their 20 most common values, and for numbers `min`, `max`, `integers` and a `histogram` of
   20 bins `[start, end)` (the last one holds the max; integers spanning fewer than 20: a bin per integer). Everything
   comes from one query over the distinct (key, text, type) triples: the histograms bin the distinct values weighted by
   their counts, no query per key. A key with a filter is counted without its own filter (one more query per filtered
   key), so users add values or move the range on the same extent.
-- `GET /inputs/metadata-values?key=&search=` and the same filters: the key's values that contain the search, the 20
-  most common (the facet lists 20, users search the others). Same SQL (`key_facet`), with an `ILIKE` on the distinct
-  values. A separate endpoint, not a parameter of `GET /inputs`: it would count a page and every facet for nothing.
+- `GET /inputs/metadata-values?key=&search=` and the same filters: the key's values that have the search's words, the
+  20 most common (the facet lists 20, users search the others): exactly the values that `{text: search}` keeps, by the same
+  `text_sql`. Same SQL (`key_facet`), with an `ILIKE` per word on the distinct values. A separate endpoint, not a parameter of `GET /inputs`: it would count a page and every facet for nothing.
 - The web app shows numbers with more than 3 values as a histogram over a range slider, with min/max inputs (a bar
   sets the range to its bin); numbers with 3 values or fewer, text and true/false as values to tick (0/1 flags or two
   exposures are faster ticked than dragged); a filter in the URL decides (a link may tick numbers). The whole extent
-  is no filter. Keys with more values than listed have a search box, and only that when each input has its own value
+  is no filter. Keys with more than 5 values have a text box: typing sets `{text}` (300 ms after the last key) and lists the
+  values it keeps; ticking one replaces it, and the box then only finds values to tick. Only the box when each input has its own value
   (capture ids: `distinct` = `count`).
 - Cost, measured on 20k inputs with 15 metadata keys in a project, 200k inputs and 2.3M runs in others (PostgreSQL 16):
   - `test_inputs` stores `meta` (data.metadata as jsonb) and `full_path`, generated columns: `data` is `json`, and
@@ -234,13 +238,13 @@ without their database.
     test_input_id)`: 0.1-0.17 s, no faster than the lookups). Grouped by `jsonb_each`'s text and type; grouping by
     the jsonb values cost +50%, by their JSON text (`::text`) +130%.
   - The metadata facets, then (`backend/benchmarks/inputs/`, same data, median of 9, PostgreSQL 12 / 16):
-    1. The metadata as rows, kept by triggers on `test_inputs` (`backend/metadata_sync.py`): `input_metadata` (an
+    1. The metadata as rows, kept by triggers on `test_inputs` (`backend/inputs/metadata_sync.py`): `input_metadata` (an
        input, a key's id, its value's id, its JSON type), dictionaries of keys and of values (text, and number when it
        reads as one). Grouped by integer ids, with the keys' ids until the last SELECT, the top 20 values by a bounded
        sort per key, bins with `div()`: no JSON read, no text grouped. Alone: unfiltered 1.18 s → 0.47 s on 12, a
        filter 0.30-0.38 s → 0.14-0.24 s; 16 alike. The floor is a lookup per input (~2 µs on 12) in `test_inputs` for
        the matches, again in `input_metadata` for the facets, and again for each filtered key's facet.
-    2. Counted in memory (`backend/metadata_store.py`): per scope, `input_metadata`'s rows as numpy arrays and what
+    2. Counted in memory (`backend/inputs/metadata_store.py`): per scope, `input_metadata`'s rows as numpy arrays and what
        the facets need of each value (its key, text, number as a float and exactly, its rank in the database's
        collation for ties), built from SQL on a miss, kept while `facets_version` (without the live filter) is the same,
        at most `FACETS_TTL`, shared by processes through Redis (the latest per scope; one process builds it, a lock in
@@ -276,7 +280,7 @@ Limits: 50,000 inputs per version (413 above), names 200 characters, description
 
 ### Thumbnails
 **Folder inputs**: `qaboard/input_folders.py` says what a folder is (sequence, cameras, views, folders, images, videos, files) and
-which picture shows it, for the server's disks, buckets (`backend/backend/input_folders.py`: `Disk`, `Bucket`) and the previews
+which picture shows it, for the server's disks, buckets (`backend/backend/inputs/folders.py`: `Disk`, `Bucket`) and the previews
 runs send. `describe()` reads names only, bounded (20,000 per folder, 40 folders, no stat for known extensions);
 `choose()` looks at a few small pictures: is the middle frame blank, do two neighbours look alike (else they are photos,
 not frames). Cost of a tile, folders of 10 / 1,000 / 100,000 files: 23 / 24 / 46 file system calls the first time, 5
@@ -290,15 +294,22 @@ afterwards (what was found is kept with the thumbnails, until the folder's or a 
   there are kept.
 
 Files the server doesn't read (a relative database, a storage it doesn't mount) get the preview their runs sent:
-`backend/backend/input_previews.py`, `qaboard/input_previews.py`. The answer to a run's start asks for it
+`backend/backend/inputs/previews.py`, `qaboard/input_previews.py`. The answer to a run's start asks for it
 (`input_preview: {input_id}`), `qa` and the SDK PUT a small image to `/inputs/<id>/preview?project=` from a thread,
 the server encodes it again and keeps it per (project, input) in the thumbnails' folder. Per project: inputs can be
 shared by projects whose people don't read the same files. Limits: `docs/todo/inputs.md`.
 
 
+The site's image formats have one hook, `qaboard.images` (`qaboard/images.py`): a module with `EXTENSIONS` and
+`read_image(path) -> (values, metadata)`. Everything that needs pixels goes through it: pixel values, diffs and value
+tiles (`backend/backend/images.py`), thumbnails and runs' previews (`from_pixels()` makes the image from the values),
+and folder inputs, which know these extensions, and those of `QABOARD_IMAGE_SERVERS`, as images. QA-Board itself
+imports no site's reader. (It used to import SIRC's `cde` in `images.py`, thumbnails had their own hook that read the same files
+again, and folder inputs had a fixed list of raw formats: a folder of `.hex` had no picture.)
+
 `backend/backend/thumbnails.py`: decoders are tried in order: site decoders from the entry point group
-`qaboard.thumbnails` (a callable `(abs_path: str, size: int) -> PIL.Image | None`; `from_pixels()` makes the image
-from a reader's values, raw sensor data included: SIRC reads its .raw and .hex with `cde` there), then Pillow for the formats it opens, then the first frame of videos with `av`. Thumbnails up to 256 px (the grid's)
+`qaboard.thumbnails` (a callable `(abs_path: str, size: int) -> PIL.Image | None`), for files that aren't images
+(point clouds, meshes...), then the site's image readers, then Pillow for the formats it opens, then the first frame of videos with `av`. Thumbnails up to 256 px (the grid's)
 are cached for a day in the hybrid cache keyed by (path, mtime, size); bigger ones (the viewer's) aren't, browsers keep
 them (ETag, a week). Unreadable or missing inputs answer 404 quickly (negative cache). At most 4 decodes at a time for
 all the server's processes (`QABOARD_THUMBNAIL_DECODES`, `decode_slots.py`): others wait 5 s, then get 503 with
@@ -322,7 +333,7 @@ The input must be visible from the project asked about (Permissions), and its fi
 `test_inputs.file_missing_since` (migration e3a5c7e9f1b2: a nullable column, no rewrite) says when the server found
 an input's file missing; the Inputs page hides those (`missing=hide`, the default of `GET /inputs`, of the `fields=id`
 selection and of `qaboard.inputs.find()`), counts them (`missing` in the facets) and shows them on demand.
-`backend/backend/input_files.py` decides, with one rule for every caller: **missing** only when the file isn't there
+`backend/backend/inputs/files.py` decides, with one rule for every caller: **missing** only when the file isn't there
 (ENOENT, or a parent is a file) and its folder is reachable: the input's database exists and isn't empty, and the
 deepest folder that still exists between the file and its database isn't empty. Otherwise **unknown**, never marked:
 an unmounted volume is usually an empty mount point (or no folder at all), and marking it would hide a whole folder of
@@ -341,7 +352,7 @@ rules): we don't tell whether those exist.
 
 ### Dates
 
-"What did we record last week", "the images from about a year ago": `backend/backend/input_dates.py`, in four columns of
+"What did we record last week", "the images from about a year ago": `backend/backend/inputs/dates.py`, in four columns of
 `test_inputs` (migration f3a5c7d9e1b4: nullable, no rewrite).
 - `recorded_at`: from the metadata (the first of `METADATA_KEYS`), else EXIF. The clock's time where it was recorded:
   no time zone, as cameras don't write one. For a folder input, its first image's (`input_folders.first_file`).
@@ -480,6 +491,10 @@ them, as runs send it (`--no-metadata`: without calling it). `qa --dryrun inputs
 
 - Routes `/<project>/inputs` ("Inputs" in the project's navigation), `/<project>/collections` ("Collections", right
   after it, active on the list and on a collection's page) and `/<project>/collections/<id>`.
+- An opened input's address says its path, not its id: `?input=night/street.png`, with its database when several of the project's
+  have this path (`&in=/data/street`: `database` is the page's filter) and, in a collection, the region (`&region=x,y,w,h`). Without its
+  database, and with several, people choose. Older links' ids still open. The rules, one place: `webapp/src/inputs/address.js`. An input that
+  isn't in the list shown is one request, `GET /inputs/by-path`, on the index of paths.
 - Inputs page: search box, folder breadcrumb + folder list (next level, with counts), database select, "Only inputs with
   runs" switch (on by default), sort; a virtualized thumbnail grid (TanStack Virtual if present, else windowing by
   rows) with the name under each thumbnail; click selects, shift/ctrl-click ranges, double-click or Enter opens the

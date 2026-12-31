@@ -1,7 +1,7 @@
 """
-The SQL of inputs and collections (backend/input_catalog.py), on a real PostgreSQL: set QABOARD_TEST_DATABASE_URL
+The SQL of inputs and collections (backend/inputs/catalog.py), on a real PostgreSQL: set QABOARD_TEST_DATABASE_URL
 (postgresql://user:password@host/db). It works in temporary tables, in a transaction that is rolled back: nothing is
-written. The tables are those of the migration b8d0f2a4c6e1, and the columns of the others that the SQL reads.
+written. The tables are those of the migrations b8d0f2a4c6e1 and a6c8e0f2b4d6, and the columns of the others that the SQL reads.
 """
 import os
 import re
@@ -11,16 +11,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend import input_catalog as catalog
-from backend import metadata_store
-from backend.input_catalog import InputFilters
-from backend.metadata_sync import NUMERIC_TEXT, numeric_sql, sync_sql
+from backend.inputs import catalog
+from backend.inputs import metadata_store
+from backend.inputs.catalog import InputFilters
+from backend.inputs.metadata_sync import NUMERIC_TEXT, numeric_sql, sync_sql
 
 
 NOW = datetime.datetime(2026, 11, 20, 12, 0, 0)
 
 
-# the metadata facets, counted in memory (backend/metadata_store.py) or in SQL (input_catalog.metadata_values_sql): the
+# the metadata facets, counted in memory (backend/inputs/metadata_store.py) or in SQL (input_catalog.metadata_values_sql): the
 # same answers
 @pytest.fixture(params=['memory', 'sql'])
 def db(request, monkeypatch):
@@ -44,7 +44,7 @@ def db(request, monkeypatch):
         UNIQUE (scope, database, path),
         meta jsonb GENERATED ALWAYS AS (CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END) STORED,
         full_path text GENERATED ALWAYS AS (CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END) STORED,
-        file_missing_since timestamp, recorded_at timestamp, file_created_at timestamp, file_modified_at timestamp, dates_checked_at timestamp, file_owner text
+        file_missing_since timestamp, recorded_at timestamp, file_created_at timestamp, file_modified_at timestamp, dates_checked_at timestamp, file_owner text, image_width integer, image_height integer
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE ci_commits (id serial PRIMARY KEY, hexsha text, project_id text REFERENCES projects (id), branch text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE batches (id serial PRIMARY KEY, public_id varchar(32) UNIQUE, ci_commit_id integer, label text, origin text) ON COMMIT DROP;
@@ -90,6 +90,11 @@ def db(request, monkeypatch):
         UNIQUE (collection_id, group_id)
       ) ON COMMIT DROP;
       CREATE UNIQUE INDEX ON collection_pins (collection_id) WHERE group_id IS NULL;
+      CREATE TEMPORARY TABLE input_edges (
+        id serial PRIMARY KEY, child_input_id integer NOT NULL REFERENCES test_inputs (id) ON DELETE CASCADE,
+        parent_input_id integer REFERENCES test_inputs (id) ON DELETE SET NULL, output_id integer,
+        producer jsonb NOT NULL DEFAULT '{}', created_by integer, created_at timestamp NOT NULL
+      ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE metadata_keys (id serial PRIMARY KEY, key text NOT NULL UNIQUE) ON COMMIT DROP;
       CREATE TEMPORARY TABLE metadata_values (
         id serial PRIMARY KEY, key_id integer NOT NULL, value text NOT NULL, number numeric, UNIQUE (key_id, value)
@@ -98,8 +103,42 @@ def db(request, monkeypatch):
         test_input_id integer NOT NULL REFERENCES test_inputs (id) ON DELETE CASCADE, key_id integer NOT NULL,
         value_id integer NOT NULL, type smallint NOT NULL, PRIMARY KEY (test_input_id, key_id) INCLUDE (value_id, type)
       ) ON COMMIT DROP;
+
+      -- as the migration a9c1e3f5b7d8 leaves them (docs/rfcs/input-annotations.md)
+      CREATE TEMPORARY TABLE annotation_sets (
+        id serial PRIMARY KEY, public_id varchar(32) UNIQUE, project_id text REFERENCES projects (id) ON DELETE CASCADE, scope text NOT NULL DEFAULT '', name text NOT NULL,
+        visibility text NOT NULL DEFAULT 'personal', shared boolean NOT NULL DEFAULT false, editors text NOT NULL DEFAULT 'creator', description text NOT NULL DEFAULT '', color text,
+        created_by integer REFERENCES users (id) ON DELETE SET NULL,
+        created_at timestamp NOT NULL, updated_at timestamp NOT NULL, archived_at timestamp,
+        CONSTRAINT ck_annotation_sets_visibility CHECK (visibility IN ('project', 'everyone', 'personal') AND (visibility = 'personal') = (NOT shared)
+          AND (visibility = 'everyone') = (shared AND project_id IS NULL))
+      ) ON COMMIT DROP;
+      CREATE UNIQUE INDEX ON annotation_sets (scope, name);
+      CREATE TEMPORARY TABLE annotation_set_names (
+        id serial PRIMARY KEY, set_id integer NOT NULL REFERENCES annotation_sets (id) ON DELETE CASCADE, scope text NOT NULL DEFAULT '', name text NOT NULL,
+        since timestamp NOT NULL, until timestamp
+      ) ON COMMIT DROP;
+      CREATE UNIQUE INDEX ON annotation_set_names (scope, name) WHERE until IS NULL;
+      CREATE TEMPORARY TABLE annotations (
+        id bigserial PRIMARY KEY, public_id varchar(32) UNIQUE, set_id integer NOT NULL REFERENCES annotation_sets (id) ON DELETE CASCADE,
+        input_id integer NOT NULL REFERENCES test_inputs (id) ON DELETE CASCADE,
+        region jsonb, labels text[] NOT NULL DEFAULT '{}', description text NOT NULL DEFAULT '', color varchar, attributes jsonb, method text NOT NULL DEFAULT 'manual',
+        output_id integer REFERENCES outputs (id) ON DELETE SET NULL,
+        created_by integer REFERENCES users (id) ON DELETE SET NULL, created_at timestamp NOT NULL,
+        updated_by integer REFERENCES users (id) ON DELETE SET NULL, updated_at timestamp NOT NULL,
+        deleted_at timestamp, version integer NOT NULL DEFAULT 1, external_id text, imported_version integer
+      ) ON COMMIT DROP;
+      CREATE INDEX ON annotations (input_id) WHERE deleted_at IS NULL;
+      CREATE INDEX ON annotations (set_id, input_id);
+      CREATE UNIQUE INDEX ON annotations (set_id, input_id, external_id) WHERE external_id IS NOT NULL;
+      CREATE TEMPORARY TABLE annotation_changes (
+        id bigserial PRIMARY KEY, annotation_id bigint NOT NULL REFERENCES annotations (id) ON DELETE CASCADE,
+        version integer NOT NULL, action text NOT NULL, changed_by integer REFERENCES users (id) ON DELETE SET NULL,
+        changed_at timestamp NOT NULL, before jsonb, after jsonb NOT NULL
+      ) ON COMMIT DROP;
+      CREATE INDEX ON annotation_changes (annotation_id, version);
     """)
-    # the triggers that fill input_metadata (backend/metadata_sync.py), on the temporary test_inputs
+    # the triggers that fill input_metadata (backend/inputs/metadata_sync.py), on the temporary test_inputs
     cursor.execute(sync_sql('pg_temp.'))
 
     class Result:
@@ -117,7 +156,7 @@ def db(request, monkeypatch):
     # the live filter, refreshed for every query: tests add runs with SQL, which live_changed() doesn't see. In the
     # test's transaction, rolled back after it
     monkeypatch.setattr(catalog, "ensure_hidden", lambda projects: [catalog.refresh_hidden(p) for p in projects])
-    # the metadata facets' stores (backend/metadata_store.py): this test's, built from its tables. Not shared through
+    # the metadata facets' stores (backend/inputs/metadata_store.py): this test's, built from its tables. Not shared through
     # Redis: tests' versions (counts, ids) repeat
     monkeypatch.setattr(metadata_store, "_stores", {})
     monkeypatch.setattr(metadata_store, "SHARED", False)
@@ -189,6 +228,70 @@ def inputs(db):
   return ids
 
 
+def test_what_versions_changed(db, inputs, people):
+  region = lambda x, label='car', **said: {'type': 'bbox', 'x': x, 'y': 0, 'w': 9, 'h': 9, 'annotation': {'labels': [label], 'version': 1, **said}}
+  a, b = inputs.street, inputs.rain1
+  collection = catalog.create_collection('a', 'x', '', [a, (b, region(1)), (b, region(2)), (a, region(1))], '', 1)
+  def save(*members):
+    return catalog.add_version(collection, len(catalog.versions_of(collection)), list(members), '', 1)
+  save(a, (b, region(1)), (a, region(1)))                       # one region less
+  save((b, region(1, 'truck')), (b, region(5)), (a, region(1, version=7, color='red')))  # one input less, one region more, one relabeled. Not a color
+  save()
+  save((b, region(2)), (b, region(1, 'truck')))                  # as in version 1: it wasn't in the one before
+  keys = ('regions', 'region_inputs', 'added', 'removed', 'changed')
+  changes = catalog.version_changes(collection)
+  assert {version: tuple(row[key] for key in keys) for version, row in changes.items()} == {
+    1: (3, 2, None, None, None), 2: (2, 2, 0, 1, 0), 3: (3, 2, 1, 1, 1), 4: (0, 0, 0, 3, 0), 5: (2, 1, 2, 0, 0)}
+
+
+def test_what_versions_changed_in_time(db, inputs, people):
+  """Intervals of an input without a box: told apart by their times"""
+  time = lambda start, end: {'type': 'interval', 'start': start, 'end': end}
+  collection = catalog.create_collection('a', 'x', '', [(inputs.street, time(1.5, 2.0)), (inputs.street, time(3.0, 4.0))], '', 1)
+  catalog.add_version(collection, 1, [(inputs.street, time(1.5, 2.0)), (inputs.street, time(3.0, 4.5))], '', 1)
+  row = catalog.version_changes(collection)[2]
+  assert [row[key] for key in ('regions', 'region_inputs', 'added', 'removed', 'changed')] == [2, 1, 1, 1, 0]
+
+
+def test_how_many_regions_collections_have(db, inputs, people, monkeypatch):
+  region = lambda x: {'type': 'bbox', 'x': x, 'y': 0, 'w': 9, 'h': 9}
+  a, b = inputs.street, inputs.rain1
+  empty = catalog.create_collection('a', 'empty', '', [], '', 1)
+  whole = catalog.create_collection('a', 'whole', '', [a], '', 1)
+  crops = catalog.create_collection('a', 'crops', '', [(b, region(1))], '', 1)
+  catalog.add_version(crops, 1, [a, (b, region(1)), (b, region(2))], '', 1)  # the latest version
+  none = {'regions': 0, 'region_inputs': 0}
+  assert catalog.region_counts([empty, whole, crops]) == {empty: none, whole: none, crops: {'regions': 2, 'region_inputs': 1}}
+  assert catalog.region_counts([]) == {}
+  # too many to count: the smallest ones only
+  monkeypatch.setattr(catalog, 'MAX_COMPARED_MEMBERS', 3)
+  assert catalog.region_counts([empty, whole, crops]) == {empty: none, whole: none}
+
+
+def test_what_versions_changed_in_a_big_collection(db, inputs, people, monkeypatch):
+  collection = catalog.create_collection('a', 'x', '', [inputs.street, inputs.rain1], '', 1)
+  for version in (1, 2):
+    catalog.add_version(collection, version, [inputs.street, inputs.rain1, inputs.rain2], '', 1)
+  monkeypatch.setattr(catalog, 'MAX_COMPARED_MEMBERS', 6)
+  assert {version: row['added'] for version, row in catalog.version_changes(collection).items()} == {3: 0, 2: None}
+
+
+def test_inputs_at_a_path(db, inputs, people):
+  c = db.cursor
+  at = lambda path, database=None, scope=('a', 'a/b'), collections=('a',), user_id=None: [
+    (row['id'], row['database'], row['runs']) for row in catalog.inputs_at(path, database, scope, collections, user_id)]
+  # both databases, the latest used first; or the one said
+  assert at('night/street.png') == [(inputs.street, '/data', 2), (inputs.other, '/other', 1)]
+  assert at('night/street.png', '/other') == [(inputs.other, '/other', 1)]
+  assert at('night/street.png', '/nowhere') == [] == at('street.png') == at('night/%')
+  # only those the project sees: its runs', or in a collection of the project
+  assert at('ab_100%.png') == [] and at('b-only.png', scope=['a'], collections=['a']) == []
+  shared = catalog.create_collection('a', 'x', '', [inputs.ab], '', 1)
+  assert at('ab_100%.png') == [(inputs.ab, '/data', 0)] and at('ab_100%.png', collections=['c']) == []
+  c.execute("UPDATE collections SET shared = false WHERE id = %s", (shared,))
+  assert at('ab_100%.png') == [] and at('ab_100%.png', user_id=1) == [(inputs.ab, '/data', 0)]
+
+
 # Runs
 
 def test_record_run_counts_new_outputs(db, inputs):
@@ -238,8 +341,8 @@ def test_add_inputs_before_any_run(db, inputs):
 
 
 def test_added_inputs_are_those_of_their_scope(db, inputs, monkeypatch):
-  """inputs.shared_by: namespace (backend/input_scopes.py): the same path is an input per namespace, with its metadata"""
-  from backend import input_scopes
+  """inputs.shared_by: namespace (backend/inputs/scopes.py): the same path is an input per namespace, with its metadata"""
+  from backend.inputs import scopes as input_scopes
   monkeypatch.setattr(input_scopes, "scope_of", lambda project_id, database: f"repo/{project_id}" if input_scopes.is_relative(database) else f"ns/{project_id[0]}")
   monkeypatch.setattr(input_scopes, "ensure_scoped_uniqueness", lambda session: None)
   sent = [{"database": "/data", "path": "night/street.png", "metadata": {"by": "a"}}, {"database": "tests/data", "path": "x.png", "metadata": None}]
@@ -537,6 +640,14 @@ def test_metadata_ranges_histograms_and_search(db, inputs):
   assert total({'exposure': {'min': 0, 'max': 100}}) == 6
   assert total({'lux': {'min': 1.25, 'max': 1.25}}) == 1
   assert total({'iso': {'min': 200, 'max': 800}, 'people': ['0', '1']}) == 3
+  # words, in any case and order; leaving some out keeps the inputs without the key (x.png and y.png have no "city")
+  assert total({'city': {'text': 'CITY-1'}}) == 1
+  assert total({'city': {'text': '3 city'}}) == 1
+  assert total({'city': {'text': 'city -3'}}) == 6
+  assert total({'city': {'text': '-3 -"city-4"'}}) == 7
+  assert total({'city': {'text': 'c*y-5'}}) == 1
+  assert total({'city': {'text': '%'}}) == total({'city': {'text': 'c_ty'}}) == total({'nothing': {'text': 'a'}}) == 0
+  assert total({'people': {'text': '1'}, 'city': {'text': 'city'}}) == 2
   # leaving values out keeps the inputs without the key (x.png and y.png have no "people")
   assert total({'people': {'not': ['0']}}) == 6
   assert total({'people': {'not': ['0', '1', '2']}}) == 2
@@ -556,6 +667,8 @@ def test_metadata_ranges_histograms_and_search(db, inputs):
   values = catalog.metadata_values(['range'], InputFilters(metadata={'people': ['0'], 'city': ['city-0']}), 'city', 'city')
   assert [v['value'] for v in values['values']] == ['city-0', 'city-3', 'city-6']
   assert catalog.metadata_values(['range'], InputFilters(), 'city', '%')['values'] == []
+  # the values of the inputs that the filter {text: search} keeps
+  assert [v['value'] for v in catalog.metadata_values(['range'], InputFilters(metadata={'city': {'text': '1'}}), 'city', 'y -"y-1" -2 -3')['values']] == ['city-0', 'city-4', 'city-5', 'city-6']
   assert catalog.metadata_values(['range'], InputFilters(), 'nothing', '')['count'] == 0
 
 
@@ -646,7 +759,7 @@ def test_pages_with_the_live_filter_keep_their_order(db, inputs):
 
 
 def test_inputs_whose_file_is_missing(db, inputs, people, monkeypatch):
-  from backend import input_files
+  from backend.inputs import files as input_files
   monkeypatch.setattr(input_files, "execute", catalog.execute)
   assert input_files.save({inputs.rain1: input_files.MISSING, inputs.rain2: input_files.UNKNOWN, inputs.street: input_files.FOUND}, now=NOW) == {"marked": 1, "cleared": 0}
   # marked once: the date it was first found missing stays
@@ -684,6 +797,32 @@ def test_the_missing_filter(db):
   with pytest.raises(ValueError):
     InputFilters(missing='maybe')
   assert InputFilters.from_key(InputFilters(missing='only').key()).missing == 'only'
+
+
+def test_inputs_made_from_runs(db, inputs):
+  """The Origin filter (input_edges, backend/inputs/lineage.py): inputs made from runs, and how many"""
+  from backend.inputs import lineage as input_lineage
+  c = db.cursor
+  output = add_run(c, 'a', inputs.rain1, days_ago=1)
+  made = catalog.add_inputs('a', [{"database": "/exports/x", "path": "rain1_gt.png"}, {"database": "/exports/x", "path": "rain1.png"}])
+  assert input_lineage.record_edges([
+    {"child_input_id": made[0]['id'], "parent_input_id": inputs.rain1, "output_id": output, "producer": {"file": "gt.png"}},
+    {"child_input_id": made[1]['id'], "parent_input_id": inputs.rain1, "output_id": None, "producer": {"tool": "denoise"}},
+  ], None) == 2
+  # written once
+  assert input_lineage.record_edges([{"child_input_id": made[0]['id'], "parent_input_id": inputs.rain1, "output_id": output, "producer": {"file": "gt.png"}}], None) == 0
+  found = catalog.list_inputs(['a'], InputFilters(origin='runs'))
+  assert paths(found) == [('/exports/x', 'rain1_gt.png')] and found['total'] == 1 and found['from_runs'] == 1
+  assert catalog.list_inputs(['a'], InputFilters())['from_runs'] == 1
+  # the other filters narrow the count
+  assert catalog.list_inputs(['a'], InputFilters(folder='/data'))['from_runs'] == 0
+  assert catalog.list_input_ids(['a'], InputFilters(origin='runs'))['ids'] == [made[0]['id']]
+  used = input_lineage.used_to_make(inputs.rain1, ['a'])
+  assert used['count'] == 2 and {i['path'] for i in used['inputs']} == {'rain1_gt.png', 'rain1.png'}
+  assert input_lineage.used_to_make(inputs.rain1, ['ab']) == {"count": 0, "inputs": []}
+  with pytest.raises(ValueError):
+    InputFilters(origin='somewhere')
+  assert InputFilters.from_key(InputFilters(origin='runs').key()).origin == 'runs'
 
 
 def test_filters_are_a_key(db, inputs):
@@ -958,7 +1097,7 @@ def test_favorites_and_pins(db, inputs, people):
   assert catalog.group_exists(6) and not catalog.group_exists(7)
 
 
-# The metadata as rows (backend/metadata_sync.py), and the facets counted in memory (backend/metadata_store.py)
+# The metadata as rows (backend/inputs/metadata_sync.py), and the facets counted in memory (backend/inputs/metadata_store.py)
 
 def metadata_rows(cursor, input_id):
   cursor.execute("""
@@ -1052,7 +1191,7 @@ def test_metadata_facets_in_memory_are_those_of_sql(db, monkeypatch):
   filters = [
     {}, {'folder': '/data/f1'}, {'tokens': ['1']},
     {'metadata': {'camera': ['A', 'B']}}, {'metadata': {'iso': {'min': 200, 'max': 1600}, 'camera': ['C']}},
-    {'metadata': {'gain': {'not': ['n/a']}, 'day': ['true']}}, {'metadata': {'nothing': ['x']}},
+    {'metadata': {'gain': {'not': ['n/a']}, 'day': ['true']}}, {'metadata': {'note': {'text': 'note -3'}, 'camera': ['A', 'B']}}, {'metadata': {'nothing': ['x']}},
     {'metadata': {'lux': {'min': None, 'max': 100}, 'note': {'not': ['note']}, 'rating': ['1', '2']}},
   ]
   for f in filters:

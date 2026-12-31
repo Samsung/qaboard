@@ -1,5 +1,5 @@
 // The image viewer on the commit page, against a mocked API and IIIF image server.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures/test';
 
 import { info, tile } from './fixtures/iiif';
 
@@ -29,12 +29,12 @@ const output = (id, hexsha, metadata = {}, run = null) => ({
   is_failed: false, is_pending: false, is_running: false, deleted: false,
   created_date: '2026-09-01T10:00:00Z',
   output_dir_url: `/s/mnt/qaboard/${hexsha}${run ? `-${run}` : ''}/output`,
-  test_input_database: '/mnt/database', test_input_path: `images/${run ?? 'A'}.png`, test_input_metadata: metadata,
+  test_input_database: '/mnt/database', test_input_path: `images/${run ?? 'A'}.png`, test_input_metadata: metadata, test_input_public_id: `input${(run ?? 'A').toLowerCase()}`.padEnd(16, 'x'),
 });
 // the runs' ids: the batch's, or batch * 100 + their index
 const runOutputs = (hexsha, batch_id, metadata, runs) => Object.fromEntries(runs.length === 1 && !runs[0]
   ? [[batch_id, output(batch_id, hexsha, metadata)]]
-  : runs.map((run, i) => [batch_id * 100 + i, output(batch_id * 100 + i, hexsha, metadata, run)]));
+  : runs.map((run, i) => [batch_id * 100 + i, output(batch_id * 100 + i, hexsha, typeof metadata === 'function' ? metadata(run) : metadata, run)]));
 // the commit of a run's folder (hexsha-run)
 const hexshaOf = folder => folder.split('-')[0];
 const commit = (hexsha, batch_id, message, metadata, qatools_config, runs = [null]) => ({
@@ -60,8 +60,8 @@ const rawValue = (image, x, y) => {
 };
 const RAW_SENSOR = { cfa: { pattern: 'GBRG', block: 1 }, bit_depth: 10, white_level: 1023, black_level: 64, fields: { pattern: 'GBRG', imageType: 'UI10', pedestal: 64 } };
 
-// slow: ms before some paths are answered, by the end of the path
-const setup = async (page, { metadata = {}, manifests, qatools_config = default_config, runs, differences = {}, diff_delay = 0, eight_bit = false, raw = false, signed_in = true, annotations = null, slow = {} } = {}) => {
+// metadata: of the runs' inputs, or run => its own. slow: ms before some paths are answered, by the end of the path
+const setup = async (page, { metadata = {}, manifests, qatools_config = default_config, runs, differences = {}, diff_delay = 0, eight_bit = false, raw = false, signed_in = true, annotations = null, own_annotations = {}, media = null, slow = {} } = {}) => {
   const api = {
     '/api/v1/config': annotations ? { annotation_sources: [{ id: 'iqe', label: 'IQE', group_noun: 'workspace' }] } : {},
     ...(annotations ? { '/api/v1/output/image/annotations/iqe': annotations } : {}),
@@ -71,9 +71,13 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
     '/api/v1/project/branches': ['master'],
     '/api/v1/commit/new': commit('new', 1, 'New', metadata, qatools_config, runs),
     '/api/v1/commit/ref': commit('ref', 2, 'Reference', metadata, qatools_config, runs),
+    // QA-Board's annotations, by input
+    '/api/v1/inputs/annotated': { inputs: Object.keys(own_annotations) },
+    ...Object.fromEntries(Object.entries(own_annotations).map(([input, answer]) => [`/api/v1/inputs/${input}/annotations`, answer])),
   };
   const pixel_requests = [];
   const diff_requests = [];
+  const annotation_requests = [];
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
   const wait = async ({ pathname }) => {
     const slow_path = Object.keys(slow).find(end => pathname.endsWith(end));
@@ -124,6 +128,7 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
     // like a server that doesn't analyze images: the viewer reads their pixels
     if (url.pathname === '/api/v1/output/image/analysis' || url.pathname === '/api/v1/output/image/highlight')
       return route.fulfill({ status: 404, json: { error: 'Not Found' } });
+    if (url.pathname.endsWith('/annotations')) annotation_requests.push(url.pathname.split('/')[4]);
     const key = Object.keys(api).sort((a, b) => b.length - a.length).find(k => url.pathname.startsWith(k));
     return route.fulfill({ json: key ? api[key] : {} });
   });
@@ -133,6 +138,8 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
     const hexsha = hexshaOf(pathname.split('/')[4]);
     if (pathname.endsWith('/manifest.outputs.json'))
       return route.fulfill({ json: manifests?.[hexsha] ?? { 'image.png': { st_size: 1000, md5: hexsha } } });
+    // what the runs logged
+    if (media && pathname.endsWith('/media.jsonl')) return route.fulfill({ body: media[hexsha] });
     return route.fulfill({ status: 404 });
   });
   await page.route('**/iiif/2/**', async route => {
@@ -146,7 +153,7 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
     return route.fulfill({ body: tile(request.join('/'), image), contentType: 'image/png' });
   });
   await page.goto(`/${project}/commit/new?reference=ref&selected_views=output-list`);
-  return { pixel_requests, diff_requests };
+  return { pixel_requests, diff_requests, annotation_requests };
 };
 
 // Another page of the app, without reloading it
@@ -555,6 +562,96 @@ test('shows one set of values for 8-bit images', async ({ page }) => {
   await expect(readout).not.toContainText('RGB');
 });
 
+test('keeps the zoom of the cards that people scroll away from', async ({ page }) => {
+  await setup(page, { runs: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'] });
+  const card = page.locator('.output-card[data-run]').first();
+  await expect(loadedLabel(card, 'new')).toBeVisible();
+  const zoom_of_card = async () => parseFloat(await card.locator('.qiv-zoom').textContent());
+  const before = await zoom_of_card();
+  const viewer = card.locator('.openseadragon-container').first();
+  await viewer.hover();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('+');
+  await expect.poll(zoom_of_card).toBeGreaterThan(before * 1.5);
+  // its animation is over
+  let zoomed = 0;
+  await expect.poll(async () => { const last = zoomed; zoomed = await zoom_of_card(); return last === zoomed; }, { intervals: [250] }).toBe(true);
+  // the same viewer, not one like it
+  await viewer.evaluate(element => { element.is_the_same = true; });
+
+  const last = page.locator('.output-card[data-run]').last();
+  await last.scrollIntoViewIfNeeded();
+  await page.mouse.move(5, 300);
+  await expect(loadedLabel(last, 'new')).toBeInViewport();
+  await expect(card).not.toBeInViewport();
+  await card.scrollIntoViewIfNeeded();
+  expect(await zoom_of_card()).toBe(zoomed);
+  expect(await viewer.evaluate(element => element.is_the_same)).toBe(true);
+});
+
+test('keeps the zoom of a card when the runs are sorted, its section folded, or a filter leaves it out', async ({ page }) => {
+  await setup(page, { runs: ['A', 'B', 'C', 'D'], metadata: run => ({ scene: run < 'C' ? 'day' : 'night' }) });
+  const url = `/${project}/commit/new?reference=ref&selected_views=output-list`;
+  const card = page.locator('.output-card[data-output-id="101"]');
+  await expect(loadedLabel(card, 'new')).toBeVisible();
+  const viewer = card.locator('.openseadragon-container').first();
+  const zoom_of_card = async () => parseFloat(await card.locator('.qiv-zoom').textContent());
+  const before = await zoom_of_card();
+  await viewer.hover();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('+');
+  await expect.poll(zoom_of_card).toBeGreaterThan(before * 1.5);
+  let zoomed = 0;
+  await expect.poll(async () => { const last = zoomed; zoomed = await zoom_of_card(); return last === zoomed; }, { intervals: [250] }).toBe(true);
+  await viewer.evaluate(element => { element.is_the_same = true; });
+  const is_kept = async () => {
+    await expect(card).toBeVisible();
+    expect(await viewer.evaluate(element => element.is_the_same)).toBe(true);
+    expect(await zoom_of_card()).toBe(zoomed);
+  };
+
+  const headers = page.locator('.qa-runs-section-toggle');
+  await expect(headers).toHaveCount(0);
+  await navigate(page, `${url}&group_by=meta.scene`);
+  await expect(headers).toHaveCount(2);
+  await is_kept();
+  await navigate(page, `${url}&sort_by=psnr`);
+  await expect(headers).toHaveCount(0);
+  await is_kept();
+  await navigate(page, `${url}&group_by=meta.scene`);
+  await expect(headers).toHaveCount(2);
+  await is_kept();
+  await headers.first().click();
+  await expect(card).toHaveCount(0);
+  await headers.first().click();
+  await is_kept();
+  for (const filter of ['A.png', 'nothing like it']) {
+    await navigate(page, `${url}&filter=${encodeURIComponent(filter)}`);
+    await expect(card).toHaveCount(0);
+    // the shortcuts don't go to a viewer that nobody sees, even the last one used
+    await page.keyboard.press('+');
+  }
+  await navigate(page, url);
+  await is_kept();
+});
+
+test('the cards follow the width of the window, also those that nobody scrolled to', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await setup(page, { runs: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'] });
+  const cards = page.locator('.output-card[data-run]');
+  await expect(loadedLabel(cards.first(), 'new')).toBeVisible();
+  await expect(page.locator('.output-card.qa-unseen').first()).toBeAttached();
+  // browsers draw a bit further than what we load: once back at the top, they skip cards whose width they know
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(300);
+  const widths = () => cards.evaluateAll(elements => elements.map(e => Math.round(e.getBoundingClientRect().width)));
+  const [wide] = await widths();
+  await page.setViewportSize({ width: 1000, height: 1000 });
+  await expect.poll(async () => Math.max(...await widths())).toBeLessThan(wide - 150);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await expect.poll(async () => Math.min(...await widths())).toBe(wide);
+});
+
 test('keeps the zoom when the file shown changes', async ({ page }) => {
   const files = { 'stages/denoise.png': { st_size: 1000, md5: 'a' }, 'stages/sharpen.png': { st_size: 1000, md5: 'b' } };
   await setup(page, {
@@ -566,7 +663,9 @@ test('keeps the zoom when the file shown changes', async ({ page }) => {
   await page.getByRole('button', { name: 'Show the view options' }).click();
   await page.waitForTimeout(500);
   const box = await page.locator('.qiv-stage').boundingBox();
-  await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2);
+  // in the middle of an image's pixel, not at its edge: browsers place the image to a fraction of the screen's
+  const [x, y] = [box.x + box.width / 4 + 2, box.y + box.height / 2 + 2];
+  await page.mouse.move(x, y);
   for (let i = 0; i < 5; i++) await page.keyboard.press('+');
   const before = await settledZoom(page);
   expect(before).toBeGreaterThan(400);
@@ -575,8 +674,8 @@ test('keeps the zoom when the file shown changes', async ({ page }) => {
   // (the run's card has this option too)
   await page.getByRole('region', { name: 'Files to show' }).getByLabel('Stage', { exact: true }).selectOption('sharpen');
   // the same pixel is under the pointer, of the other stage
-  await page.mouse.move(box.x + box.width / 4 + 1, box.y + box.height / 2);
-  await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2);
+  await page.mouse.move(x + 1, y);
+  await page.mouse.move(x, y);
   await expect(page.locator('.qiv-readout')).toContainText('x 256 y 192 new image 512 384 512');
   expect(await settledZoom(page)).toBe(before);
 });
@@ -616,9 +715,7 @@ test('shows the regions of interest of the input', async ({ page }) => {
   await page.getByRole('button', { name: 'Next region' }).click();
   await expect(regions.getByRole('button', { name: /Corner/ })).toHaveClass(/qiv-active/);
   // the whole image again
-  await page.getByRole('button', { name: 'Regions of interest' }).click();
-  await page.getByRole('menuitem', { name: 'Full image' }).click();
-  await expect(regions).toHaveCount(0);
+  await regions.getByRole('button', { name: 'All', exact: true }).click();
   await expect.poll(() => zoom(page)).toBeLessThan(200);
 });
 
@@ -637,51 +734,143 @@ const ANNOTATIONS = {
   ],
 };
 
-test("shows the annotations of the input, the user's workspaces first, and remembers the workspaces picked", async ({ page }) => {
+test("another app's annotations: a layer per workspace, remembered", async ({ page }) => {
   await setup(page, { annotations: ANNOTATIONS });
-  // the regions button says there are some
-  const button = page.getByRole('button', { name: 'Regions of interest' });
-  await expect(button).toContainText('3 annotations');
+  // the layers button says there are some
+  const button = page.getByRole('button', { name: /^Layers/ });
+  await expect(button).toHaveText('2 sets of annotations');
   await button.click();
-  await page.getByRole('menuitem', { name: /IQE/ }).click();
-  const regions = page.locator('.qiv-regions');
-  // the user's workspace is shown, the other isn't
-  await expect(regions.getByRole('button', { name: /Halo review/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(regions.getByRole('button', { name: /Benchmark night/ })).toHaveAttribute('aria-pressed', 'false');
-  const outlines = page.locator('.qiv-pane').first().locator('.qiv-outline');
+  const menu = page.getByRole('group', { name: 'Layers' });
+  await menu.getByRole('checkbox', { name: 'Halo review yours 2' }).check();
+  const outlines = page.locator('.qiv-pane').first().locator('.qiv-outline-line');
   await expect(outlines).toHaveCount(2);
   // on the dark square of the image (100, 100, 40x40 of 512x384), not where the input's coordinates would put it
   const pane = await page.locator('.qiv-pane').first().boundingBox();
   const square = await page.locator('.qiv-pane').first().locator('.qiv-outline-label', { hasText: 'Dark square' }).boundingBox();
   expect(Math.abs((square.x - pane.x) / pane.width - 100 / 512)).toBeLessThan(0.02);
-  await regions.getByRole('button', { name: /Benchmark night/ }).click();
+  // the menu stays open
+  await menu.getByRole('checkbox', { name: 'Benchmark night by bob 1' }).check();
   await expect(outlines).toHaveCount(3);
-  await page.waitForTimeout(600);
-  if (process.env.E2E_SCREENSHOTS) await page.locator('.qiv').first().screenshot({ path: `${process.env.E2E_SCREENSHOTS}/annotations-overview.png` });
+  await page.keyboard.press('Escape');
   // one annotation, and what it is
   await page.locator('.qiv-pane').first().locator('.qiv-outline-label', { hasText: 'Dark square' }).click();
   await expect(page.locator('.qiv-region-details')).toContainText('DEFECT');
+  await expect(page.locator('.qiv-region-details')).toContainText('Halo review');
   await expect(page.locator('.qiv-region-details').getByRole('link', { name: 'Open in IQE' })).toHaveAttribute('href', 'https://annotations.example.com/workspace/12');
-  await settledZoom(page);
-  if (process.env.E2E_SCREENSHOTS) await page.locator('.qiv').first().screenshot({ path: `${process.env.E2E_SCREENSHOTS}/annotations-one.png` });
   // remembered
   await page.reload();
-  await page.getByRole('button', { name: 'Regions of interest' }).click();
-  await page.getByRole('menuitem', { name: /IQE/ }).click();
-  await expect(page.locator('.qiv-pane').first().locator('.qiv-outline')).toHaveCount(3);
-  // the list of workspaces
-  await page.locator('.qaboard-annotation-groups-inline .bp6-button').click();
-  await expect(page.locator('.qaboard-annotation-groups')).toContainText('2 workspaces annotated this input in IQE');
-  if (process.env.E2E_SCREENSHOTS) await page.locator('.qiv').first().screenshot({ path: `${process.env.E2E_SCREENSHOTS}/annotations-workspaces.png` });
-  await page.locator('.qaboard-annotation-groups').getByRole('button', { name: 'None' }).click();
-  await expect(page.locator('.qiv-regions')).toContainText('Pick the workspaces to show');
+  await expect(outlines).toHaveCount(3);
+});
+
+// The sets of annotations on the inputs of runs A and B; C has none
+const set = (id, name, fields) => ({ id, public_id: `set${name.replace(/[^a-z]/g, '')}`.padEnd(16, 'x').slice(0, 16), name, kind: 'everyone', shared: true, mine: false, color: null, color_index: id, created_by: { id: 2, user_name: 'bob', full_name: 'Bob B' }, ...fields });
+const annotation = (id, set_id, x, label, description = '') => ({ id, public_id: `annotation${id}`.padEnd(16, 'x'), set_id, region: { type: 'bbox', x, y: 60, w: 60, h: 60, image_width: 512, image_height: 384 }, labels: [label], description, version: 1 });
+const FLAT = set(1, 'noise/flat'), TEXTURE = set(2, 'noise/texture'), TRUTH = set(3, 'truth/objects', { color: '#ff0000' });
+const OWN_ANNOTATIONS = {
+  inputaxxxxxxxxxx: { sets: [FLAT, TRUTH], annotations: [annotation(1, 1, 20, 'sky', 'Any grain is noise'), annotation(2, 3, 120, 'car')] },
+  inputbxxxxxxxxxx: { sets: [FLAT, TEXTURE], annotations: [annotation(3, 1, 20, 'wall'), annotation(4, 2, 200, 'bark')] },
+};
+
+test('layers: turned on in one run, a set shows on all of them, and stays', async ({ page }) => {
+  const { annotation_requests } = await setup(page, { runs: ['A', 'B', 'C'], own_annotations: OWN_ANNOTATIONS });
+  const card = id => page.locator(`.output-card[data-output-id="${id}"]`);
+  const outlines = id => card(id).locator('.qiv-pane').first().locator('.qiv-outline-line');
+  const menu_of = async id => {
+    await card(id).getByRole('button', { name: /^Layers/ }).click();
+    return card(id).getByRole('group', { name: 'Layers' });
+  };
+  // nothing about the runs themselves: nothing shows, the list says what there is
+  await expect(card(100).getByRole('button', { name: /^Layers/ })).toHaveText('2 sets of annotations');
+  await expect(outlines(100)).toHaveCount(0);
+
+  // one set, on every run at once
+  await (await menu_of(100)).getByRole('checkbox', { name: /^noise\/flat by Bob B 1/ }).check();
+  await expect(outlines(100)).toHaveCount(1);
+  await card(101).scrollIntoViewIfNeeded();
+  await expect(outlines(101)).toHaveCount(1);
+  // a run whose input has none of it: listed with 0, and the server isn't asked
+  await card(102).scrollIntoViewIfNeeded();
+  await expect((await menu_of(102)).getByRole('checkbox', { name: 'noise/flat 0' })).toBeChecked();
+  expect([...new Set(annotation_requests)].sort()).toEqual(['inputaxxxxxxxxxx', 'inputbxxxxxxxxxx']);
+  await page.keyboard.press('Escape');
+
+  // the whole namespace: the sets of the other runs too
+  await card(101).scrollIntoViewIfNeeded();
+  await (await menu_of(101)).getByRole('checkbox', { name: 'noise/', exact: true }).check();
+  await expect(outlines(101)).toHaveCount(2);
+  await page.keyboard.press('Escape');
+  await card(100).scrollIntoViewIfNeeded();
+  await expect(outlines(100)).toHaveCount(1);
+
+  // what it is, where people point
+  const box = await outlines(100).boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(card(100).locator('.qiv-outline-tip').first()).toContainText('noise/flat · by Bob B');
+  await expect(card(100).locator('.qiv-outline-tip').first()).toContainText('Any grain is noise');
+
+  // in full screen
+  await card(100).getByRole('button', { name: 'Full screen (f)' }).click();
+  await expect(outlines(100)).toHaveCount(1);
+  await page.getByRole('button', { name: 'Exit full screen (f or Esc)' }).click();
+
+  // on another commit, and after a reload
+  await navigate(page, `/${project}/commit/ref?reference=new&selected_views=output-list`);
+  await expect(outlines(200)).toHaveCount(1);
+  await page.reload();
+  await expect(outlines(200)).toHaveCount(1);
+  await card(201).scrollIntoViewIfNeeded();
+  await expect(outlines(201)).toHaveCount(2);
+
+  // back to the default
+  await (await menu_of(201)).getByRole('menuitem', { name: 'Back to the default' }).click();
+  await expect(outlines(201)).toHaveCount(0);
+  await card(200).scrollIntoViewIfNeeded();
+  await expect(outlines(200)).toHaveCount(0);
+});
+
+// The boxes the runs logged with a copy of their output
+const logged = (...boxes) => `${JSON.stringify({ _step: 0, key: 'detections', kind: 'image', index: 0, path: 'media/detections/0_0.png', width: 512, height: 384, boxes })}\n`;
+const found = (label, x, score) => ({ x, y: 60, w: 60, h: 60, label, score });
+const with_media = md5 => ({ 'image.png': { st_size: 1000, md5 }, 'media/detections/0_0.png': { st_size: 1000, md5 }, 'media.jsonl': { st_size: 200, md5: `${md5}-media` } });
+
+test("a detector's boxes on its output: what people hide is said, for all the runs, and a link shows the same", async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+  await setup(page, {
+    runs: ['A', 'B'], manifests: { new: with_media('new'), ref: with_media('ref') },
+    media: { new: logged(found('car', 20, 0.9), found('person', 200, 0.8)), ref: logged(found('car', 24, 0.9)) },
+  });
+  // the image, not the Logged media view
+  const viewer = id => page.locator(`.output-card[data-output-id="${id}"] .qiv`).first();
+  const outlines = id => viewer(id).locator('.qiv-pane').first().locator('.qiv-outline-line');
+  await expect(outlines(100)).toHaveCount(3);
+  await viewer(100).getByRole('button', { name: /^Layers/ }).click();
+  const menu = viewer(100).getByRole('group', { name: 'Layers' });
+  await menu.getByRole('checkbox', { name: /^Boxes of ref/ }).uncheck();
+  await menu.getByRole('button', { name: 'person 1' }).click();
+  await page.keyboard.press('Escape');
+  await expect(outlines(100)).toHaveCount(1);
+  // on the other run too
+  await viewer(101).scrollIntoViewIfNeeded();
+  await expect(outlines(101)).toHaveCount(1);
+  await expect(viewer(101).getByRole('status').filter({ hasText: 'Hidden' })).toContainText('Hidden: Boxes of ref (1) · person (1)');
+
+  // a link with them
+  await page.getByRole('button', { name: 'Copy a link to this page' }).click();
+  await viewer(101).getByRole('status').getByRole('button', { name: 'Show' }).click();
+  await expect(outlines(101)).toHaveCount(3);
+  await navigate(page, `/${project}/commit/new?reference=ref&selected_views=output-list&layers=-logged-ref,-label:person`);
+  await expect(outlines(100)).toHaveCount(1);
+  await viewer(100).getByRole('button', { name: /^Layers/ }).click();
+  await viewer(100).getByRole('menuitem', { name: 'Back to my own layers' }).click();
+  await expect(outlines(100)).toHaveCount(3);
+  expect(new URL(page.url()).searchParams.has('layers')).toBe(false);
 });
 
 test('finds where the images differ in all the runs, and ranks them', async ({ page }) => {
   const { diff_requests } = await setup(page, { runs: ['A', 'B', 'C'], differences: { A: 0.3, C: 0.05 } });
   const first = page.locator('.output-card[data-output-id="100"]');
   await expect(loadedLabel(first, 'new')).toBeVisible();
-  await first.getByRole('button', { name: 'Regions of interest' }).click();
+  await first.getByRole('button', { name: /^Layers|^Regions of interest/ }).click();
   await page.getByRole('menuitem', { name: 'Where they differ, in all 3 runs…' }).click();
 
   // the runs that differ most first
@@ -739,7 +928,7 @@ test('logged out: says to sign in to those who ask for the images\' own values o
   await first.getByRole('button', { name: 'Pixel values' }).click();
   await expect(page.locator('.qiv-values-panel')).toContainText("Sign in (in the sidebar) to read the images' own values");
   await page.keyboard.press('Escape');
-  await first.getByRole('button', { name: 'Regions of interest' }).click();
+  await first.getByRole('button', { name: /^Layers|^Regions of interest/ }).click();
   // no search over all the runs
   await expect(page.getByRole('menuitem', { name: /in all 2 runs/ })).toHaveCount(0);
   await page.getByRole('menuitem', { name: 'Where they differ: perceptual' }).click();
@@ -756,7 +945,7 @@ test('says which runs it compares, and which wait for their turn', async ({ page
   await setup(page, { runs: ['A', 'B', 'C', 'D', 'E'], differences: { A: 0.3 }, diff_delay: 1500 });
   const first = page.locator('.output-card').first();
   await expect(loadedLabel(first, 'new')).toBeVisible();
-  await first.getByRole('button', { name: 'Regions of interest' }).click();
+  await first.getByRole('button', { name: /^Layers|^Regions of interest/ }).click();
   await page.getByRole('menuitem', { name: 'Where they differ, in all 5 runs…' }).click();
   const dialog = page.getByRole('dialog');
   // 3 at a time
@@ -893,6 +1082,89 @@ test("compares with the reference's other files, instead of the same file or nex
   for (const card of [first, second]) await expect.poll(() => labelsOf(card)).toEqual(['new', 'ref']);
 });
 
+// The picture copied last: its size, and its colors at places given as shares of its width and height
+const copiedPicture = (page, places) => page.evaluate(async places => {
+  const bitmap = await createImageBitmap(await window.copied_picture);
+  const canvas = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height });
+  const context = canvas.getContext('2d');
+  context.drawImage(bitmap, 0, 0);
+  return {
+    width: bitmap.width, height: bitmap.height,
+    colors: places.map(([x, y]) => [...context.getImageData(Math.floor(x * bitmap.width), Math.floor(y * bitmap.height), 1, 1).data].slice(0, 3)),
+  };
+}, places);
+
+test('copies any of three images, their differences, or all of them as shown', async ({ page }) => {
+  // what browsers let pages read from the clipboard differs: we keep what's written
+  await page.addInitScript(() => {
+    window.ClipboardItem = class { constructor(items) { this.items = items; } };
+    Object.defineProperty(navigator, 'clipboard', { value: { write: async ([item]) => { window.copied_picture = item.items['image/png']; await window.copied_picture; } } });
+  });
+  const files = { 'image.png': { st_size: 1000, md5: 'a' }, 'stages/denoise.png': { st_size: 1000, md5: 'b' } };
+  await setup(page, { runs: ['A'], manifests: { new: files, ref: { ...files, 'image.png': { st_size: 1000, md5: 'd' } } } });
+  const card = page.locator('.output-card[data-output-id="100"]');
+  await expect.poll(() => labelsOf(card)).toEqual(['new', 'ref']);
+  await card.getByRole('button', { name: /vs ref/ }).click();
+  await card.getByRole('radio', { name: 'new', exact: true }).click();
+  await card.getByRole('option', { name: /denoise/ }).click();
+  // it closes once a file is picked
+  await card.getByRole('button', { name: /vs new · stages/ }).click();
+  await card.getByRole('radio', { name: 'Next to it' }).click();
+  await page.keyboard.press('Escape');
+  await expect(card.locator('.qiv-tile')).toHaveCount(2);
+  await expect(card.locator('.qiv-tile-note')).toHaveCount(2);
+
+  const menu = card.getByRole('group', { name: 'Copy or save the images' });
+  const copy = async (role, name) => {
+    await card.getByRole('button', { name: 'Copy or save the images' }).click();
+    await menu.getByRole(role, { name }).click();
+    await expect(menu).toHaveCount(0);
+    await expect(card.locator('.qiv-toast')).toContainText('Copied the');
+  };
+  const near = (color, expected) => color.forEach((value, i) => expect(Math.abs(value - expected[i])).toBeLessThan(12));
+  // the square of the new image is at 120, 120 (images, above)
+  const square_at = [120 / size.width, 120 / size.height];
+  await copy('button', /^Copy the ref.* image$/);
+  near((await copiedPicture(page, [square_at])).colors[0], [60, 60, 128]);
+  // the third image: the new one, inverted
+  await copy('button', /^Copy the .*denoise.* image$/);
+  const third = await copiedPicture(page, [square_at]);
+  near(third.colors[0], [235, 235, 235]);
+
+  // all: as large as what shows, each image in its place
+  const stage = await card.locator('.qiv-stage').boundingBox();
+  const places = await card.locator('.qiv-stage').evaluate((element, [x, y]) => {
+    const all = element.getBoundingClientRect();
+    return [element.querySelector('.qiv-pane'), ...element.querySelectorAll('.qiv-tile')].map(tile => {
+      const box = tile.getBoundingClientRect();
+      return [(box.left - all.left + x * box.width) / all.width, (box.top - all.top + y * box.height) / all.height];
+    });
+  }, square_at);
+  await copy('menuitem', 'Copy all, as shown');
+  const all = await copiedPicture(page, places);
+  expect(Math.abs(all.width / all.height - stage.width / stage.height)).toBeLessThan(0.02);
+  near(all.colors[0], [20, 20, 20]);
+  near(all.colors[1], [60, 60, 128]);
+  near(all.colors[2], [235, 235, 235]);
+
+  // the differences have their own
+  await card.getByRole('radio', { name: 'Difference' }).click();
+  await expect(card.locator('.qiv-tile canvas.qiv-diff')).toHaveCount(2);
+  await copy('button', /^Copy the difference .*ref/);
+  expect((await copiedPicture(page, [square_at])).width).toBe(third.width);
+  // and all of them come with the legend of their colors: the two ends of its bar
+  const bar = await card.locator('.qiv-legend-bar').evaluate(element => {
+    const all = element.closest('.qiv-stage').getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    const colors = getComputedStyle(element).backgroundImage.match(/rgb\([^)]*\)/g).map(color => color.match(/\d+/g).map(Number));
+    const y = (box.top - all.top + box.height / 2) / all.height;
+    return { places: [box.left + 1.5, box.right - 1.5].map(x => [(x - all.left) / all.width, y]), colors: [colors[0], colors.at(-1)] };
+  });
+  await copy('menuitem', 'Copy all, as shown');
+  const with_legend = await copiedPicture(page, bar.places);
+  with_legend.colors.forEach((color, i) => color.forEach((value, c) => expect(Math.abs(value - bar.colors[i][c])).toBeLessThan(40)));
+});
+
 test("compares with each run's input", async ({ page }) => {
   const inputs = new Set();
   page.on('request', request => {
@@ -960,7 +1232,42 @@ test('shows one image when the reference is the same file', async ({ page }) => 
     new: { 'image.png': { st_size: 1000, md5: 'same' } },
     ref: { 'image.png': { st_size: 1000, md5: 'same' } },
   } });
-  await expect(page.getByText('same as the reference')).toBeVisible();
+  await expect(page.getByText('same image as the reference')).toBeVisible();
   await expect(page.getByRole('radiogroup', { name: 'Compare' })).toHaveCount(0);
   await expect(page.locator('.qiv-readout')).toContainText('512×384');
+});
+
+test("a run's menu stays inside the window and scrolls, its submenus out of it", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await setup(page, { runs: ['A', 'B'], own_annotations: OWN_ANNOTATIONS });
+  const inside = async locator => {
+    const box = await locator.boundingBox();
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(420);
+  };
+  const card = page.locator('.output-card[data-output-id="100"]');
+  const origin = page.getByRole('menuitem', { name: /^Batch & database in names/ });
+  const opened = async () => {
+    const menu = page.getByRole('menu').filter({ has: page.getByRole('menuitem', { name: /^Annotate this input/ }) });
+    await inside(menu);
+    expect(await menu.evaluate(e => e.scrollHeight > e.clientHeight)).toBe(true);
+    // the last items are a scroll away, and what opens from them isn't cut
+    await origin.scrollIntoViewIfNeeded();
+    await origin.hover();
+    const always = page.getByRole('option', { name: 'Always' });
+    await expect(always).toBeVisible();
+    await always.hover();
+    await page.waitForTimeout(600);
+    await expect(menu).toBeVisible();
+    await inside(always);
+    return always;
+  };
+  await card.getByRole('button', { name: 'Run actions' }).click();
+  await (await opened()).click();
+  await expect(page.locator('.run-origin').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(origin).toHaveCount(0);
+  // the same menu, on the run's name
+  await card.locator('.run-name').first().hover();
+  await opened();
 });

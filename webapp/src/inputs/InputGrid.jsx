@@ -10,9 +10,10 @@ import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import styled from "styled-components";
 import { Button, Checkbox, Classes, Colors, Icon, Intent, Tag } from "@blueprintjs/core";
 
-import { Link } from "../router";
-import { useUser, useSiteConfig, useSharedPaths } from "../hooks";
-import { click_selection, toggle_selection, select_all, move_focus, empty_selection } from "./gridSelection";
+import { Link } from "../routing/router";
+import { useUser, useSiteConfig, useSharedPaths } from "../hooks/server";
+import { click_selection, toggle_selection, select_all, move_focus, empty_selection, item_key } from "./gridSelection";
+import { interval_words, is_box, is_interval, labels_text, region_label } from "../utils/runArea";
 import { input_name, thumbnail_url, full_path, in_repository, file_kind } from "./api";
 import { folder_words, folder_details } from "./folders";
 import FolderPicture, { useFolder } from "./FolderPicture";
@@ -156,10 +157,15 @@ const Grid = styled.div`
   &.qa-has-selection .qa-input-pick {
     opacity: 1;
   }
+  .qa-input-crop { display: block; width: 100%; height: 100%; }
   .qa-input-badge {
     position: absolute;
     bottom: 6px;
     right: 6px;
+    max-width: calc(100% - 12px);
+  }
+  .qa-input-crop-label {
+    max-width: 100%;
   }
   /* opens the input: under the pointer, or when the tile has the focus */
   .qa-input-open {
@@ -250,7 +256,7 @@ export const no_preview_reasons = {
   busy: ['No preview yet', 'The server is busy making thumbnails: reload later.'],
 };
 // Where people don't open the server's folders, it reads none of their inputs (but its data folders): that's expected,
-// and runs send previews instead (backend/input_previews.py). Then no reason about its folders, nor what to do
+// and runs send previews instead (backend/inputs/previews.py). Then no reason about its folders, nor what to do
 export const not_read_here = (problem, { shared_paths = true } = {}) => !shared_paths && ['not-listable', 'unreachable'].includes(problem?.reason);
 // [the placeholder's text, its tooltip]: the server's words when it says
 export const no_preview_words = (problem, { shared_paths = true } = {}) => {
@@ -404,6 +410,46 @@ export const ThumbnailNotice = ({ problems, onCheckFiles }) => {
   </Callout>;
 };
 
+// A region of the input's image (a collection's member about a crop): the SVG viewBox that shows it over the input's
+// thumbnail, drawn at the input's size (the thumbnail has its aspect ratio: no pixel of the preview is needed).
+// null without the input's size, and for some time of an input, the whole picture.
+export const crop_view = (region, input) => {
+  const width = input?.image_width, height = input?.image_height;
+  if (!region || !width || !height || !(region.w > 0) || !(region.h > 0)) return null;
+  return { viewBox: `${region.x} ${region.y} ${region.w} ${region.h}`, width, height };
+};
+const region_words = region => [labels_text(region.annotation), [
+  is_interval(region) && interval_words(region), is_box(region) && `x ${region.x}, y ${region.y}, ${region.w}×${region.h} px`,
+].filter(Boolean).join(', ')].filter(Boolean).join(': ');
+
+// The tile's image: the thumbnail, or for a crop the region of it (a bigger preview when the region is small). For some time of a
+// sound or a video, the input's: its badge says when (crop_badge)
+export const TileThumbnail = ({ project, input, onProblem, ...props }) => {
+  const [failed, setFailed] = useState(false);
+  // what's outside the region doesn't show, also where the tile's shape leaves room around it
+  const clip = `qa-crop-${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
+  const view = crop_view(input?.region, input);
+  if (!input?.region || !view || failed) {
+    const whole = <Thumbnail project={project} input={input} onProblem={onProblem} {...props}/>;
+    return is_box(input?.region)
+      ? <span className="qa-input-crop-unknown" title={`A region of the input (${region_words(input.region)}): ${failed ? 'its preview failed' : "the input's size isn't known yet"}, so the whole image is shown`}>{whole}</span>
+      : whole;
+  }
+  const small = input.region.w / view.width < 0.5 || input.region.h / view.height < 0.5;
+  return <svg className="qa-input-crop" viewBox={view.viewBox} preserveAspectRatio="xMidYMid meet" role="img" aria-label={`A region of the input: ${region_words(input.region)}`}>
+    <title>{`A region of the input: ${region_words(input.region)}`}</title>
+    <defs><clipPath id={clip}><rect x={input.region.x} y={input.region.y} width={input.region.w} height={input.region.h}/></clipPath></defs>
+    <image href={thumbnail_url(project, input, small ? 1024 : 256)} x={0} y={0} width={view.width} height={view.height} preserveAspectRatio="none" clipPath={`url(#${clip})`} onError={() => setFailed(true)}/>
+  </svg>;
+};
+
+// On the tiles of collections' members about a region of their input: the labels its annotation had when the collection was saved,
+// else its time, or its size
+export const region_name = region => labels_text(region.annotation) || (is_interval(region) ? interval_words(region) : `${region.w}×${region.h}`);
+export const crop_badge = input => input?.region
+  ? <Tag icon={is_interval(input.region) ? 'time' : 'widget'} className="qa-input-crop-label" title={`A region of the input: ${region_words(input.region)}`}>{region_name(input.region)}</Tag>
+  : null;
+
 // On the tiles of inputs whose file the server found missing (shown with ?missing=show|only)
 export const missing_badge = input => input.file_missing_since
   ? <Tag minimal intent={Intent.WARNING} icon="search" title={`Its file was missing on ${new Date(input.file_missing_since).toLocaleDateString('en', { dateStyle: 'medium' })}`}>file missing</Tag>
@@ -423,10 +469,11 @@ export const default_input_meta = (input, { folder = true } = {}) => [
 // `count`: how many inputs (some may not be loaded yet), `item_at(index)`: an input, undefined until loaded.
 // `loadMore`: asks for the next page, when rows near the end show. `removed`: ids shown as removed (edit mode).
 // `project`: the one the inputs are seen from, for their thumbnails.
+// `onHover(input)`: the pointer comes on a tile, it returns what to call when it leaves (preload.js).
 // `onCheckFiles`: offered when thumbnails say files are missing (ThumbnailNotice).
 export const InputGrid = ({
   count, item_at, loadMore, selection = empty_selection, onSelectionChange, onOpen, removed, badge, meta = default_input_meta,
-  label = 'Inputs', selectable = true, project, busy = false, onCheckFiles,
+  label = 'Inputs', selectable = true, project, busy = false, onCheckFiles, onHover,
 }) => {
   // TanStack Virtual's API isn't compatible with the React Compiler's memoization
   "use no memo";
@@ -497,6 +544,8 @@ export const InputGrid = ({
     virtualizer.scrollToIndex(Math.floor(index / columns), { align: 'auto' });
   };
 
+  const leave = useRef(null);
+  const onLeave = () => { leave.current?.(); leave.current = null; };
   const change = next => onSelectionChange?.(next);
   const onClick = (event, index) => {
     setFocused(index);
@@ -571,20 +620,23 @@ export const InputGrid = ({
             <div className={`qa-input-thumb ${Classes.SKELETON}`} style={{ height: Math.round(tile * 0.75) }}/>
             <div className="qa-input-caption"><span className={`qa-input-name ${Classes.SKELETON}`}>loading</span></div>
           </div>;
-          const name = input_name(input);
-          const is_selected = selection.selected.has(input.id);
-          const is_removed = removed?.has(input.id);
+          const file_name = input_name(input);
+          // three crops of an input have three names, like their runs. The badge shows it: the caption has little room
+          const name = input.region ? `${file_name} · ${region_label(input.region)}` : file_name;
+          const is_selected = selection.selected.has(item_key(input));
+          const is_removed = removed?.has(item_key(input));
           const tile_badge = is_removed ? <Tag intent="danger">removed</Tag> : badge?.(input);
-          const tile_id = `${grid_id}-${input.id}`;
+          // two crops of an input are two tiles
+          const tile_id = `${grid_id}-${String(item_key(input)).replace(/[^\w-]/g, '-')}`;
           // the grid handles the keys (arrows, space, Enter): clicks are the pointer's way to do the same
           // oxlint-disable-next-line jsx-a11y/click-events-have-key-events
           return <div
-            key={input.id}
+            key={item_key(input)}
             role="gridcell"
             data-index={index}
             aria-colindex={column + 1}
             aria-selected={selectable ? is_selected : undefined}
-            aria-label={`${name}${is_removed ? ', removed' : ''}`}
+            aria-label={`${name}${is_removed ? ', removed' : ''}${input.annotations > 0 ? `, ${input.annotations} annotation${input.annotations === 1 ? '' : 's'}` : ''}`}
             // the rest of what it shows: what a folder has, its runs and folder, and e.g. that its file is missing
             aria-describedby={`${tile_id}-folder ${tile_id}-meta${tile_badge && !is_removed ? ` ${tile_id}-badge` : ''}`}
             tabIndex={index === focus_index ? 0 : -1}
@@ -592,10 +644,12 @@ export const InputGrid = ({
             title={input.path}
             onClick={event => onClick(event, index)}
             onDoubleClick={() => onOpen?.(index)}
+            onPointerEnter={onHover && (() => { leave.current = onHover(input); })}
+            onPointerLeave={onHover && onLeave}
             onFocus={() => setFocused(index)}
           >
             <div className="qa-input-thumb" style={{ height: Math.round(tile * 0.75) }}>
-              <Thumbnail project={project} input={input} onProblem={onProblem} badge_id={`${tile_id}-folder`}/>
+              <TileThumbnail project={project} input={input} onProblem={onProblem} badge_id={`${tile_id}-folder`}/>
               {/* its clicks don't reach the tile: they add or remove it, like ctrl+click */}
               {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- only stops clicks, the checkbox inside is the control */}
               {selectable && <span className="qa-input-pick" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
@@ -619,7 +673,7 @@ export const InputGrid = ({
             {tile_badge && <span className="qa-input-badge" id={`${tile_id}-badge`}>{tile_badge}</span>}
             </div>
             <div className="qa-input-caption">
-              <span className="qa-input-name">{name}</span>
+              <span className="qa-input-name">{file_name}</span>
               <span id={`${tile_id}-meta`} className={`qa-input-meta ${Classes.TEXT_MUTED}`} title={full_path(input)}>{meta(input)}</span>
             </div>
           </div>;

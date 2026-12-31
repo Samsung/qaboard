@@ -27,11 +27,12 @@ INTEGER = re.compile(r'[0-9]{1,18}')
 MAX_ID = 2**31 - 1
 
 # The tables whose rows have a public id, in the order the backfill job gives them one (jobs/public_ids.py). Migrations
-# a7c3e5f1b9d2 (outputs) and c8e2a4f6b1d3 (the others) added their column and unique index ix_<table>_public_id.
+# a7c3e5f1b9d2 (outputs), c8e2a4f6b1d3 (the others) and a6c8e0f2b4d6 (annotation sets and annotations, created with them) added their column
+# and unique index ix_<table>_public_id.
 TABLES = (
   'outputs', 'batches', 'test_inputs', 'milestones', 'collections', 'users', 'groups', 'role_grants', 'access_requests',
   'tokens', 'user_sessions', 'user_identities', 'oauth_grants', 'jobs', 'exports', 'buckets', 'storage_quotas',
-  'quota_requests', 'audit_events',
+  'quota_requests', 'audit_events', 'annotation_sets', 'annotations',
 )
 
 
@@ -91,6 +92,14 @@ def id_of(model, ref) -> Optional[int]:
     return int(value)
   found = model.query.with_entities(model.id).filter(model.public_id == value).first()
   return found[0] if found is not None else None
+
+
+def ids_of(model, refs) -> dict:
+  """{ref: id_of(model, ref)} of many refs, in one query"""
+  parsed = {ref: parse_ref(ref) for ref in refs}
+  asked = {value for kind, value in (p for p in parsed.values() if p is not None) if kind != 'id'}
+  found = dict(model.query.with_entities(model.public_id, model.id).filter(model.public_id.in_(asked)).all()) if asked else {}
+  return {ref: None if p is None else int(p[1]) if p[0] == 'id' else found.get(p[1]) for ref, p in parsed.items()}
 
 
 # What `resolves` gives views for a public id that no row has: ids start at 1, nothing is found

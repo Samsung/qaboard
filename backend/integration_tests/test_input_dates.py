@@ -1,5 +1,5 @@
 """
-The inputs' dates (backend/input_dates.py): the input_dates job reads them from their metadata, EXIF and files, and
+The inputs' dates (backend/inputs/dates.py): the input_dates job reads them from their metadata, EXIF and files, and
 GET /inputs filters by them.
 """
 import os
@@ -136,7 +136,7 @@ def test_dates_are_read_again_when_they_may_have_changed(inputs, data, logged_in
   assert dates['last-year.jpg'] == ('2024-12-20T23:30:00', '2025-03-01T23:30:00Z')
 
   # metadata sent since wins over the EXIF, at the next run: no need to wait for the next check
-  from backend.input_catalog import add_inputs
+  from backend.inputs.catalog import add_inputs
   add_inputs(PROJECT, [{"database": str(data), "path": "sequence", "metadata": {"recorded_at": "2020-01-01"}}])
   db_session.commit()
   assert run_job()['inputs_checked'] == 1

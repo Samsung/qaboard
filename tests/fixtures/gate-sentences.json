@@ -1,5 +1,5 @@
 {
-  "about": "What the quality gate's rules do, in sentences: a sentence per limit of `rule`, as qaboard.yaml writes it, with how `definitions` show the metrics. Tests of rule_sentences (qaboard/gate_sentences.py) and rule_sentence (webapp/src/projectAdmin/rules.js)",
+  "about": "What the quality gate's rules do, in sentences: a sentence per limit of `rule`, as qaboard.yaml writes it, with how `definitions` show the metrics. Tests of rule_sentences (qaboard/gate/sentences.py) and rule_sentence (webapp/src/projectAdmin/rules.js)",
   "definitions": {"latency_p99": {"suffix": " ms", "smaller_is_better": true}, "latency_p50": {"suffix": " ms", "smaller_is_better": true}, "psnr": {"suffix": " dB", "smaller_is_better": false}, "accuracy": {"suffix": "%", "scale": 100, "smaller_is_better": false}, "frames": {"suffix": "", "smaller_is_better": null}},
   "cases": [
     {"about": "each kind", "rule": {"metric": "psnr", "max_regression": "1%"}, "sentences": ["Fails when the median of psnr is more than 1% worse (lower) than in the reference."]},

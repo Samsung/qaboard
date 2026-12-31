@@ -21,11 +21,12 @@ To share a [milestone](/docs/user-guide/milestones), use its own link: it keeps 
 [Links to milestones](/docs/user-guide/milestones#links-to-milestones).
 
 ### What's in the link {/* #whats-in-the-url */}
-The link holds what you compare (commits, batches, filters, names), the view, how runs are sorted, and the view options. What you
+The link holds what you compare (commits, batches, filters, names), the view, how runs are sorted, and the view options. **Copy a link to
+this page** also adds the [layers](/docs/user-guide/annotations#layers) you chose, that the browser's address bar doesn't have. What you
 left at its default follows the project's defaults, also when they change later.
 
-What isn't in it: the viewers' zoom, the regions you picked and the display adjustments. Your pinned projects and the pixel values
-you show are yours: they follow your account.
+What isn't in it: the viewers' zoom, the regions you picked and the display adjustments. Your pinned projects, your
+[order of the visualizations](/docs/user-guide/commit-page#view-options) and the pixel values you show are yours: they follow your account.
 
 <details>
 <summary>Every parameter of the URL</summary>
@@ -80,7 +81,7 @@ files matching a pattern from all the runs shown, new and reference:
   caption="Export shows what each part of the names says, every file's name in color, and the folder they go to."
 />
 
-**Names only say what tells the files apart.** Most of the time that's the input, `night_street.png`, then what the page calls
+**File names are as short as they can be.** They have what differs from one file to the next: most of the time that's the input, `night_street.png`, then what the page calls
 each side, `new` or `v1.2`. They add the settings when the same input ran several times, e.g. `night_street__gain=4.png`, and the
 file when runs have several.
 
@@ -119,6 +120,8 @@ admins offer more ([Export destinations](/docs/backend-admin/storage#export-dest
 - **It's too big**: export fewer runs or files, use a narrower pattern, or a destination without a limit. Runs whose files are in
   the project's [own bucket](/docs/storage/buckets) are downloaded into the folder, 2 GB at most.
 - **You can't read some files, or write in the folder**: copies are made as you. Export links instead.
+- **The server can't write in the folder**: links are made by the server. Export copies instead, e.g. into a folder only you
+  write in.
 - **"Disk read error" on Windows**: the files are on another disk than the export, and Windows often can't open such links. Export
   copies.
 - **Two files would get the same name**: the preview says which, and offers fixes.
@@ -129,10 +132,48 @@ admins offer more ([Export destinations](/docs/backend-admin/storage#export-dest
 ### Export crops of regions of interest {/* #export-crops */}
 **Also export crops of the images' regions of interest** adds a crop per region, of new and the reference at the same place, so
 that they pair up. The regions can be the project's **Presets**, the places **Where they differ** most, those shown in the image
-viewers, or your site's annotations. To find differences, export one file, e.g. `out.png`, not a pattern.
+viewers, or the input's [annotations](/docs/user-guide/annotations), of the sets
+you turned on in **Layers** if there are any. To find differences, export one file, e.g. `out.png`, not a pattern.
 
 Crops are named after their region, e.g. `night_street__face__new.png`, or `diff-01` for the largest difference. In
 `0.export.csv`, the `crop` column says where each one is, in the image's pixels: `x,y,w,h`.
+
+### Save the files as a collection {/* #export-to-collection */}
+To keep runs' outputs as data that later batches and scripts use, e.g. a simulator's flat maps and ground truth as
+training data, or a reviewed batch's crops as regression cases, save the export as a
+[collection](/docs/user-guide/inputs-and-collections):
+
+1. Filter the runs, and pick the files as for any export: a pattern like `*_gt.raw` or `*.png`, crops of regions.
+2. Turn on **Save the exported files as a collection**, under the folder's name.
+3. Name the collection, e.g. `sim/training`, and choose who sees it: **Only me** or **Everyone on the project**. The
+   version's notes are filled with where the files come from (commit, batch, filter, pattern): edit them if you like.
+4. Click **Export N files as a collection**. The result links to the collection, with the lines to use it in a batch
+   file or in Python.
+
+The files are **copied** into the export's folder, so that they stay when the runs are cleaned up. The copies are yours, on your quota:
+the server must know your Unix account to make them. If it doesn't, the preview says so. Each copied file becomes an input
+of the project, and remembers what it was [made from](/docs/user-guide/inputs-and-collections#made-from): its run's
+input, and the run (its commit, batch, configuration, the file in the run, and the region for crops). Saving a
+collection needs the developer role, like [adding inputs](/docs/user-guide/inputs-and-collections#add-inputs): for
+others, the switch is off and says why.
+
+A collection's files are never replaced: its versions keep pointing at them. So export a collection into a new
+folder (the default), or into a folder that doesn't have these files yet.
+
+Collections are saved from exports into folders of the server only: zips, the project's bucket and team machines
+don't offer it. Where your server only offers those, [add the files as inputs](/docs/user-guide/inputs-and-collections#add-inputs) from where you keep them instead.
+
+<details>
+<summary>If something goes wrong</summary>
+
+- The preview says before anything is copied if the name is taken, if the export would have more than 50,000 files,
+  if some of the files are already in the folder (choose a new folder), or if you can't add inputs to the project.
+- If the files are copied but saving the collection fails, the dialog says why: the files and `0.export.csv` stay in
+  the folder. Add them later with `qa inputs add`, or export again with another name.
+- Deleting the export in [Storage usage](/docs/user-guide/storage-usage#exports) deletes the collection's files: its
+  inputs are then shown as missing.
+
+</details>
 
 ### Choose how files are named {/* #export-names */}
 - **To open both sides in a diff tool**, pick **A folder for new, one for reference**: both have the same file names.

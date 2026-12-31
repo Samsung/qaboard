@@ -1,6 +1,6 @@
 // In the commit bars: a star to save the results shown (commit, batch, filter) as a milestone,
 // filled when they are one: its tooltip has the milestone's name, also when people call the row something else. Several: they're
-// named next to it.
+// named before it.
 // Phones have no room for the star: the bars' ⋯ menu starts with the same action (CommitMilestoneMenuItem).
 import { Button, Classes, Colors, Icon, MenuItem, Position, Tag, Tooltip } from "@blueprintjs/core";
 
@@ -61,18 +61,7 @@ export const CommitMilestoneButton = ({ new_side, ...props }) => {
         {others.length > 0 && <><br/><em>This batch has {others.length} milestone{others.length > 1 ? 's' : ''} with another filter: {others.map(milestone_name).join(', ')}.</em></>}
       </span>;
   return <>
-    {/* the focus comes back to the button when the dialog closes: that shouldn't open the tooltip */}
-    <Tooltip content={tooltip} position={Position.BOTTOM} openOnTargetFocus={false} disabled={disabled}>
-      <Button
-        variant="minimal"
-        style={{ marginRight: milestone ? 2 : 5 }}
-        onClick={open}
-        disabled={disabled}
-        aria-label={milestone ? `Milestone: ${milestone_name(milestone)}` : "Save as a milestone"}
-      >
-        {milestone_icon(milestone)}
-      </Button>
-    </Tooltip>
+    {/* first what only some rows have: the rows' stars are above each other, next to their ⋯ menu */}
     {!!milestone && exact.length > 1 && <Tag
       minimal
       interactive
@@ -94,5 +83,17 @@ export const CommitMilestoneButton = ({ new_side, ...props }) => {
         onClick={() => copyWithToast(comparison_url(new_milestone, milestone), { what: 'the link to the comparison' })}
       />
     </Tooltip>}
+    {/* the focus comes back to the button when the dialog closes: that shouldn't open the tooltip */}
+    <Tooltip content={tooltip} position={Position.BOTTOM} openOnTargetFocus={false} disabled={disabled}>
+      <Button
+        variant="minimal"
+        style={{ marginRight: 5 }}
+        onClick={open}
+        disabled={disabled}
+        aria-label={milestone ? `Milestone: ${milestone_name(milestone)}` : "Save as a milestone"}
+      >
+        {milestone_icon(milestone)}
+      </Button>
+    </Tooltip>
   </>;
 };

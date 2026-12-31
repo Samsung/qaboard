@@ -10,7 +10,7 @@ import { copyWithToast } from "../utils/clipboard";
 import { file_url, folder_url } from "../utils/paths";
 import { copyDirectory, CopyFolderButton } from "../components/logs/DirectoryActions";
 import { formatBytes } from "../storage/format";
-import { useSharedPaths, useSiteConfig } from "../hooks";
+import { useSharedPaths, useSiteConfig } from "../hooks/server";
 import {
   configuration_json, configuration_rows, integration_links, integrations_of, load_snippet, param_text, run_files, run_links,
 } from "./files";

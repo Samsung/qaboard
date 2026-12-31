@@ -6,6 +6,7 @@
 
 import OpenSeadragon from 'openseadragon';
 
+import { restingViewer } from './frames';
 import { imageKey, openImage } from './sources';
 import { joinSyncGroup, syncGroupKey, viewportAfterImageChange } from './sync';
 import { regionToViewport, viewportToRegion } from './regions';
@@ -49,6 +50,10 @@ const OSD_OPTIONS = {
 export const touchFirst = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
   && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
 
+const FOCUS_SHARE = 0.6;
+const FOCUS_SCALE = 16;
+const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
 const same_aspect = (a, b) => !!a?.width && !!b?.width && Math.abs(a.height / a.width - b.height / b.width) < 1e-3;
 // The viewport shows the whole image, as large as it fits
 const showsWholeImage = viewport => {
@@ -83,6 +88,7 @@ export class Comparison {
     this.onClick = null;
     this.listeners = new Set();
     this.drawListeners = new Set();
+    this.paneListeners = new Set();
     this.pointerListeners = new Set();
     this.snapshot = this.computeSnapshot();
     this.pointer = null;
@@ -129,6 +135,12 @@ export class Comparison {
     this.drawListeners.add(listener);
     return () => this.drawListeners.delete(listener);
   };
+  // ...and at once when a pane draws, in the same frame: what's over the image doesn't lag behind it
+  onPaneDraw = (name, listener) => {
+    const entry = { name, listener };
+    this.paneListeners.add(entry);
+    return () => this.paneListeners.delete(entry);
+  };
   scheduleDraw() {
     if (this.drawFrame !== null) return;
     this.drawFrame = requestAnimationFrame(() => {
@@ -170,7 +182,7 @@ export class Comparison {
   attach(name, element) {
     if (this.viewers[name]?.element === element) return;
     this.detach(name);
-    const viewer = OpenSeadragon({ ...OSD_OPTIONS, cooperativeGestures: this.cooperative, element });
+    const viewer = restingViewer({ ...OSD_OPTIONS, cooperativeGestures: this.cooperative, element });
     this.viewers[name] = viewer;
     viewer.addHandler('viewport-change', () => this.onViewportChange(name));
     // The whole image stays in view when the pane resizes, e.g. once the image's proportions are known, or when the
@@ -184,6 +196,7 @@ export class Comparison {
     viewer.addHandler('update-viewport', () => {
       if (this.refit.delete(name)) viewport.goHome(true);
       this.scheduleDraw();
+      for (const entry of this.paneListeners) if (entry.name === name) entry.listener();
     });
     // Users lead with gestures, not by moving the mouse over another pane: it would stop the zoom of the other halfway
     for (const event of ['canvas-press', 'canvas-scroll', 'canvas-pinch', 'canvas-drag'])
@@ -294,6 +307,8 @@ export class Comparison {
       x: 0,
       y: 0,
       width: 1,
+      // its placeholder shows meanwhile: we only ask for the tiles of the view, not first for those of each smaller size
+      immediateRender: !!entry.image?.placeholder,
       success: ({ item }) => {
         if (this.images[name] !== entry || this.viewers[name] !== viewer) {
           viewer.world.removeItem(item);
@@ -503,6 +518,52 @@ export class Comparison {
     return true;
   }
 
+  // Where to look to see a region with room around it: { rect, center, zoom } of the viewport, or null. It takes at most FOCUS_SHARE of
+  // the pane, and its pixels aren't larger than FOCUS_SCALE: a tiny one shows with what's around it
+  focusOf(region) {
+    const a = this.images.a;
+    const viewport = this.viewers.a?.viewport;
+    const rect = region && viewport && a?.width ? regionToViewport(region, a) : null;
+    if (!rect) return null;
+    const width = Math.max(rect.width, rect.height * viewport.getAspectRatio()) / FOCUS_SHARE;
+    const closest = FOCUS_SCALE * a.width / viewport.getContainerSize().x;
+    return { rect, zoom: Math.min(1 / width, closest), center: new OpenSeadragon.Point(rect.x + rect.width / 2, rect.y + rect.height / 2) };
+  }
+
+  // Goes there. Returns false when there's nothing to show yet
+  focusRegion(region, { immediately = reducedMotion() } = {}) {
+    const focus = this.focusOf(region);
+    if (!focus) return false;
+    this.lead('a');
+    const { viewport } = this.viewers.a;
+    const width = 1 / focus.zoom, height = width / viewport.getAspectRatio();
+    viewport.fitBoundsWithConstraints(new OpenSeadragon.Rect(focus.center.x - width / 2, focus.center.y - height / 2, width, height), immediately);
+    if (immediately) this.copyViewport('a', 'b');
+    return true;
+  }
+
+  // Whether the view is there, or on its way
+  isFocused(region) {
+    const focus = this.focusOf(region);
+    if (!focus) return false;
+    const { viewport } = this.viewers.a;
+    return Math.abs(viewport.getZoom(false) / Math.max(focus.zoom, viewport.getMinZoom()) - 1) < 0.02 && viewport.getBounds(false).containsPoint(focus.center);
+  }
+
+  // Moves only when the region isn't all in view: at the same zoom when it fits
+  revealRegion(region) {
+    const focus = this.focusOf(region);
+    if (!focus) return;
+    const { viewport } = this.viewers.a;
+    const { rect, center } = focus;
+    const bounds = viewport.getBounds(false);
+    if (rect.x >= bounds.x && rect.y >= bounds.y && rect.x + rect.width <= bounds.x + bounds.width && rect.y + rect.height <= bounds.y + bounds.height) return;
+    if (rect.width > 0.9 * bounds.width || rect.height > 0.9 * bounds.height) return void this.focusRegion(region);
+    this.lead('a');
+    viewport.panTo(center, reducedMotion());
+    viewport.applyConstraints(reducedMotion());
+  }
+
   // Centers the view on an image point, e.g. from the minimap
   panToImagePoint(x, y, immediately = false) {
     const item = this.images.a?.item;
@@ -609,6 +670,38 @@ export class Comparison {
     return () => tracker.destroy();
   }
 
+  // The wheel over an element above a pane (e.g. the regions being edited) zooms like over the image: scroll is +1 to
+  // zoom in, -1 to zoom out, at the pointer
+  zoomAt(pane, clientX, clientY, scroll, element = null) {
+    const name = this.geometry(pane);
+    const viewer = this.viewers[name];
+    if (!viewer) return;
+    this.lead(name);
+    const point = this.pointAt(pane, clientX, clientY, element);
+    viewer.viewport.zoomBy(viewer.zoomPerScroll ** scroll, point ?? undefined);
+    viewer.viewport.applyConstraints();
+  }
+
+  // Moves the image by (dx, dy) CSS pixels at once, like a drag, e.g. when something else than the image is dragged near its edge
+  panByPixels(pane, dx, dy) {
+    const name = this.geometry(pane);
+    const viewport = this.viewers[name]?.viewport;
+    if (!viewport) return;
+    this.lead(name);
+    viewport.panBy(viewport.deltaPointsFromPixels(new OpenSeadragon.Point(-dx, -dy), true), true);
+    viewport.applyConstraints(true);
+  }
+
+  // Zooms by `factor` at once, around a point of the pane, e.g. when two fingers pinch what's over the image
+  pinchAt(pane, clientX, clientY, factor) {
+    const name = this.geometry(pane);
+    const viewport = this.viewers[name]?.viewport;
+    if (!viewport) return;
+    this.lead(name);
+    viewport.zoomBy(factor, this.pointAt(pane, clientX, clientY) ?? undefined, true);
+    viewport.applyConstraints(true);
+  }
+
   unhover() {
     this.hovered = null;
     if (this.pointer?.pinned) return;
@@ -675,6 +768,14 @@ export class Comparison {
     const iy = Math.floor(y);
     if (ix < 0 || iy < 0 || ix >= entry.width || iy >= entry.height) return null;
     return { x: ix, y: iy };
+  }
+
+  // The point of an image (in its pixels, fractional) at a viewport point, inside it or not
+  imageCoordinates(name, point) {
+    const item = this.images[name]?.item;
+    if (!item || !point) return null;
+    const { x, y } = item.viewportToImageCoordinates(point.x, point.y, true);
+    return { x, y };
   }
 
   // The displayed color at a viewport point: [r, g, b, a], or null

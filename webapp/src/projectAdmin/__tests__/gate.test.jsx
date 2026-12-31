@@ -6,9 +6,9 @@
 import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
-import { history, RouteMatch, matchRoutes } from '../../router';
-import { routes } from '../../routes';
-import { selection_from_url } from '../../selection';
+import { history, RouteMatch, matchRoutes } from '../../routing/router';
+import { routes } from '../../routing/routes';
+import { selection_from_url } from '../../routing/selection';
 import { renderWithProviders } from '../../test-utils';
 import { toaster } from '../../toaster';
 import { ProjectAccessGate } from '../../access/NoProjectAccess';

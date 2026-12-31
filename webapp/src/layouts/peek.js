@@ -3,10 +3,10 @@
 // any button. Everywhere else the key does what it always does: scroll, press the button with the focus, play a video...
 import { useEffect } from "react";
 import { create } from "zustand";
-import { Classes } from "@blueprintjs/core";
 
 import { is_typing } from "../components/HelpSheet";
 import { resetAfterEachTest } from "../testState";
+import { modal_open } from "../utils/keyboard";
 
 const tap_ms = 250;
 const tile = '[data-runs-layout="tiles"] li[data-run]';
@@ -17,7 +17,6 @@ resetAfterEachTest(() => usePeekStore.setState({ run: null }));
 const peek = run => { if (usePeekStore.getState().run !== run) usePeekStore.setState({ run }); };
 export const useIsPeeked = run => usePeekStore(state => state.run === String(run));
 
-const modal_open = () => !!document.fullscreenElement || !!document.querySelector(`.${Classes.DIALOG}, .${Classes.DRAWER}, [aria-modal="true"]`);
 const tile_of = target => target instanceof Element ? target.closest(tile) : null;
 const by_keys = element => !!element?.matches?.(':focus-visible');
 

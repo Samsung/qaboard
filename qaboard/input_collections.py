@@ -11,7 +11,7 @@ Collections: named, versioned lists of inputs saved in QA-Board (docs/design/inp
     # save any list of inputs: found with qaboard.inputs.find(), registered with qaboard.inputs.add(), or another collection's
     night = qaboard.inputs.find(only={"iso": ">=800"})
     collection = qaboard.collections.create("night/all", night)
-    collection = collection.save(list(collection)[:100], notes="The first 100")   # version 2
+    collection = collection.save(list(collection)[:100], notes="The first 100")   # version 2; crops keep their region
     qaboard.collections.list()
 
 Batches run on collections with their `collections` key, next to `inputs` (qaboard/iterators.py):
@@ -26,6 +26,7 @@ resolves to the project's collection, else to the nearest ancestor project's.
 Requests go to the server `qa` sends results to, with the token it uses (qaboard/credentials.py). Importing this
 module reads neither qaboard.yaml nor git: only get() without `project` does, to know the current project.
 """
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,6 +35,7 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union, 
 import click
 
 from .conventions import is_id
+from .matching import is_region, region_words
 
 
 class CollectionError(click.ClickException, ValueError):
@@ -51,13 +53,14 @@ class CollectionNotFound(CollectionError):
   """The server doesn't know the collection, or the version, from this project."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class CollectionInput:
   """
   An input of a collection: `for item in collection: item.path`.
   An object, not a tuple, so that it can say more about the input as collections do (per-input options, regions).
   `data`: the input's data in the collection ({} when there is none), `region`: the region of the input it is about,
-  if any (None: the whole input). `metadata`: what QA-Board knows about the input, from runs or from who added it
+  if any (None: the whole input), and `annotation` what people said of it, when they drew it: {id, set, labels, description, color, attributes,
+  version, region}, as when the collection was saved. The same as context.annotation in run(). `metadata`: what QA-Board knows about the input, from runs or from who added it
   ({} when it has none, or when the server wasn't asked: `get(ref, metadata=False)`, `inputs.add()`).
   `database` and `path` are the input's identity, as QA-Board stores them; `absolute_path` is where this machine
   finds the file.
@@ -65,14 +68,28 @@ class CollectionInput:
   id: Optional[Union[int, str]]
   database: str
   path: str
-  data: Dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
-  region: Optional[Any] = field(default=None, compare=False, hash=False)
-  metadata: Dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
+  data: Dict[str, Any] = field(default_factory=dict)
+  region: Optional[Any] = None
+  annotation: Optional[Dict[str, Any]] = None
+  metadata: Dict[str, Any] = field(default_factory=dict)
+
+  def _which(self) -> tuple:
+    region = json.dumps(self.region, sort_keys=True, default=str) if self.region is not None else None
+    return self.id, self.database, self.path, region, (self.annotation or {}).get('id')
+
+  def __eq__(self, other) -> bool:
+    """The same input, and the same region of it: two crops of an image are two items. Not what's said of it"""
+    return self._which() == other._which() if isinstance(other, CollectionInput) else NotImplemented
+
+  def __hash__(self) -> int:
+    return hash(self._which())
 
   @property
   def absolute_path(self) -> Path:
-    """database / path for this platform: on Windows, through the site's path mappings (QABOARD_PATH_MAPPINGS)"""
-    return platform_path(self.database, self.path)
+    """database / path for this platform: on Windows, through the site's path mappings (QABOARD_PATH_MAPPINGS). A relative database is in the repository"""
+    path = platform_path(self.database, self.path)
+    from .config import root_qatools
+    return path if path.is_absolute() or not root_qatools or '://' in self.database else Path(root_qatools) / path
 
   @property
   def sidecars(self) -> List[Path]:
@@ -203,14 +220,26 @@ class Collection:
 def _input_dict(i: CollectionInput) -> Dict[str, Any]:
   """{id, database, path}, with data, region and metadata only when they are set: `qa collections show --json` prints it"""
   return {"id": i.id, "database": i.database, "path": i.path, **({"data": i.data} if i.data else {}),
-          **({"region": i.region} if i.region is not None else {}), **({"metadata": i.metadata} if i.metadata else {})}
+          **({"region": _sent_region(i)} if i.region is not None else {}), **({"metadata": i.metadata} if i.metadata else {})}
+
+
+def _sent_region(i: CollectionInput) -> Any:
+  """A region as the API has it, with its annotation in it"""
+  if not i.annotation or not isinstance(i.region, dict):
+    return i.region
+  return {**i.region, "annotation": {key: value for key, value in i.annotation.items() if key != 'region'}}
 
 
 def _input_from(i: Dict[str, Any]) -> CollectionInput:
   """A CollectionInput from {id, database, path, data?, region?}, as the server answers (or Collection.to_dict wrote)"""
-  data, metadata = i.get('data'), i.get('metadata')
+  data, metadata, region, annotation = i.get('data'), i.get('metadata'), i.get('region'), None
+  if isinstance(region, dict):
+    said = region.get('annotation')
+    region = {key: value for key, value in region.items() if key != 'annotation'}
+    if isinstance(said, dict) and said.get('id') is not None:
+      annotation = {"labels": [], **said, "region": region}
   return CollectionInput(id=_int_or_none(i.get('id')), database=str(i.get('database') or '.'), path=str(i['path']),
-                         data=dict(data) if isinstance(data, dict) else {}, region=i.get('region'),
+                         data=dict(data) if isinstance(data, dict) else {}, region=region, annotation=annotation,
                          metadata=dict(metadata) if isinstance(metadata, dict) else {})
 
 
@@ -222,7 +251,6 @@ RESOLVED_COLLECTIONS_ENV = 'QABOARD_RESOLVED_COLLECTIONS'
 
 def resolver_from_file(path: str):
   """A resolver (ref, project) -> Collection for qaboard.iterators, that only reads the server's file: never the network"""
-  import json
   problem: Optional[str] = None
   try:
     with open(path, encoding='utf-8') as f:
@@ -364,21 +392,24 @@ def from_api(data: Dict[str, Any], ref: str, project: Optional[str] = None) -> C
   )
 
 
-def input_ids(inputs: Iterable[Any]) -> List[Union[int, str]]:
+def members_of(inputs: Iterable[Any]) -> List[Union[int, str, Dict[str, Any]]]:
   """
-  The ids of inputs given as objects with an `id` (items of a collection, of qaboard.inputs.find() or .add()),
-  {"id": ...} mappings, or ids. Collections list inputs QA-Board knows: paths are added first.
+  What the server saves, from inputs given as objects with an `id` (items of a collection, of qaboard.inputs.find() or
+  .add()), {"id": ...} mappings, or ids: their ids, and {input, region} for those about a region of the input (crops).
+  Collections list inputs QA-Board knows: paths are added first.
   """
-  ids: List[Union[int, str]] = []
+  members: List[Union[int, str, Dict[str, Any]]] = []
   for item in inputs:
     # integer ids, or public ids from servers that hide integer ids
-    value = item.get('id') if isinstance(item, dict) else item if is_id(item) else getattr(item, 'id', None)
+    get_ = item.get if isinstance(item, dict) else lambda name, item=item: getattr(item, name, None)
+    value = item if is_id(item) else get_('id')
     if not is_id(value):
       raise CollectionError(
         f"Collections list inputs QA-Board knows, by id: {item!r} has none. Give items of a collection, of "
         "qaboard.inputs.find(), or of qaboard.inputs.add(paths, database=...), which adds paths and returns their inputs.")
-    ids.append(cast(Union[int, str], value))
-  return ids
+    region = None if is_id(item) else _sent_region(item) if isinstance(item, CollectionInput) else get_('region')
+    members.append({"input": value, "region": region} if region else cast(Union[int, str], value))
+  return members
 
 
 def _call(what: str, path: str, *, params: Optional[Dict[str, Any]] = None, method: str = 'GET', json: Optional[Dict[str, Any]] = None,
@@ -414,7 +445,7 @@ def create(name: str, inputs: Iterable[Any], *, description: Optional[str] = Non
   if not project:
     raise CollectionError(f"In which project? qaboard.collections.create({name!r}, inputs, project=\"group/repo\"), "
                           "or run from the folder of a project's qaboard.yaml.")
-  body = {"project": project, "name": name, "inputs": input_ids(inputs), "shared": bool(shared),
+  body = {"project": project, "name": name, "inputs": members_of(inputs), "shared": bool(shared),
           **({"description": description} if description else {}), **({"notes": notes} if notes else {})}
   created, server = _call(f"create the collection {name!r} in {project}", 'collections', method='POST', json=body, project=project, server=server, token=token)
   return get(f"{created.get('project') or project}:{created.get('name') or name}@1", project=project, server=server, token=token)
@@ -431,7 +462,7 @@ def save(collection: Union[Collection, str], inputs: Iterable[Any], *, notes: Op
     collection = get(collection, project=project, metadata=False, server=server, token=token)
   if collection.id is None:
     raise CollectionError(f"Can't save a version of {collection.ref!r}: the server didn't say which collection it is.", ref=collection.ref)
-  body = {"inputs": input_ids(inputs), "base_version": collection.version, **({"notes": notes} if notes else {})}
+  body = {"inputs": members_of(inputs), "base_version": collection.version, **({"notes": notes} if notes else {})}
   try:
     saved, server = _call(f"save a version of {collection.name!r}", f"collections/{collection.public_id or collection.id}/versions", method='POST', json=body,
                           project=collection.project, server=server, token=token)
@@ -502,14 +533,18 @@ def collections():
 def show(ref, project, as_json):
   """
   Print the inputs of a collection, one "database<TAB>path" per line, e.g. `qa collections show night/hard-cases@2`.
-  REF: name (the latest version), name@3, name@latest, or project:name@3.
+  Regions of inputs also have "<TAB>labels, and their time, size and position". REF: name (the latest version), name@3, name@latest, or project:name@3.
   """
+  if not (project or parse_ref(ref)[0] or current_project()):
+    raise CollectionError(f"Which project's collection? Write group/repo:{ref}, give --project group/repo, or run from the folder of a project's qaboard.yaml.", ref=ref)
   collection = get(ref, project=project)
   if as_json:
-    import json
     click.echo(json.dumps(collection.to_dict(), indent=2))
     return
   owner = f"{collection.project}:" if collection.project and collection.project != (project or current_project()) else ""
   click.secho(f"{owner}{collection.pinned_ref}: {len(collection.inputs)} input{'s' if len(collection.inputs) != 1 else ''}", fg='cyan', err=True)
   for i in collection.inputs:
-    click.echo(f"{i.database}\t{i.path}")
+    region = ''
+    if is_region(i.region):
+      region = '\t' + ' '.join([*filter(None, [', '.join((i.annotation or {}).get('labels') or [])]), region_words(i.region)])
+    click.echo(f"{i.database}\t{i.path}{region}")

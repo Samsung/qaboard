@@ -12,9 +12,16 @@ by pointing QABOARD_SITE_CONFIG to it (see `site_qaboard_config`).
 Install a site package to auto-configure, e.g. from <site>/cli in your site directory (its own repository):
     pip install --upgrade "qaboard-site-mysite @ git+ssh://git@git.example.com/infra/qaboard-site#subdirectory=mysite/cli"
 
-Site packages can also add runners (`qaboard.runners` entry points: qaboard/runners/__init__.py).
+Site packages can also add, with entry points in the group:
+- `qaboard.runners`: runners (qaboard/runners/__init__.py)
+- `qaboard.images`: readers of their image formats (images.py), and `qaboard.thumbnails` for what isn't an image
+- `qaboard.manifests`: hashes of their formats, and rules for their projects (manifests.py)
+- `qaboard.hooks`: `after_run`, when a run ends (site_hooks.py), and `fix_permissions` (compat.py)
+- `qaboard.annotations`: the server's sources of annotations (backend/backend/annotations.py)
+What's about one site goes there, not in this repository.
 
-Set QABOARD_IGNORE_SITE=1 to ignore the installed site packages' defaults and runners, e.g. in qaboard's own tests.
+Set QABOARD_IGNORE_SITE=1 to ignore the installed site packages' defaults, runners, image readers, manifests and
+`after_run`, e.g. in qaboard's own tests.
 """
 import os
 import json
@@ -22,17 +29,17 @@ import warnings
 from pathlib import Path
 from typing import Any
 
-import yaml
+from .yaml_files import safe_load
 
 
 def site_entry_points(group):
     """Installed entry points in a group, e.g. qaboard.site or qaboard.hooks."""
-    from importlib.metadata import entry_points
-    return entry_points(group=group)
+    from .installed import entry_points
+    return entry_points(group)
 
 
 def ignores_site() -> bool:
-    """QABOARD_IGNORE_SITE: the site packages' defaults and runners are ignored"""
+    """QABOARD_IGNORE_SITE: what the site packages bring is ignored: see the module"""
     return os.environ.get('QABOARD_IGNORE_SITE', '').lower() in ('1', 'true', 'yes', 'on')
 
 
@@ -68,8 +75,11 @@ def _load_secrets(path, check_permissions=False):
       import sys
       print(f"WARNING: {path} contains secrets but is readable by other users. Run: chmod 600 {path}", file=sys.stderr)
     with path.open() as f:
-      return yaml.load(f, Loader=yaml.SafeLoader) or {}
-  except (OSError, yaml.YAMLError) as e:
+      return safe_load(f) or {}
+  except Exception as e:
+    from yaml import YAMLError
+    if not isinstance(e, (OSError, YAMLError)):
+      raise
     import sys
     print(f"WARNING: Could not read {path}: {e}", file=sys.stderr)
     return {}
@@ -164,10 +174,13 @@ def site_qaboard_config() -> dict[str, Any]:
         if not path:
             return {}
         with path.open() as f:
-            site_qaboard = yaml.load(f, Loader=yaml.SafeLoader) or {}
+            site_qaboard = safe_load(f) or {}
         if not isinstance(site_qaboard, dict):
             raise ValueError("expected a mapping at the top level")
-    except (OSError, yaml.YAMLError, ValueError) as e:
+    except Exception as e:
+        from yaml import YAMLError
+        if not isinstance(e, (OSError, YAMLError, ValueError)):
+            raise
         from .ui import error
         error(f"Could not read the site's base qaboard.yaml (QABOARD_SITE_CONFIG={site_config('QABOARD_SITE_CONFIG')}): {e}")
         return {}

@@ -47,7 +47,7 @@ and commits are matched to people, and the links to it from everywhere a name ap
 | `/users/alice`, `/people/alice` | Plain | A namespace or project named `users` would be shadowed (app pages are matched first, `route_paths.js`) |
 
 Details:
-- Route `user: "/~:user_name"` in `app_paths` (`webapp/src/route_paths.js`), matched before projects. `/%7Ealice`
+- Route `user: "/~:user_name"` in `app_paths` (`webapp/src/routing/route_paths.js`), matched before projects. `/%7Ealice`
   is decoded by the router to the same.
 - Refuse new project and namespace ids whose first segment starts with `~` (`is_valid_project_id(new=True)`,
   namespace creation). A check on existing data: if any project id starts with `~`, its page keeps working under

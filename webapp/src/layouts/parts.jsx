@@ -1,7 +1,7 @@
 // What the tiles and the rows show of a run
 import { attention_text } from "../attention/text";
 import { KindDot } from "../attention/Reason";
-import { useIsCurrentRun, useIsCursor } from "../currentRun";
+import { useIsCurrentRun, useIsCursor } from "../routing/currentRun";
 import { ref } from "../publicIds";
 import { runLabel, useRunNameShown } from "../components/runNames";
 

@@ -15,7 +15,7 @@ import '@qaboard/image-viewer/style.css';
 ```
 
 - [Install](#install)
-- [Usage](#usage): images, comparison modes, more than two images, comparing with other images, pixel values (the image's or the displayed ones), regions of interest, sync
+- [Usage](#usage): images, comparison modes, more than two images, comparing with other images, pixel values (the image's or the displayed ones), regions of interest, [layers](#layers), editable regions, sync
 - [Props](#props)
 - [The difference](#the-difference)
 - [Theming](#theming)
@@ -75,6 +75,15 @@ Content-Security-Policy doesn't allow the server). The regions' thumbnails don't
 
 ```jsx
 <ImageViewer image={{ iiif, headers: { Authorization: `Bearer ${token}` }, url: preview }} />
+```
+
+While a large image loads, a small version of it can show in its place: its `placeholder`, with the image's own size
+when you know it, so that the page doesn't move. `larger`, another URL, is only asked for when the image takes more than
+a moment. Without `iiif` nor `url`, and with `loading: true`, it shows alone, e.g.
+while your app asks for the image's URL.
+
+```jsx
+<ImageViewer image={{ iiif, url, placeholder: { url: thumbnail, width: 6000, height: 4000 } }} />
 ```
 
 The images don't have to be "new" and "reference": compare an output with the input, two stages of a pipeline, two
@@ -361,7 +370,7 @@ Users step through regions (with thumbnails for IIIF images), or copy the region
 The regions of the set shown are outlined on the images, with their labels while there's room: a click on a label
 shows its region, <kbd>o</kbd> or the eye button hides the outlines. Sets of regions to look at together, e.g.
 annotations, take `overview: true`: picking them shows the whole image with all their regions outlined, until users
-pick one. Their regions can say more about themselves (`detail`, `tags`, `fields`, `href`), shown under the thumbnails.
+pick one. Their regions can say more about themselves (`description`, `detail`, `tags`, `fields`, `href`), shown under the thumbnails.
 With `announce: true` the regions button says when the set has regions ("4 annotations", with `noun`), and `section`
 groups sets in the menu:
 
@@ -374,6 +383,90 @@ groups sets in the menu:
 Control the set shown (`regionSet`, `onRegionSetChange`) to show the same in several viewers, and add your own actions
 to the regions menu with `regionActions`: QA-Board's finds where the images differ for all the runs of a page, then
 ranks the runs.
+
+### Layers
+Sets of regions that show **together**, each on or off: the ground truth, a detector's boxes, its reference's.
+
+```jsx
+<ImageViewer
+  image={image}
+  layers={[
+    { id: 'gt', label: 'truth/cars', owner: 'by Bob', group: 'truth/', section: 'Annotations', color: '#72ca9b', line: 'dotted', regions: [
+      { x: 10, y: 20, w: 30, h: 40, label: 'car', description: "Half hidden by the tree:\nthe detector shouldn't miss it" },
+    ] },
+    { id: 'new', label: 'Boxes of new', color: '#2d72d2', regions: detections },
+    { id: 'reference', label: 'Boxes of reference', color: '#9752fe', line: 'dashed', regions: reference_detections },
+  ]}
+  defaultShownLayers={['gt', 'new']}
+/>
+```
+
+- The toolbar's **Layers** menu lists them, by `section`, with how many regions each has. Layers with the same `group` are under it, with
+  a checkbox for all of them. Region sets, if you give some too, are under **Find regions**: picked one at a time, over the layers.
+- **Colors**: a region's `color` always wins. Else its layer's, or its `labelColor` (a color per label) for an image that has regions in one layer
+  only. Layers keep their color whatever shows. Their swatch has the color of their regions, when they all have the same.
+  `line` (`solid`, `dashed`, `dotted`) tells layers apart without the colors.
+- **Labels** are written on the image for up to 60 regions, never one over another, and once for the same box with the same `labels` in several
+  layers. The others show under the pointer.
+- **What a region is**: pointing at it shows its layer and its `description` (plain text with line breaks). Selecting it, in the list or
+  by its label, zooms in and shows them above the image.
+- **Filters**: when regions have `labels` (a list) or a `score`, the menu can hide a label, or the scores under a minimum, in all the layers.
+  Control them with `layerFilters` (`{ hiddenLabels, minScore }`) and `onLayerFiltersChange`.
+- **Hidden isn't "nothing found"**: what the filters hide, and the layers with `expected: true` that are off, are said above the image ("Hidden:
+  Boxes of reference (12) · person (3)"), with a button to show them.
+- <kbd>[</kbd> and <kbd>]</kbd> step through the regions of the layers shown, in the layers' order. `focus: true` opens the viewer on the first
+  region of a layer when it shows alone.
+- Control them with `shownLayers` and `onShownLayersChange(ids, { shown, layers, group })`: `layers` are those that changed, `group` the group users
+  checked, if they did, e.g. to turn on the layers it gets later. `layerGroupsKept` lists the groups to show even with one layer.
+  With `onLayersReset`, the menu has **Back to the default** (`layersResetText`, to call it something else).
+- The button says how many show, "Layers 1/3". When users would know them better by another name, give it: `layersText="3 sets of annotations"`.
+
+### Editable regions
+Users can also draw rectangles and change them, e.g. to annotate an image. It's opt-in: give the regions to edit, and
+update them from the callbacks (the viewer doesn't keep them).
+
+```jsx
+const [regions, setRegions] = useState([{ id: 1, x: 120, y: 80, w: 400, h: 300, label: 'chart' }]);
+const [selected, setSelected] = useState(null);
+
+<ImageViewer
+  image={image}
+  editableRegions={regions}
+  selectedRegion={selected}
+  onRegionSelect={setSelected}
+  // with it, a Draw button (r): users drag a rectangle on the image
+  onRegionCreate={({ x, y, w, h, imageWidth, imageHeight }) => setRegions(rs => [...rs, { id: Date.now(), x, y, w, h, imageWidth, imageHeight }])}
+  onRegionChange={(id, { x, y, w, h }) => setRegions(rs => rs.map(r => r.id === id ? { ...r, x, y, w, h } : r))}
+  onRegionDelete={id => setRegions(rs => rs.filter(r => r.id !== id))}
+/>
+```
+
+- **Draw**: the Draw button or <kbd>r</kbd>, then drag on the image, or click twice. <kbd>Shift</kbd> makes a square, <kbd>Alt</kbd> draws from the
+  center, <kbd>Space</kbd> moves the rectangle while you draw it, <kbd>Esc</kbd> drops it. A drag draws also over other regions; the handles of the
+  selected one still adjust it. The wheel zooms and the picture pans at its edges, also in the middle of a drag; <kbd>Space</kbd>+drag, the middle
+  button or two fingers pan. Drawing stops after a rectangle (`keepDrawing` goes on), or with <kbd>Esc</kbd>. Without it,
+  <kbd>Ctrl</kbd>+drag (<kbd>Cmd</kbd>) draws one. Control it with `drawing` / `onDrawingChange`; `drawingLabel` says next to the pointer what the
+  next one will be.
+- **Select**: click a region; where several are stacked, the smallest, then the next one at each click. A click elsewhere unselects it, so does
+  <kbd>Esc</kbd>. <kbd>[</kbd> <kbd>]</kbd> go to the previous and the next one, <kbd>z</kbd> zooms to it and back. Control it with `selectedRegion` /
+  `onRegionSelect`; `focusRegion` shows one, `hoveredRegion` / `onRegionHover` link the image with your list.
+- **Change**: drag the selected region to move it (<kbd>Shift</kbd>: along one direction), a handle or anywhere on a side to resize it (<kbd>Shift</kbd> keeps
+  its proportions, <kbd>Alt</kbd> its center); the arrows move it by a pixel (<kbd>Shift</kbd>: 10), <kbd>Delete</kbd> deletes it. `onRegionChange`
+  is called once users release it, stop pressing the arrows for a moment, or do something else (with `reason`: `'move'`, `'resize'` or `'nudge'`).
+  <kbd>Ctrl</kbd>+<kbd>Z</kbd> calls `onUndo`, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> `onRedo`: the app has the regions, it knows what to put back.
+- **Label**: `renderSelectedRegion(region)` shows next to the selected region, and follows it. <kbd>Enter</kbd> and double-clicks call `onRegionEdit`, the
+  digits `onRegionLabelKey`. Its content stays mounted from a region to another, and when a new region gets its real id: give it a `key` if it must start afresh.
+- **Many**: <kbd>Shift</kbd>+click calls `onRegionToggle` (give `ticked` back), <kbd>Ctrl</kbd>+<kbd>D</kbd> or <kbd>Alt</kbd>+drag `onRegionDuplicate`,
+  <kbd>Ctrl</kbd>+<kbd>C</kbd> and <kbd>V</kbd> `onRegionCopy` and `onRegionPaste`.
+- Every key works only when you give its callback: without `onRegionLabelKey`, <kbd>1</kbd>–<kbd>4</kbd> pick the mode.
+- Regions are in **whole pixels, inside the image**: of the image shown, or of an image of `imageWidth` x `imageHeight`
+  (e.g. the full-size image an annotation was drawn on, shown here downscaled): they're scaled like `regionSets`', and
+  edits stay in their own pixels. Drawn rectangles come in the pixels of the image shown, with its size.
+- `readOnly: true` regions show without handles, and can be selected. Elsewhere on the image, drags still pan and the
+  wheel zooms.
+- They're edited on the first image (not in tiles of more than two images). For users without a pointer, offer a way
+  to add a rectangle (`centeredRect(size)` makes one in the middle of the image) and to type its coordinates: the
+  arrows then move it.
 
 ### Blind test
 **Blind test** (next to Swap, or <kbd>h</kbd>) shows the images in a random order, called A and B in the labels, the
@@ -449,7 +542,25 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `syncKey` | `string` | | Viewers with the same key are synced |
 | `regionSets` | `[{ id, label, regions?, loading?, error?, load?, empty?, settings?, section?, overview?, announce?, noun? }]` | `[]` | Regions of interest |
 | `regionSet`, `defaultRegionSet`, `onRegionSetChange` | `string \| null` | | The set shown (`null`: the full image) |
+| `layers` | `[{ id, label, regions?, color?, line?, owner?, group?, section?, expected?, focus?, loading?, error? }]` | `[]` | [Regions that show together](#layers) |
+| `shownLayers`, `defaultShownLayers`, `onShownLayersChange` | `string[]`, `(ids, { shown, layers, group }) => void` | `[]` | The layers on |
+| `layerFilters`, `defaultLayerFilters`, `onLayerFiltersChange` | `{ hiddenLabels, minScore }` | none | The labels and scores hidden in all the layers |
+| `layerGroupsKept`, `onLayersReset`, `layersResetText` | `string[]`, `() => void`, `string` | | Groups shown even with one layer. The menu's **Back to the default** |
+| `layersText` | `string` | "Layers 1/3" | What the layers' button says |
 | `regionActions` | `[{ id, label, icon?, title?, onClick }]` | `[]` | Your actions in the regions menu |
+| `editableRegions` | `[{ id, x, y, w, h, label?, color?, imageWidth?, imageHeight?, readOnly?, ticked? }]` | | [Regions users edit](#editable-regions) on the first image |
+| `selectedRegion`, `defaultSelectedRegion`, `onRegionSelect` | id or `null` | `null` | The editable region selected |
+| `drawing`, `defaultDrawing`, `onDrawingChange`, `keepDrawing` | `boolean` | `false` | Whether users draw a rectangle by dragging (r) |
+| `onRegionCreate`, `onRegionChange`, `onRegionDelete` | `({ x, y, w, h, imageWidth, imageHeight })`, `(id, { x, y, w, h }, { reason })`, `(id)` | | Drawn, moved or resized, deleted |
+| `drawingLabel` | `{ text, color? }` | | What the next rectangle will be, shown at the pointer |
+| `hoveredRegion`, `onRegionHover` | id or `null` | | The region pointed at, by your app, or on the image |
+| `focusRegion` | `{ id }` | | Zooms to a region. A new object does it again |
+| `renderSelectedRegion` | `(region) => ReactNode` | | Shown next to the selected region. Give a stable function |
+| `onRegionEdit`, `onRegionToggle`, `onRegionLabelKey` | `(id)`, `(id)`, `(digit) => boolean` | | Enter or double-click, Shift+click, the keys 1 to 9 (`true`: used) |
+| `onRegionDuplicate`, `onRegionCopy`, `onRegionPaste` | `(id, { x, y, w, h })`, `(id)`, `() => boolean` | | Ctrl+D or Alt+drag, Ctrl+C, Ctrl+V |
+| `onUndo`, `onRedo`, `canUndo`, `canRedo` | `() => void`, `boolean` | | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y (Cmd), and their buttons: the app undoes the last change |
+| `onImageSize` | `({ width, height }) => void` | | The first image's size, once known |
+| `onImageError` | `({ message, url?, details? }) => void` | | Why the first image doesn't show, when it fails: e.g. to show another version of it |
 | `swapped`, `defaultSwapped`, `onSwappedChange` | `boolean` | `false` | The reference shows first. Control it to swap several viewers at once |
 | `blindTest`, `onBlindTestChange` | `{ a: 'A' \| 'B', revealed? } \| null` | | [A blind test](#blind-test), controlled, e.g. for every viewer of a page |
 | `maxHeight` | `number \| (windowHeight) => number` | `h => h - 160` | The highest images can be |
@@ -458,13 +569,15 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `className`, `style` | | | On the viewer's root |
 
 The types are in `index.d.ts`. The package also exports helpers: `iiifUrl`, `thumbnailUrl`, `openImage`,
-`DIFF_METHODS`, `AGGREGATIONS`, `normalizeDiff`, `diffAt`, `regionAsYaml`, `scaleRegion`, `clipRegion`, `MODES`.
+`DIFF_METHODS`, `AGGREGATIONS`, `normalizeDiff`, `diffAt`, `regionAsYaml`, `scaleRegion`, `clipRegion`, `centeredRect`, `clampRect`,
+`snapRect`, `MODES`.
 
 ### Keyboard
 Anywhere on the page: for the viewer in full screen, else under the mouse, else that has the focus, else the one used
 last if it's in view, else the first in view. <kbd>1</kbd>–<kbd>4</kbd> the mode, <kbd>t</kbd> toggle: in single mode
 the other image (like a click on the image), else swap the sides (or the order of the difference alone), <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> zoom, <kbd>p</kbd> pixel values, <kbd>a</kbd> analysis panel,
-<kbd>h</kbd> blind test (then reveal, then end), <kbd>c</kbd> compare with the reference, or the image of `compareWith` picked last, <kbd>f</kbd> full screen (<kbd>Esc</kbd> leaves), <kbd>[</kbd> <kbd>]</kbd> previous / next region, <kbd>o</kbd> the regions' outlines. The wheel or a pinch zooms, a drag pans, a
+<kbd>h</kbd> blind test (then reveal, then end), <kbd>c</kbd> compare with the reference, or the image of `compareWith` picked last, <kbd>f</kbd> full screen (<kbd>Esc</kbd> leaves), <kbd>[</kbd> <kbd>]</kbd> previous / next region, <kbd>o</kbd> the regions' outlines. With editable regions:
+<kbd>r</kbd> draw, <kbd>[</kbd> <kbd>]</kbd> select the previous / next one, the arrows move it, <kbd>Enter</kbd> edits its label, <kbd>z</kbd> zooms to it, <kbd>Delete</kbd> deletes it, <kbd>Esc</kbd> drops what's being dragged, then unselects, then stops drawing. [All of them](#editable-regions). The wheel or a pinch zooms, a drag pans, a
 double-click zooms in.
 
 
@@ -532,11 +645,15 @@ The viewer inherits the font of the page.
 | `metrics.js` | The difference methods (YIQ, CIEDE2000...), used without WebGL, for the values under the pointer, and by the tests |
 | `diffRenderer.js` | The difference on the GPU: one WebGL context shared by all the viewers (browsers keep ~16 per page) |
 | `overlays.jsx` | Drawn over the images: the difference, the highlighted values, pixel values, crosshairs, minimap |
+| `exportMenu.jsx`, `viewPicture.js` | Copy and save: each image, each difference, or all that shows as one picture, drawn from the page's canvases and names |
 | `panels.jsx` | Values under the pointer, histograms, adjustments, regions |
 | `histogram.js`, `highlightRenderer.js` | Histograms, and the range of values highlighted from them, on the GPU (one more WebGL context shared by all the viewers) |
 | `analysis.js`, `analysisPanel.jsx`, `profilePlot.jsx` | The analysis panel: histogram, row and column profiles, statistics of the view (displayed values) |
 | `cfa.js`, `imageAnalysis.js`, `regionValues.js`, `histogramScale.js`, `sensorPanel.jsx` | The analysis of the image's own values: CFAs and their guess, reading the view with `getPixels` (or asking `getImageAnalysis`), the histograms' bins and log scales, the sensor's card |
 | `adjustments.js` | Display adjustments, as an SVG filter: they don't touch the pixels we read |
+| `regionEditor.jsx`, `regionEditing.js`, `regionLayout.js` | Editable regions: the overlay that draws, moves and resizes them, its geometry, and where handles, labels and the app's panel go (pure functions) |
+| `surface.js` | What the editor needs of a picture to edit regions over it: another viewer (e.g. a player) gives its own |
+| `layers.js` | Layers: which color and line each region has, the menu's groups |
 | `regions.js`, `pixels.js`, `colormaps.js` | Helpers |
 | `ui.jsx`, `icons.js`, `image-viewer.css` | Buttons, menus, icons (from Blueprint): the viewer doesn't need a UI kit |
 
@@ -549,6 +666,7 @@ Notes on OpenSeadragon 6: the viewer uses its canvas drawer, not the default Web
 ```bash
 cd webapp
 npm start                       # then open http://localhost:3000/image-viewer.html: the viewer alone, with generated images
+                                # ?edit: the editable regions, &regions=300: many of them
 npm test -- --run src/image-viewer
 npm run e2e -- e2e/images.spec.js   # after npm run build: the viewer in QA-Board, with a mocked IIIF server
 ```

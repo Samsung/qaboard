@@ -57,7 +57,8 @@ describe("a name with %, # and ?", () => {
       manifests={{ new: listed, reference: { [path]: { st_size: 11 } } }}
     />);
     // the folder's URL comes encoded from the server: not twice
-    await waitFor(() => expect(fetched).toContain(`/s/runs/a%20b/50%25%20%231%3F/${name}`));
+    // (the first to show a viewer waits for its code: with the image viewer's, it took more than waitFor's 5 s on a busy CI machine)
+    await waitFor(() => expect(fetched).toContain(`/s/runs/a%20b/50%25%20%231%3F/${name}`), { timeout: 15_000 });
     expect(fetched.filter(url => url.startsWith('/s/') && !url.includes('/50%25%20%231%3F/'))).toEqual([]);
   });
 });

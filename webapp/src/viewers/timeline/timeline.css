@@ -1,0 +1,333 @@
+/* The track of intervals (Timeline.jsx). Its colors are those of the viewer it's in: the video viewer's variables, else the app's */
+.qa-timeline {
+  --qa-timeline-text: var(--qiv-text, var(--qa-text, #1c2127));
+  --qa-timeline-muted: var(--qiv-text-muted, var(--qa-text-muted, #5f6b7c));
+  --qa-timeline-back: var(--qiv-surface-alt, var(--qa-surface-alt, #f6f7f9));
+  --qa-timeline-line: var(--qiv-border, var(--qa-border, rgba(17, 20, 24, 0.15)));
+  --qa-timeline-accent: var(--qiv-accent, var(--qa-intent-primary, #2d72d2));
+  position: relative;
+  min-width: 0;
+  color: var(--qa-timeline-text);
+  font-size: 12px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.qa-timeline *,
+.qa-timeline *::before,
+.qa-timeline *::after {
+  box-sizing: border-box;
+}
+.qa-timeline-scroll {
+  position: relative;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  border-radius: 3px;
+  background: var(--qa-timeline-back);
+  box-shadow: inset 0 0 0 1px var(--qa-timeline-line);
+  cursor: text;
+  touch-action: pan-y;
+}
+.qa-timeline-drawing .qa-timeline-scroll,
+.qa-timeline-drawing .qa-timeline-bar {
+  cursor: crosshair;
+}
+.qa-timeline-lanes {
+  position: relative;
+}
+.qa-timeline-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  overflow: hidden;
+  color: var(--qa-timeline-muted);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* a bar, its label when it's too narrow for it, and its ends */
+.qa-timeline-item {
+  --qa-timeline-color: var(--qa-timeline-accent);
+  position: absolute;
+}
+.qa-timeline-hovered {
+  z-index: 1;
+}
+.qa-timeline-selected {
+  z-index: 2;
+}
+.qa-timeline-bar {
+  position: absolute;
+  inset: 2px 0;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--qa-timeline-color);
+  background: color-mix(in srgb, var(--qa-timeline-color) 28%, var(--qa-timeline-back));
+  box-shadow: inset 0 0 0 1px var(--qa-timeline-color), inset 3px 0 0 var(--qa-timeline-color);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+.qa-timeline-narrow > .qa-timeline-bar {
+  padding: 0;
+}
+/* narrow bars are easier to grab than they look */
+.qa-timeline-bar::before {
+  content: '';
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: 50%;
+  width: max(100%, 10px);
+  transform: translateX(-50%);
+}
+.qa-timeline-hovered .qa-timeline-bar {
+  background: color-mix(in srgb, var(--qa-timeline-color) 45%, var(--qa-timeline-back));
+}
+.qa-timeline-selected .qa-timeline-bar {
+  background: color-mix(in srgb, var(--qa-timeline-color) 50%, var(--qa-timeline-back));
+  box-shadow: inset 0 0 0 1px var(--qa-timeline-color), 0 0 0 1.5px var(--qa-timeline-text);
+}
+.qa-timeline-bar:focus {
+  outline: none;
+}
+.qa-timeline-bar:focus-visible {
+  outline: 2px solid var(--qa-timeline-accent);
+  outline-offset: 2px;
+}
+.qa-timeline-readonly .qa-timeline-bar {
+  background: color-mix(in srgb, var(--qa-timeline-color) 18%, var(--qa-timeline-back));
+}
+.qa-timeline-readonly.qa-timeline-selected .qa-timeline-bar,
+.qa-timeline-readonly.qa-timeline-hovered .qa-timeline-bar {
+  background: color-mix(in srgb, var(--qa-timeline-color) 40%, var(--qa-timeline-back));
+}
+.qa-timeline-movable {
+  cursor: grab;
+}
+/* it goes on out of the window */
+.qa-timeline-start-cut {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.qa-timeline-end-cut {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.qa-timeline-label {
+  position: relative;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.qa-timeline-item > .qa-timeline-label {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.qa-timeline-unnamed {
+  color: var(--qa-timeline-muted);
+  font-style: italic;
+}
+.qa-timeline-tick {
+  flex: none;
+  position: relative;
+}
+/* 20 pixels, most of them out of the bar: its middle moves it, 10 pixels at least (--qa-timeline-inner: how far in the bar) */
+.qa-timeline-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 20px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.qa-timeline-handle-start {
+  right: calc(100% - var(--qa-timeline-inner));
+}
+.qa-timeline-handle-end {
+  left: calc(100% - var(--qa-timeline-inner));
+}
+.qa-timeline-handle::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--qa-timeline-back);
+  box-shadow: 0 0 0 1px var(--qa-timeline-text);
+}
+.qa-timeline-handle-start::after {
+  /* around the narrow ones, not over them */
+  right: max(var(--qa-timeline-inner) - 2px, 0px);
+}
+.qa-timeline-handle-end::after {
+  left: max(var(--qa-timeline-inner) - 2px, 0px);
+}
+@media (pointer: coarse) {
+  .qa-timeline-bar::before {
+    width: max(100%, 24px);
+  }
+  .qa-timeline-handle {
+    width: 28px;
+  }
+}
+
+/* over the lanes: the playhead, where it's drawn, what an end snapped to */
+.qa-timeline-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.qa-timeline-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 1px;
+  margin-left: -0.5px;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(17, 20, 24, 0.7);
+}
+.qa-timeline-pending {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  margin-left: -1px;
+  border-left: 2px solid #d9822b;
+}
+.qa-timeline-guide,
+.qa-timeline-snapped {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed var(--qa-timeline-text);
+}
+.qa-timeline-snapped {
+  margin-left: -1px;
+  border-left: 2px solid #d9822b;
+}
+.qa-timeline-band {
+  --qa-timeline-color: var(--qa-timeline-accent);
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--qa-timeline-color);
+  opacity: 0.25;
+}
+.qa-timeline-badge {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  z-index: 6;
+  max-width: 100%;
+  padding: 2px 6px;
+  overflow: hidden;
+  transform: translateX(-50%);
+  border-radius: 3px;
+  background: #1c2127;
+  color: #ffffff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.qa-timeline-shield {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  cursor: grabbing;
+}
+.qa-timeline-shield-draw {
+  cursor: crosshair;
+}
+.qa-timeline-shield-start,
+.qa-timeline-shield-end {
+  cursor: ew-resize;
+}
+.qa-timeline-ruler {
+  position: relative;
+  height: 16px;
+  overflow: hidden;
+  color: var(--qa-timeline-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  touch-action: none;
+}
+.qa-timeline-ruler-tick {
+  position: absolute;
+  top: 0;
+  padding-left: 3px;
+  border-left: 1px solid var(--qa-timeline-line);
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+/* what the app shows next to the region selected */
+.qa-timeline-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  max-width: 100%;
+}
+
+/* the regions over a waveform (Bands.jsx) */
+.qa-timeline-region {
+  --qa-timeline-color: var(--qa-intent-primary, #2d72d2);
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(var(--qa-timeline-color), var(--qa-timeline-color)) top / 100% 2px no-repeat, color-mix(in srgb, var(--qa-timeline-color) 10%, transparent);
+  box-shadow: inset 1px 0 0 var(--qa-timeline-color), inset -1px 0 0 var(--qa-timeline-color);
+  pointer-events: none;
+}
+.qa-timeline-region-hovered {
+  background: linear-gradient(var(--qa-timeline-color), var(--qa-timeline-color)) top / 100% 3px no-repeat, color-mix(in srgb, var(--qa-timeline-color) 20%, transparent);
+}
+.qa-timeline-region-active {
+  background: linear-gradient(var(--qa-timeline-color), var(--qa-timeline-color)) top / 100% 3px no-repeat, color-mix(in srgb, var(--qa-timeline-color) 26%, transparent);
+  box-shadow: inset 2px 0 0 var(--qa-timeline-color), inset -2px 0 0 var(--qa-timeline-color);
+}
+/* the colors under it are what people read (a spectrogram): no tint, and a dark line that shows on bright ones */
+.qa-timeline-region-outline {
+  background: linear-gradient(var(--qa-timeline-color), var(--qa-timeline-color)) top / 100% 3px no-repeat;
+}
+.qa-timeline-region-outline.qa-timeline-region-active {
+  box-shadow: inset 2px 0 0 var(--qa-timeline-color), inset -2px 0 0 var(--qa-timeline-color), inset 3px 0 0 rgba(17, 20, 24, 0.7), inset -3px 0 0 rgba(17, 20, 24, 0.7);
+}
+.qa-timeline-region-end {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 20px;
+  margin-left: -10px;
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+/* said to screen readers: what's selected and marked with the keys */
+.qa-timeline-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

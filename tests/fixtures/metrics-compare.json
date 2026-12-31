@@ -5,6 +5,7 @@
     "and the backend's (backend/tests/test_compare.py: GET /api/v1/commit/<sha>/compare, which `qa gate` uses).",
     "summary: per metric, the runs' average (`value`: what the Summary shows by default) and median, the medians' change (for `qa gate`), and the share of runs that meet the target. `value` is input by input, over the runs that have a number on both sides (`compared`: how many); `median` and `count` are over all the runs, for the reference those on the same inputs. The reference's `pass_rate` is over its runs matched with the new ones, each once (`matched`: how many).",
     "sweep: 3 runs of an input and 1 of another, against one run of each. The averages count the reference's as often as it's matched; totals count it once",
+    "redrawn: runs about two annotations, a and b. b's box was redrawn since the reference ran: its two numbers are about two areas, so they aren't compared, nor in the totals. The same for `relabeled`: b's label was changed since",
     "aggregations: for a metric's definition and values, the number the Summary shows, and how it's computed.",
     "diff: per run, the reference run it is matched with, how they differ, and the Metrics diff's cells.",
     "What the runs exercise: 102 has tuning parameters (data.params) its reference doesn't; 103 has a reference run on two",
@@ -130,6 +131,16 @@
         "average": {"new": 35, "ref": 35}, "median": {"new": 40, "ref": 40},
         "geomean": {"new": 33.63585661014858, "ref": 33.63585661014858}, "sum": {"new": 230, "ref": 60}
       }
+    },
+    "redrawn": {
+      "boxes_new": [[0, 0, 10, 10], [50, 50, 20, 20]], "new": [40, 10],
+      "boxes_ref": [[0, 0, 10, 10], [80, 80, 20, 20]], "ref": [38, 30],
+      "compared": 1, "average": {"new": 40, "ref": 38}, "sum": {"new": 40, "ref": 38}
+    },
+    "relabeled": {
+      "labels_new": ["car", "van"], "new": [40, 10],
+      "labels_ref": ["car", "bus"], "ref": [38, 30],
+      "compared": 1, "average": {"new": 40, "ref": 38}, "sum": {"new": 40, "ref": 38}
     }
   }
 }

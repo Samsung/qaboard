@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from qaboard.gate_report import note_lines
+from qaboard.gate.report import note_lines
 
 from .test_gate import SHA, REF_SHA, FakeServer, TestGateCommand as GateCommand, gate_module
 
@@ -667,7 +667,7 @@ class TestRules(unittest.TestCase):
     self.assertEqual((result['verdict'], [c['status'] for c in checks_of(result) if c['metric'] == 'psnew']), ('pass', ['skip'] * 3))
 
   def test_lost_values_of_a_metric_without_a_direction_arent_all_that_is_wrong(self):
-    from qaboard.gate_accept import CannotAccept, limit_needed
+    from qaboard.gate.accept import CannotAccept, limit_needed
     ref = [{**r, 'metrics': {**r['metrics'], 'psnugget': 10.}} for r in self.ref]
     new = [{**r, 'metrics': {**r['metrics'], 'psnugget': 5.}} for r in changed(ref)]
     del new[0]['metrics']['psnugget']

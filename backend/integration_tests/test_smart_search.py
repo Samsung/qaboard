@@ -92,7 +92,7 @@ def inputs(client):
     assert response.status_code == 200, response.get_json()
   response = send(client, 'output', database='tests/data', rel_input_path='in-repo.png', configurations=['repo'])
   assert response.status_code == 200, response.get_json()
-  from backend import db_session
+  from backend.database import db_session
   from sqlalchemy import text
   for row in db_session.execute(text("SELECT id, path FROM test_inputs WHERE path IN ('red.png', 'green.png', 'blue.png', 'in-repo.png')")):
     ids[row.path.split('.')[0]] = row.id
@@ -114,7 +114,7 @@ def test_the_job_indexes_inputs_and_search_ranks_them(client, logged_in, inputs,
   again = index()
   assert again.counters == {} and again.logs == ["Nothing to do: 3 inputs indexed with toy/colors, 1 input without an image."]
   # the files' modification times are kept, to find those that changed since
-  from backend import db_session
+  from backend.database import db_session
   from sqlalchemy import text
   mtimes = dict(db_session.execute(text("SELECT test_input_id, file_mtime FROM input_embeddings")).fetchall())
   red = (STORAGE / "smart-search" / "red.png").stat().st_mtime
@@ -155,7 +155,7 @@ def test_the_job_indexes_inputs_and_search_ranks_them(client, logged_in, inputs,
 
 
 def test_an_input_another_project_sees_can_t_be_asked_for(client, logged_in, inputs):
-  from backend import db_session
+  from backend.database import db_session
   from sqlalchemy import text
   index()
   # an input only another project used: no run of this project, no collection
@@ -218,7 +218,7 @@ def test_admins_choose_the_projects_and_can_turn_it_off(client, logged_in, input
 
 def test_files_that_aren_t_images_are_skipped_once_and_admins_see_why(client, logged_in, inputs, service):
   """A table, a folder and a broken PNG have no image: said by reason and extension, and not tried again by the job"""
-  from backend import db_session
+  from backend.database import db_session
   from sqlalchemy import text
   from PIL import Image
   folder = STORAGE / "smart-search"

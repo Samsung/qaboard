@@ -1,0 +1,155 @@
+[
+ {
+  "name": "identical",
+  "layout": "uint16 48x32",
+  "kind": "identical",
+  "text": "The files are identical",
+  "details": []
+ },
+ {
+  "name": "cut",
+  "layout": "uint16 48x32",
+  "kind": "cut",
+  "text": "1,072 bytes are missing at the end, the rest is the same",
+  "details": [
+   "1,072 bytes fewer than the reference (3,072 bytes)"
+  ]
+ },
+ {
+  "name": "longer",
+  "layout": "uint16 48x32",
+  "kind": "longer",
+  "text": "8 bytes were added at the end, the rest is the same",
+  "details": [
+   "8 bytes more than the reference (3,072 bytes)"
+  ]
+ },
+ {
+  "name": "inserted",
+  "kind": "inserted",
+  "text": "17 bytes were added at 0x3E8, the rest is the same",
+  "details": [
+   "17 bytes more than the reference (3,000 bytes)"
+  ]
+ },
+ {
+  "name": "moved",
+  "kind": "moved",
+  "text": "The same parts, in another order",
+  "details": []
+ },
+ {
+  "name": "byteswapped",
+  "layout": "uint16 48x32",
+  "kind": "byteswapped",
+  "text": "The same 16-bit numbers in the other byte order",
+  "details": [
+   "One was written big endian, the other little endian"
+  ]
+ },
+ {
+  "name": "flipped",
+  "layout": "uint16 48x32",
+  "kind": "reordered",
+  "text": "The same image, flipped top to bottom",
+  "details": []
+ },
+ {
+  "name": "transposed",
+  "layout": "uint16 48x32",
+  "kind": "reordered",
+  "text": "The same image, transposed: rows are columns",
+  "details": []
+ },
+ {
+  "name": "shifted",
+  "layout": "uint16 48x32",
+  "kind": "reordered",
+  "text": "The same image, moved by 2, 0 pixels",
+  "details": []
+ },
+ {
+  "name": "offset",
+  "layout": "uint16 48x32",
+  "kind": "offset",
+  "text": "Every value has 16 more",
+  "details": [
+   "The largest difference is 16: 353 is now 369, at 0x0"
+  ]
+ },
+ {
+  "name": "gain",
+  "layout": "float32 48x32",
+  "kind": "gain",
+  "text": "Every value is multiplied by 1.5",
+  "details": []
+ },
+ {
+  "name": "rounding",
+  "layout": "float32 48x32",
+  "kind": "rounding",
+  "text": "Rounding only: values are at most 1 float apart (ULP)",
+  "details": []
+ },
+ {
+  "name": "off_by_one",
+  "layout": "uint16 48x32",
+  "kind": "rounding",
+  "text": "Off by one: 264 values changed (17%)",
+  "details": []
+ },
+ {
+  "name": "numbers",
+  "layout": "float32 48x32",
+  "kind": "numbers",
+  "text": "40 values changed (3%), by 0.5 on average, 35.0 dB PSNR",
+  "details": []
+ },
+ {
+  "name": "missing",
+  "layout": "float32 48x32",
+  "kind": "numbers",
+  "text": "41 values changed (3%), by 0.5 on average, 34.9 dB PSNR",
+  "details": [
+   "1 value is missing (NaN) or infinite on one side only"
+  ]
+ },
+ {
+  "name": "dates",
+  "kind": "metadata",
+  "text": "Only 1 date changed",
+  "details": [
+   "At 0x8: “2026-05-28 20:26:40” is now “2026-09-21 14:13:20”"
+  ]
+ },
+ {
+  "name": "texts",
+  "kind": "metadata",
+  "text": "Only 1 text changed",
+  "details": [
+   "At 0x1A: “version 1.2.0” is now “version 1.3.0”"
+  ]
+ },
+ {
+  "name": "header",
+  "layout": "uint16 48x32 +32",
+  "kind": "header",
+  "text": "Only the header changed: 2 bytes, before 0x10",
+  "details": []
+ },
+ {
+  "name": "fields",
+  "struct": "uint64_t time; float x, y; uint16_t id, hits; int32_t state;",
+  "kind": "fields",
+  "text": "Only the field hits changed, of 6",
+  "details": [
+   "hits: in 60 of 200 records, from number 20"
+  ]
+ },
+ {
+  "name": "unrelated",
+  "kind": "different",
+  "text": "Nothing in common",
+  "details": []
+ }
+]

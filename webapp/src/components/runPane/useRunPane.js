@@ -1,15 +1,15 @@
 // The run pane of the commit page: the run it shows, what changed in it, and its room next to the View options.
 import { useCallback, useEffect, useMemo } from "react";
 
-import { openRun, closeRun, useCurrentRunStore, useShownRuns } from "../../currentRun";
+import { openRun, closeRun, useCurrentRunStore, useShownRuns } from "../../routing/currentRun";
 import { is_named, ref } from "../../publicIds";
-import { is_running } from "../../runStatus";
+import { is_running } from "../../runs/runStatus";
 import { usePrefsStore } from "../../stores/prefs";
-import { is_metrics_view } from "../../views";
+import { is_metrics_view } from "../../routing/views";
 import { is_dense } from "../../layouts/layout";
 import { matching_output } from "../../matching/match";
 import { attention_metrics, attention_of } from "../../selectors/attention";
-import { useIsPhone } from "../../siderState";
+import { useIsPhone } from "../../sider/siderState";
 import { useContentWidth, useSidePanelExpanded, useSidePanelWidth } from "../SidePanel";
 import { pane_layout } from "./layout";
 
@@ -40,19 +40,21 @@ export const useRunPane = ({ comparison, runs_layout }) => {
     .map(ref), [filtered, outputs]);
   useShownRuns(batch_runs, { batch: true });
 
-  const current = useCurrentRunStore(state => state.run);
+  // links can have a run's integer id, the key of `outputs`: its public id replaces it
+  const public_id = useCurrentRunStore(state => outputs[state.run]?.public_id ?? null);
+  useEffect(() => {
+    if (public_id !== null) openRun(public_id);
+  }, [public_id]);
+
+  // where runs don't open, the page doesn't render at each step
+  const current = useCurrentRunStore(state => enabled ? state.run : null);
   // a run of another commit, or deleted since: no pane
   const output = useMemo(() => current === null ? undefined : Object.values(outputs).find(output => is_named(output, current)), [outputs, current]);
-  // links can have its integer id
-  const id = output && ref(output);
-  useEffect(() => {
-    if (id !== undefined && id !== current) openRun(id);
-  }, [id, current]);
 
   const used_metrics = new_batch?.used_metrics;
   const rules = selected?.reference_rules;
   const run = useMemo(() => {
-    if (!enabled || !output) return null;
+    if (!output) return null;
     // only the runs the filter keeps are matched and compared with their reference run
     let shown = output, output_ref = ref_batch?.outputs?.[output.reference_id];
     if (!('reference_match' in output) && ref_batch) {
@@ -62,7 +64,7 @@ export const useRunPane = ({ comparison, runs_layout }) => {
     }
     const attention = attentions?.[output.id] ?? attention_of(shown, output_ref, attention_metrics(metrics, used_metrics), metrics.available_metrics);
     return { output: shown, output_ref, attention };
-  }, [enabled, output, ref_batch, ref_lookup, rules, metrics, used_metrics, attentions]);
+  }, [output, ref_batch, ref_lookup, rules, metrics, used_metrics, attentions]);
 
   // the View options and the pane: when both don't fit, opening one closes the other
   const [options_expanded, setOptionsExpanded] = useSidePanelExpanded();

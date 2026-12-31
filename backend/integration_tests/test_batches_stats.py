@@ -155,7 +155,10 @@ def test_metrics_are_aggregated_again_only_when_runs_change(client, aggregated_b
     db_session.execute(text(change))
     db_session.commit()
     assert stats({"loss": None}) == {**first, 'a': {'loss_median': total if total == 1 else {11.0: 3.0, 4.0: 2.0}[total], 'loss_average': total / {11.0: 3, 4.0: 2, 1.0: 1}[total], 'loss_sum': total, 'loss_geomean': pytest.approx({11.0: 21 ** (1 / 3), 4.0: 3 ** 0.5, 1.0: 1}[total])}}
-    assert aggregated_batches.pop() == [ids['a']]
+    if total == 4.0:
+      assert not aggregated_batches, "its runs are those of the first time: so are the aggregates"
+    else:
+      assert aggregated_batches.pop() == [ids['a']]
   assert not aggregated_batches
 
   # other metrics aren't those we know
@@ -174,3 +177,27 @@ def test_metrics_without_redis(client, aggregated_batches, monkeypatch):
   for _ in range(2):
     assert stats({"loss": None})['a']['loss_sum'] == 1.0
   assert len(aggregated_batches) == 2
+
+
+def test_whether_the_annotations_of_the_same_tests_changed(client):
+  from backend.database import db_session
+  from backend.models import Batch, batches_stats
+  def scored(label, inputs, digest, **more):
+    for path in inputs:
+      used = {'annotations_used': {'version': 1, 'digest': digest * 16, 'count': 1}} if digest else {}
+      response = client.post('/api/v1/output/', json={**output_payload(batch_label=label, metrics={'loss': 1}, rel_input_path=path, **more), 'data': used})
+      assert response.status_code == 200, response.get_data(as_text=True)
+  scored('before', ['a.txt', 'b.txt'], 'c')
+  scored('same', ['b.txt', 'a.txt'], 'c')
+  scored('after', ['a.txt', 'b.txt'], 'd')
+  scored('fewer tests', ['a.txt'], 'c')
+  scored('none', ['a.txt'], None)
+  db_session.remove()
+  ids = {b.label: b.id for b in Batch.query.all()}
+  known = batches_stats(db_session, list(ids.values()), with_annotations=True)
+  used = {label: known[id]['annotations_used'] for label, id in ids.items()}
+  assert used['before'] == used['same'] and used['before']['versions'] == '1'
+  assert used['after']['tests'] == used['before']['tests'] and used['after']['digest'] != used['before']['digest']
+  assert used['fewer tests']['tests'] != used['before']['tests']
+  assert used['none'] is None
+  assert 'annotations_used' not in batches_stats(db_session, [ids['before']])[ids['before']]

@@ -9,7 +9,7 @@ import styled from "styled-components";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import { Time, parseDate } from "../settings/format";
 import { Loading, NonIdealState } from "../components/states";
 import { AdminCannotShow, AdminError } from "./states";

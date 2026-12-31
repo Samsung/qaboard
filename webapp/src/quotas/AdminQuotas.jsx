@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Card, Classes, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent, Tab, Tabs, Tag } from "@blueprintjs/core";
 
-import { Link } from "../router";
-import { path_segment } from "../selection";
-import { useSiteConfig } from "../hooks";
+import { Link } from "../routing/router";
+import { path_segment } from "../routing/selection";
+import { useSiteConfig } from "../hooks/server";
 import { Loading } from "../components/states";
 import { AdminError } from "../admin/states";
 import { docsUrl } from "../admin/settings/SettingRow";

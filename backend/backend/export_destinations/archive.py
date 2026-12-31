@@ -95,9 +95,9 @@ class Archive(Destination):
 
   @staticmethod
   def email(export, serialized):
-    from ..notifications.batch_email import plural
+    from qaboard.words import plural_number
     filename = (export.data or {}).get('filename') or 'a zip'
-    return f"is ready to download: {filename}", f"{plural(export.files or 0, 'file')}, {human_size(export.bytes)}, in {filename}."
+    return f"is ready to download: {filename}", f"{plural_number(export.files or 0, 'file')}, {human_size(export.bytes)}, in {filename}."
 
   @staticmethod
   def folder_of(export) -> Optional[Path]:

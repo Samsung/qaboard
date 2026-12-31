@@ -18,6 +18,8 @@ for name in list(os.environ):
                                                       'NO_COLOR', 'FORCE_COLOR', 'CLICOLOR_FORCE'):
     del os.environ[name]
 os.environ['QABOARD_IGNORE_SITE'] = '1'
+# `qa` asks pypi.org for its latest version, in the background: not from tests (tests/test_check_for_updates.py unsets it)
+os.environ['QA_NO_CHECK_FOR_UPDATES'] = '1'
 os.environ['QA_USER_SECRETS'] = str(Path(root) / 'tests' / 'no-such-user-secrets.yaml')
 # Nor the sign-ins and caches in the user's config dir (hosts.yaml from `qa auth login`, update checks): with one
 # saved sign-in, qa uses it for any server. Each test process gets an empty one; tests that sign in use their own.

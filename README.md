@@ -1,18 +1,26 @@
+<!-- PyPI shows this page too: links and images are absolute URLs -->
 <p align="center">
-  <img src="website/static/img/qaboard-logo.svg" alt="" width="88">
+  <img src="https://samsung.github.io/qaboard/img/qaboard-logo.svg" alt="" width="88">
 </p>
 <h1 align="center">QA-Board</h1>
 <p align="center">
-
-  <div align="center"><b>Tests tell you it runs. QA-Board shows you it's better.</b></div>
-
-  <div align="center">Self-hosted quality tracking for people and agents: every commit's outputs and metrics next to the reference's.</div>
+  <b>Tests tell you it runs. QA-Board shows you it's better.</b><br>
+  Self-hosted quality tracking for people and agents: every commit's outputs and metrics next to the reference's.
 </p>
 
 <p align="center">
   <a href="https://pypi.org/project/qaboard/"><img src="https://img.shields.io/pypi/v/qaboard" alt="PyPI"/></a>
-  <a href="https://samsung.github.io/qaboard"><img src="https://img.shields.io/badge/docs-master-steelblue.svg?style=flat-square" alt="Docs"/></a>
-  <a href="https://github.com/samsung/qaboard/actions?query=workflow%3ACI"><img src="https://github.com/samsung/qaboard/workflows/CI/badge.svg" alt="CI"/></a>
+  <a href="https://pypi.org/project/qaboard/"><img src="https://img.shields.io/pypi/pyversions/qaboard" alt="Python versions"/></a>
+  <a href="https://github.com/Samsung/qaboard/actions/workflows/ci.yaml"><img src="https://github.com/Samsung/qaboard/actions/workflows/ci.yaml/badge.svg?branch=master" alt="CI"/></a>
+  <a href="https://github.com/Samsung/qaboard/blob/master/LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="License: Apache 2.0"/></a>
+</p>
+
+<p align="center">
+  <a href="https://samsung.github.io/qaboard">Website</a> ·
+  <a href="https://samsung.github.io/qaboard/docs/get-started/quickstart">Quickstart</a> ·
+  <a href="https://samsung.github.io/qaboard/docs/introduction">Docs</a> ·
+  <a href="https://samsung.github.io/qaboard/release-notes">Release notes</a> ·
+  <a href="https://github.com/Samsung/qaboard/blob/master/CONTRIBUTING.md">Contributing</a>
 </p>
 
 Every change runs on your test set, whether a person or a coding agent wrote it. QA-Board puts its outputs and metrics
@@ -22,7 +30,7 @@ performance, test suites and LLM agents: anything whose quality you measure.
 
 <p align="center">
   <a href="https://samsung.github.io/qaboard">
-    <img src="https://samsung.github.io/qaboard/media/shots/landing/hero/ed57d39dfbc199c0.webp" width="820"
+    <img src="https://samsung.github.io/qaboard/media/shots/landing/hero/4c2d0214d11081e5.webp" width="820"
       alt="The Metrics diff of a new denoiser, PSNR up and edge overshoot up, above its image and the reference's with their difference between them.">
   </a>
 </p>
@@ -31,12 +39,20 @@ performance, test suites and LLM agents: anything whose quality you measure.
   <a href="https://samsung.github.io/qaboard">Clips and use cases on the website</a>.</i>
 </p>
 
+## Try it on your computer
+With Docker, and about 7 GB of free disk space (2 GB to download):
+```bash
+mkdir -p /tmp/qaboard
+curl -fsSLO https://raw.githubusercontent.com/Samsung/qaboard/master/deployments/quickstart/compose.yml
+docker compose up -d --wait
+```
+Then open http://localhost:5151 and explore the demo projects. Prefer Kubernetes, or want to send your first results?
+See [the quickstart](https://samsung.github.io/qaboard/docs/get-started/quickstart).
+
 ## Set it up one step at a time
 Start with a server on your computer. Add your project next, then your team.
 
-1. **A server on your computer**, in a few commands: one Compose file, or a kind cluster, starts QA-Board with demo
-   projects to explore. Most of the time goes to downloading about 2 GB of images.
-   See [the quickstart](https://samsung.github.io/qaboard/docs/get-started/quickstart).
+1. **A server on your computer**, with demo projects: the commands above.
 2. **Your project, one step at a time:** `qa init`, then your inputs, your code, its metrics, its files. Most steps take
    5 to 30 minutes, and each shows something new in the web app. Runners and CI come when you want them.
    See [the steps](https://samsung.github.io/qaboard/docs/introduction#steps) and
@@ -46,7 +62,7 @@ Start with a server on your computer. Add your project next, then your team.
    See [Start a server](https://samsung.github.io/qaboard/docs/deploy).
 
 **Or ask your coding agent.** Coding agents such as Claude Code are good at this setup. Point yours at the quickstart
-to start a server, and give it the [integration skill](skills/qaboard-integration) to add your project: see
+to start a server, and give it the [integration skill](https://github.com/Samsung/qaboard/tree/master/skills/qaboard-integration) to add your project: see
 [Coding agents](https://samsung.github.io/qaboard/docs/agents).
 
 What it needs: Docker or Kubernetes for the server, and a disk for the results. Runs send it their files over HTTP
@@ -81,8 +97,9 @@ the first projects, planning upgrades and storage as results grow. Write to **ar
 **Admin → Overview** ([getting help](https://samsung.github.io/qaboard/docs/backend-admin/support)).
 
 ## Contributing
-To learn about the code's organization, or how to contribute, read [CONTRIBUTING.md](CONTRIBUTING.md). Found a bug?
-[Submit an issue](https://github.com/Samsung/qaboard/issues), and feel free to send pull requests to `master`.
+[CONTRIBUTING.md](https://github.com/Samsung/qaboard/blob/master/CONTRIBUTING.md) says how the code is organized, how to start a development server,
+and what to check before a pull request. Found a bug? [Open an issue](https://github.com/Samsung/qaboard/issues). Found a security problem? Follow the
+[security policy](https://github.com/Samsung/qaboard/blob/master/SECURITY.md).
 
 ## Contributors
 QA-Board was started at [Samsung](https://www.linkedin.com/company/samsung-israel-r-d-center-sirc/) by [Arthur Flam](https://shapescience.xyz).

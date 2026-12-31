@@ -12,7 +12,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from backend.notifications.batch_email import (
-  summarize, render_batch_email, format_number, format_duration, format_metric, commit_url,
+  summarize, tuning_params, render_batch_email, format_number, format_duration, format_metric, commit_url,
 )
 from backend.notifications.mail import email_settings, build_message, recipient_for, is_email
 
@@ -103,6 +103,12 @@ def test_summary_ranks_the_parameters():
     (2, 'strength=0.5', '31 dB', 0),
     (3, 'strength=0.1', '29.5 dB', 0),
   ]
+
+
+def test_the_region_of_the_input_is_not_a_tuning_parameter():
+  crop = {'input_region': {'type': 'bbox', 'x': 1, 'y': 2, 'w': 3, 'h': 4}, 'gain': 2, 'forwarded_args': ['-v']}
+  assert tuning_params(crop) == {'gain': 2}
+  assert tuning_params({'input_region': 'left'}) == {'input_region': 'left'} and tuning_params(None) == {}
 
 
 def test_summary_without_metrics_config():

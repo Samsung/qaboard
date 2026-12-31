@@ -3,7 +3,7 @@
 // The tab is in the URL.
 import { Tab, Tabs } from "@blueprintjs/core";
 
-import { useRouter } from "../router";
+import { useRouter } from "../routing/router";
 import { PageShell, RequireLogin, ScrollingTabs } from "../components/PageShell";
 import { TabPanels } from "../components/TabPanels";
 import { ProfileTab } from "./ProfileTab";

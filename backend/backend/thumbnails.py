@@ -2,19 +2,9 @@
 Thumbnails of inputs, for the Inputs tab and collections (docs/design/inputs-and-collections.md).
 
 Decoders are tried in order, the first that returns an image wins:
-1. the site's, from installed packages: an entry point in the group "qaboard.thumbnails", a callable
-
-       def thumbnail(abs_path: str, size: int) -> Optional[PIL.Image.Image]:
-           # None (or raising) when it doesn't read this file: the next decoder tries.
-           # The image can be bigger than `size`: we downscale it.
-
-       [project.entry-points."qaboard.thumbnails"]
-       raw = "my_site_package.thumbnails:thumbnail"
-
-   e.g. for raw formats only the site knows how to read. qaboard.thumbnails.from_pixels() turns a reader's values
-   (raw sensor data included, by its CFA) into the image to return: SIRC's decoder reads .raw and .hex with cde
-   (qaboard_site_sirc.thumbnails, in the qaboard-site-sirc repository). Runs use the same decoders for the previews they send
-   (qaboard/input_previews.py);
+1. the site's, from installed packages: the readers of its image formats (the group "qaboard.images": qaboard/images.py,
+   the ones that give the image viewer its pixel values), and decoders that draw files that aren't images (the group
+   "qaboard.thumbnails": qaboard/thumbnails.py). Runs use the same ones for the previews they send (qaboard/input_previews.py);
 2. Pillow, for the image formats it opens;
 3. the first frame of videos, or a later one when it's black, with PyAV.
 
@@ -34,23 +24,31 @@ DECODE_WAIT_S seconds: the API answers 503), plus one per process in the backgro
 second. A failure is tried again once, alone (no other decode in the process), then remembered for FAILED_TTL_S
 only: it is often the server's state, not the file's, and must not read as "this format has no preview" for a day.
 Callers check that the user can read the file (api/inputs.py, with api/files.readable_file).
+
+The size of the input's image (its full size, as shown: EXIF orientation applied) is recorded when a decoder makes a
+thumbnail (`on_size`): Pillow reads it from the header before draft() downscales, videos give their frame size as browsers
+show it (video_shown: rotated, square pixels), site
+decoders say it with `image.info['qaboard_size'] = (width, height)` (the image they return may be smaller: we don't
+guess it from that). image_size() reads it from the header alone, for inputs decoded before sizes were recorded.
+Annotations are in these pixels (docs/design/annotations.md); api/inputs.py stores them on the input.
 """
 import io
 import os
 import time
+import struct
 import hashlib
 import logging
 import threading
 from pathlib import Path
 from functools import lru_cache
-from typing import Callable, List, Optional, Tuple
+from typing import Any, Callable, List, Optional, Tuple
 
-from qaboard.site_config import site_entry_points
+from qaboard.thumbnails import to_8bit_rgb, site_decoders, _stretch, from_pixels  # noqa: F401 (site decoders may import them from here)
 
 from . import decode_slots
 from .decode_slots import Busy
 from .hybrid_cache import hybrid_cache
-from .images import allow_big_images
+from .images import allow_big_images, MAX_PIXELS
 
 logger = logging.getLogger(__name__)
 
@@ -84,37 +82,98 @@ def describe_error(e: BaseException) -> str:
   return text[:300]
 
 
-@lru_cache(maxsize=None)
-def site_decoders() -> Tuple[Tuple[str, Callable], ...]:
-  """The decoders installed: ((name, callable), ...)"""
-  decoders = []
-  for entry_point in site_entry_points("qaboard.thumbnails"):
-    try:
-      decoders.append((entry_point.name, entry_point.load()))
-    except Exception as e:
-      print(f"WARNING: could not load the thumbnail decoder {entry_point.name}: {e}")
-  return tuple(decoders)
-
-
 def extension(path: str) -> str:
   name = path.rsplit('/', 1)[-1]
   return ('.' + name.rsplit('.', 1)[-1].lower()) if '.' in name else ''
 
 
-def with_pillow(path: str, size: int):
-  if extension(path) in VIDEO_EXTENSIONS:
+# Part of the disk cache's keys and of the thumbnails' ETags (api/inputs.py): changed when thumbnails of the same file
+# change. 2: EXIF orientation applied (with_pillow), so that thumbnails made before don't mix with rotated ones.
+THUMBNAILS_VERSION = 2
+# ...of videos only, not to make all the images' again. 3: their rotation and aspect ratio applied (video_shown)
+VIDEO_THUMBNAILS_VERSION = 3
+
+
+def is_video(path: str) -> bool:
+  return extension(path) in VIDEO_EXTENSIONS
+
+
+def version_of(*paths: str) -> int:
+  """The version of the thumbnails of a file, or of a folder's files"""
+  return VIDEO_THUMBNAILS_VERSION if any(map(is_video, paths)) else THUMBNAILS_VERSION
+
+
+# The key of PIL images' `info` where decoders give the input's full size, (width, height), as shown
+SIZE_INFO = 'qaboard_size'
+# EXIF orientations that swap width and height (transposed, rotated by 90 or 270 degrees)
+SWAPPED_ORIENTATIONS = {5, 6, 7, 8}
+
+
+def oriented_size(image) -> Tuple[int, int]:
+  """The size of a PIL image just opened (before draft()), as shown: EXIF orientation applied"""
+  width, height = image.size
+  try:
+    orientation = image.getexif().get(0x0112)
+  except Exception:
+    orientation = None
+  return (height, width) if orientation in SWAPPED_ORIENTATIONS else (width, height)
+
+
+def full_size_of(image) -> Optional[Tuple[int, int]]:
+  """The input's full size a decoder said (SIZE_INFO), if it's two positive integers"""
+  size = getattr(image, 'info', {}).get(SIZE_INFO) if image is not None else None
+  if size is None:
     return None
-  from PIL import Image
+  try:
+    width, height = (int(v) for v in size)
+  except (TypeError, ValueError):
+    return None
+  return (width, height) if width > 0 and height > 0 else None
+
+
+def with_pillow(path: str, size: int):
+  if is_video(path):
+    return None
+  from PIL import Image, ImageOps
   allow_big_images()
   image = Image.open(path)
+  full = oriented_size(image)
   # JPEGs decode at 1/2, 1/4 or 1/8 of their size, much faster
   image.draft('RGB', (size, size))
   image.load()
+  # as browsers show it: annotations are in the image's pixels as shown
+  image = ImageOps.exif_transpose(image) or image
+  image.info[SIZE_INFO] = full
   return image
 
 
+# Files can say any shape of pixels: over this, or over MAX_PIXELS once applied, it's a mistake (or an attack), not a video
+MAX_PIXEL_RATIO = 10
+
+
+def video_shown(stream) -> Optional[Tuple[int, int, int]]:
+  """
+  (width, height, rotation) of a video's frames as browsers show them (`videoWidth`, `videoHeight`), from its header: annotations
+  are in these pixels. Pixels that aren't square make a frame wider or higher, never smaller, then it's turned by
+  `rotation` degrees counterclockwise, 0, 90, 180 or 270: phones film sideways, and write how to turn it.
+  """
+  width, height = stream.codec_context.width, stream.codec_context.height
+  if not width or not height:
+    return None
+  ratio = stream.sample_aspect_ratio
+  if ratio and ratio <= MAX_PIXEL_RATIO and ratio * MAX_PIXEL_RATIO >= 1:
+    square = (round(width * ratio), height) if ratio > 1 else (width, round(height / ratio))
+    if square[0] * square[1] <= MAX_PIXELS:
+      width, height = square
+  # a 3x3 matrix of 32-bit integers, [a b _ c d _ _ _ _]: a turn has either a and d, or b and c
+  matrix = (getattr(stream.codec_context, 'coded_side_data', None) or {}).get('display_matrix')
+  a, b = struct.unpack('=2i', matrix[:8]) if matrix else (1, 0)
+  rotation = {(1, 0): 0, (0, -1): 90, (-1, 0): 180, (0, 1): 270}.get(((a > 0) - (a < 0), (b > 0) - (b < 0)), 0)
+  return (height, width, rotation) if rotation in (90, 270) else (width, height, rotation)
+
+
 def with_av(path: str, size: int):
-  if extension(path) not in VIDEO_EXTENSIONS:
+  if not is_video(path):
     return None
   try:
     import av  # noqa: F401
@@ -123,7 +182,22 @@ def with_av(path: str, size: int):
   from .ffmpeg import open_media
   from qaboard.input_folders import interest
   with open_media(path) as container:
-    first = next((frame.to_image() for frame in container.decode(video=0)), None)
+    shown = video_shown(container.streams.video[0]) if container.streams.video else None
+    def image_of(frame):
+      image = frame.to_image()
+      if shown is None:
+        return image
+      width, height, rotation = shown
+      as_saved = (height, width) if rotation in (90, 270) else (width, height)
+      if image.size != as_saved:
+        # straight to the thumbnail's size: with square pixels, the full size can be 10 times the decoded frame
+        scale = min(1, size / max(as_saved))
+        image = image.resize((max(1, round(as_saved[0] * scale)), max(1, round(as_saved[1] * scale))))
+      if rotation:
+        image = image.rotate(rotation, expand=True)
+      image.info[SIZE_INFO] = (width, height)
+      return image
+    first = next((image_of(frame) for frame in container.decode(video=0)), None)
     if first is None or not container.duration:
       return first
     if interest(first)[0]:
@@ -131,18 +205,104 @@ def with_av(path: str, size: int):
     # recordings often start on black: a frame from the first quarter then, if there's more to see
     try:
       container.seek(container.duration // 4)
-      later = next((frame.to_image() for frame in container.decode(video=0)), None)
+      later = next((image_of(frame) for frame in container.decode(video=0)), None)
     except Exception:  # a truncated file, a format without an index
       return first
     return later if later is not None and interest(later)[0] else first
 
 
+def image_size(path: str) -> Optional[Tuple[int, int]]:
+  """
+  The size of the input's image as shown, read from its header (no decode): Pillow's formats, videos' first stream.
+  None when neither reads it (e.g. raw formats only a site decoder reads: their size comes with their thumbnail).
+  """
+  try:
+    if is_video(path):
+      from .ffmpeg import open_media
+      with open_media(path) as container:
+        shown = video_shown(container.streams.video[0])
+        return shown[:2] if shown else None
+    from PIL import Image
+    allow_big_images()
+    with Image.open(path) as image:
+      return oriented_size(image)
+  except Exception:
+    return None
+
+
+# Where PNGs written with their EXIF after the pixels have it: near the end
+PNG_TAIL_BYTES = 256 * 1024
+
+
+@lru_cache(maxsize=4096)
+def _is_upright(path: str, mtime_ns: int) -> bool:
+  from PIL import Image
+  allow_big_images()
+  try:
+    with Image.open(path) as image:
+      # CMYK: the image server doesn't convert their colors like browsers do
+      if image.mode == 'CMYK':
+        return False
+      # Not image.getexif(): for PNGs without EXIF in their header it decodes the whole file, to look after the pixels
+      if Image.Image.getexif(image).get(0x0112, 1) != 1:
+        return False
+      if image.format != 'PNG':
+        return True
+    with open(path, 'rb') as file:
+      file.seek(max(0, os.stat(path).st_size - PNG_TAIL_BYTES))
+      return b'eXIf' not in file.read()
+  except Exception:
+    return False
+
+
+def is_upright(path: str) -> bool:
+  """
+  Whether the image's pixels are stored as browsers show them: no EXIF orientation. Read from its header, without
+  decoding it. The image server's tiles are only right for those: Cantaloupe 5.0.8 ignores the mirrored orientations
+  (2, 4, 5, 7) and those of PNGs, and refuses the tiles outside the unrotated image when it's on its side (6, 8).
+  """
+  try:
+    return _is_upright(path, os.stat(path).st_mtime_ns)
+  except OSError:
+    return False
+
+
+TIFF_EXTENSIONS = {'.tif', '.tiff'}
+# What Cantaloupe 5.0.8 shows right, tried on each. It answers 200 for the others, with something else: nothing for zstd and
+# LZMA, noise for 32-bit integers, wrong colors for CMYK and Lab, white over 1 for floats (e.g. depth in meters)
+TIFF_PHOTOMETRICS = {0, 1, 2, 3, 6}  # white or black is zero, RGB, palette, YCbCr
+TIFF_COMPRESSIONS = {1, 2, 3, 4, 5, 7, 8, 32773, 32946}  # none, CCITT, LZW, JPEG, deflate, PackBits, deflate's older number
+UNSIGNED = 1
+
+
+@lru_cache(maxsize=4096)
+def _is_plain_tiff(path: str, mtime_ns: int) -> bool:
+  import tifffile
+  try:
+    with tifffile.TiffFile(path) as tiff:
+      page: Any = tiff.pages.first
+      bits = page.bitspersample if isinstance(page.bitspersample, tuple) else (page.bitspersample,)
+      orientation = page.tags.get(274)
+      return ((orientation is None or orientation.value == 1) and page.photometric in TIFF_PHOTOMETRICS
+              and page.compression in TIFF_COMPRESSIONS and page.sampleformat == UNSIGNED
+              and max(bits) <= 16 and page.samplesperpixel in (1, 3, 4))
+  except Exception:
+    return False
+
+
+def is_plain_tiff(path: str) -> bool:
+  """
+  Whether the image server shows the TIFF as it is, all its pixels the right way up (is_upright, for a format browsers don't
+  decode). Read from its header.
+  """
+  try:
+    return _is_plain_tiff(path, os.stat(path).st_mtime_ns)
+  except OSError:
+    return False
+
+
 def decoders() -> List[Tuple[str, Callable]]:
   return [*site_decoders(), ('pillow', with_pillow), ('av', with_av)]
-
-
-# For site decoders written before these moved to qaboard (they run where runs run too): the same functions
-from qaboard.thumbnails import to_8bit_rgb, _stretch, from_pixels  # noqa: E402,F401
 
 
 def is_big(path: str) -> bool:
@@ -152,36 +312,43 @@ def is_big(path: str) -> bool:
     return False
 
 
-def make_thumbnail(path: str, size: int, wait_s: Optional[float] = None) -> Optional[bytes]:
+SizeCallback = Optional[Callable[[Tuple[int, int]], None]]
+
+
+def make_thumbnail(path: str, size: int, wait_s: Optional[float] = None, on_size: SizeCallback = None) -> Optional[bytes]:
   """
   A JPEG at most size x size, or None if no decoder reads the file. Raises Busy if it can't start within wait_s
-  seconds, DecodeFailed if a decoder failed on it, again when tried alone.
+  seconds, DecodeFailed if a decoder failed on it, again when tried alone. `on_size`: called with the input's full
+  size when the decoder said it.
   """
   wait = DECODE_WAIT_S if wait_s is None else wait_s
   big = is_big(path)
   try:
-    return _decode_with(path, size, wait, by_itself=big)
+    return _decode_with(path, size, wait, by_itself=big, on_size=on_size)
   except DecodeFailed as e:
     if big:
       raise
     logger.info("thumbnail of %s failed (%s): trying again alone", path, e)
-    return _decode_with(path, size, wait, by_itself=True)
+    return _decode_with(path, size, wait, by_itself=True, on_size=on_size)
 
 
-def _decode_with(path: str, size: int, wait: float, by_itself: bool) -> Optional[bytes]:
+def _decode_with(path: str, size: int, wait: float, by_itself: bool, on_size: SizeCallback = None) -> Optional[bytes]:
   """decode_thumbnail in one of the server's slots, and with `by_itself` holding `alone` too (always taken first: no deadlock)"""
   if by_itself and not alone.acquire(timeout=wait):
     raise Busy()
   try:
     with decode_slots.slot('thumbnail', time.monotonic() + wait):
-      return decode_thumbnail(path, size)
+      return decode_thumbnail(path, size, on_size)
   finally:
     if by_itself:
       alone.release()
 
 
-def decode_thumbnail(path: str, size: int) -> Optional[bytes]:
-  """A JPEG, None when no decoder reads the file, or DecodeFailed when one that reads it failed (and none made it)"""
+def decode_thumbnail(path: str, size: int, on_size: SizeCallback = None) -> Optional[bytes]:
+  """
+  A JPEG, None when no decoder reads the file, or DecodeFailed when one that reads it failed (and none made it).
+  `on_size`: called with the input's full size, when the decoder that made it said it (SIZE_INFO).
+  """
   from PIL import UnidentifiedImageError
   failed: Optional[DecodeFailed] = None
   for name, decode in decoders():
@@ -195,11 +362,17 @@ def decode_thumbnail(path: str, size: int) -> Optional[bytes]:
       continue
     if image is None:
       continue
+    full = full_size_of(image)
     try:
       image = to_8bit_rgb(image)
       image.thumbnail((size, size))
       buffer = io.BytesIO()
       image.save(buffer, format='JPEG', quality=JPEG_QUALITY, optimize=True)
+      if full is not None and on_size is not None:
+        try:
+          on_size(full)
+        except Exception as e:
+          logger.warning("could not record the size of %s: %s", path, e)
       return buffer.getvalue()
     except (Exception, MemoryError) as e:
       logger.warning("could not make a thumbnail of %s with %s: %s", path, name, describe_error(e))
@@ -249,7 +422,7 @@ class DiskCache:
   def key(self, path: str, mtime_ns: int, size: int) -> Path:
     # a new decoder (a site's, installed later) may read what none did: it's another key
     decoders_installed = ",".join(name for name, _ in site_decoders())
-    digest = hashlib.sha1(f"1|{decoders_installed}|{path}|{mtime_ns}|{size}".encode()).hexdigest()
+    digest = hashlib.sha1(f"{version_of(path)}|{decoders_installed}|{path}|{mtime_ns}|{size}".encode()).hexdigest()
     return self.root / digest[:2] / f"{digest}.jpg"
 
   def get(self, file: Path):
@@ -404,7 +577,7 @@ def make_in_background(path: str, size: int) -> Optional[bytes]:
 def _warm_one(path: str, size: int):
   try:
     if os.path.isdir(path):
-      from . import input_folders
+      from .inputs import folders as input_folders
       input_folders.warm(path)
     else:
       make_in_background(path, size)
@@ -442,24 +615,26 @@ def thumbnail_of_copy(name: str, version: int, size: int, copy) -> Optional[byte
   return data
 
 
-def thumbnail_of(path: str, mtime_ns: int, size: int) -> Optional[bytes]:
+def thumbnail_of(path: str, mtime_ns: int, size: int, on_size: SizeCallback = None, decode: bool = False) -> Optional[bytes]:
   """
   A JPEG of the file at its version mtime_ns, or None (no decoder reads it): kept on disk, else cached up to
   CACHED_MAX_SIZE. Raises Busy, or DecodeFailed (remembered on disk for FAILED_TTL_S, not cached without the disk).
+  `on_size`: called with the input's full size when it's decoded (not on cache hits). `decode`: decoded even if it's
+  kept, e.g. to learn the size of an input that only a site decoder reads (its header says nothing to Pillow).
   """
   cache = disk_cache()
   if cache is None:
-    if size <= CACHED_MAX_SIZE:
+    if size <= CACHED_MAX_SIZE and not decode:
       return cached_thumbnail(path, mtime_ns, size)
-    return make_thumbnail(path, size)
+    return make_thumbnail(path, size, on_size=on_size)
   file = cache.key(path, mtime_ns, size)
-  hit, data = cache.get(file)
+  hit, data = (False, None) if decode else cache.get(file)
   if hit:
     if isinstance(data, DecodeFailed):
       raise data
     return data
   try:
-    data = make_thumbnail(path, size)
+    data = make_thumbnail(path, size, on_size=on_size)
   except DecodeFailed as e:
     cache.put(file, e)
     raise

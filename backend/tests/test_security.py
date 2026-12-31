@@ -529,6 +529,8 @@ UNAUTHENTICATED_ENDPOINTS = {
   ("ci_trust.py", "token_exchange"),
   # apps get or revoke tokens for the users who allowed them (backend/oauth.py): they authenticate with their secret
   ("oauth.py", "oauth_token"), ("oauth.py", "oauth_revoke"),
+  # it changes nothing: as open as an input's annotations (GET), it checks project.read
+  ("input_annotations.py", "find_annotations"),
   # users waiting for an admin say why they need access: it checks their pending session itself
   ("sign_in.py", "my_access_request"),
   # the CLI sends results, checked by ingest_access: anonymous unless ingest.auth is "token" (see "Known issues" in SECURITY.md)
@@ -580,7 +582,7 @@ UNAUTHENTICATED_ENDPOINTS = {
   # checks the login itself when writing
   ("tuning.py", "groups"),
   # page views: a no-op for signed-out visitors (the web app sends them anyway), checks the login itself
-  ("api.py", "post_project_view"),
+  ("project_lists.py", "post_project_view"),
   # authenticated with the git host's webhook secret (QABOARD_WEBHOOK_SECRET by default)
   ("webhooks.py", "gitlab_webhook"), ("webhooks.py", "github_webhook"), ("webhooks.py", "gitea_webhook"), ("webhooks.py", "bitbucket_webhook"),
   # a new server's first admin: only while it has no accounts, with the setup token from the server's logs (backend/first_admin.py)
@@ -1772,6 +1774,8 @@ PROJECT_CHECKS = {
   "manifest_output", "readable_output", "hidden_refusal",
   # who creates projects (backend/projects.py)
   "check_create",
+  # what POST /annotations/find answers (api/input_annotations.py): require_project_access on the request's project
+  "annotations_found",
   # a project's buckets (api/project_storage.py): project.access for a project's, admins for groups' and everyone's
   "scope_param",
   # people's pages (api/people.py): can('project.read') on each project of what they list, memoized
@@ -1786,7 +1790,7 @@ PROJECT_CHECKS = {
   "read_request",
   # exports made later, and those agents write (api/export_agents.py): read_request again, as who asked (export_jobs.plan_again)
   "plan_again",
-  "get_milestone", "get_collection", "resolved", "managed_account", "check_read_access", "readable_file", "_video_path", "input_path", "github_workflow", "gitlab_project", "jenkins_trigger_access",
+  "get_milestone", "get_collection", "get_annotation_set", "get_annotation", "editable_annotation", "resolved", "managed_account", "check_read_access", "readable_file", "_video_path", "input_path", "github_workflow", "gitlab_project", "jenkins_trigger_access",
 }
 UNCHECKED_PROJECT_ROUTES = {
   # the first admin of a new server saves the recommended projects.* settings: no project yet, the setup token checks
@@ -1818,7 +1822,7 @@ UNCHECKED_PROJECT_ROUTES = {
   # whether actions show in projects' history: it reads no project
   ("audit_log.py", "audit_actions"),
   # featured_projects() lists only the featured projects the user can read
-  ("api.py", "get_site_config"),
+  ("site_config.py", "get_site_config"),
   # users and groups to pick from: it leaves out projects' service accounts, it reads no project
   ("access.py", "directory"),
   # it reads no project: it says which projects the token it mints is restricted to (the service account's)

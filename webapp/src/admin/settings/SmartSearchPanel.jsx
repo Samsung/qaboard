@@ -7,11 +7,12 @@ import styled from "styled-components";
 
 import { errorMessage } from "../../api/http";
 import { toaster } from "../../toaster";
-import { Link } from "../../router";
+import { Link } from "../../routing/router";
 import { Time } from "../../settings/format";
 import { Callout } from "../../components/headings";
 import { smartSearchQuery, retrySmartSearch } from "../api";
 import { JobStatus, jobUrl, number, progressSummary } from "../jobs";
+import { plural_number } from "../../utils/plural";
 
 
 const Panel = styled.div`
@@ -67,7 +68,6 @@ const states = [
 ];
 
 const percent = (part, whole) => whole ? `${Math.round(100 * part / whole)}%` : '';
-const plural = (n, one, many = `${one}s`) => `${number(n)} ${n === 1 ? one : many}`;
 const extensionLabel = extension => extension ? `.${extension}` : 'no extension';
 
 
@@ -85,7 +85,7 @@ const Reason = ({ reason, retry_after_days, onRetry, busy }) => {
       <td className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>
         {reason.final
           ? <Tooltip content="Their file won't turn into an image: the job doesn't try them again, unless runs send a preview of them, or you ask." hoverOpenDelay={300}><span>Not tried again</span></Tooltip>
-          : <>Tried again after {plural(retry_after_days, 'day')}</>}
+          : <>Tried again after {plural_number(retry_after_days, 'day')}</>}
       </td>
       <td style={{ textAlign: 'right' }}>
         {reason.final && <Button size="small" variant="minimal" icon="refresh" text="Try again" onClick={() => onRetry([reason.reason])} loading={busy}/>}
@@ -138,7 +138,7 @@ export const SmartSearchPanel = () => {
   const retry = reasons => {
     setBusy(true);
     retrySmartSearch(queryClient, reasons)
-      .then(answer => toaster.show({ message: `The next runs try ${plural(answer.inputs, 'input')} again`, intent: Intent.SUCCESS, icon: 'tick' }))
+      .then(answer => toaster.show({ message: `The next runs try ${plural_number(answer.inputs, 'input')} again`, intent: Intent.SUCCESS, icon: 'tick' }))
       .catch(error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 10000 }))
       .finally(() => setBusy(false));
   };
@@ -212,7 +212,7 @@ export const SmartSearchPanel = () => {
           {number(stats.indexed.from_files)} from their files, {number(stats.indexed.from_previews)} from previews runs sent.
         </p>}
         {last_done && counts.waiting > 0 && last_done.progress.inputs_indexed > 0 && <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, margin: '6px 0 0' }}>
-          The last run indexed {plural(last_done.progress.inputs_indexed, 'input')}: about {plural(Math.ceil(counts.waiting / (last_done.progress.inputs_indexed + (last_done.progress.inputs_without_image ?? 0))), 'run')} to go at that pace.
+          The last run indexed {plural_number(last_done.progress.inputs_indexed, 'input')}: about {plural_number(Math.ceil(counts.waiting / (last_done.progress.inputs_indexed + (last_done.progress.inputs_without_image ?? 0))), 'run')} to go at that pace.
         </p>}
       </>}
       {covered === 0 && <p className={Classes.TEXT_MUTED} style={{ margin: '10px 0 0' }}>No inputs yet: runs add them.</p>}
@@ -238,7 +238,7 @@ export const SmartSearchPanel = () => {
       </>}
 
       {older_models.length > 0 && <Callout icon="history" title="Embeddings of other models">
-        {older_models.map(m => <div key={m.model}><code>{m.model}</code>: {plural(m.indexed, 'input')}, last <Time iso={m.last_at}/></div>)}
+        {older_models.map(m => <div key={m.model}><code>{m.model}</code>: {plural_number(m.indexed, 'input')}, last <Time iso={m.last_at}/></div>)}
         <div className={Classes.TEXT_MUTED} style={{ marginTop: 4 }}>Unused since the service runs {stats.model}: they stay in the database if you switch back.</div>
       </Callout>}
     </>}

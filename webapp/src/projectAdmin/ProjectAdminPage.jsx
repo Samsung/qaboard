@@ -1,5 +1,5 @@
-// /<project>/admin/<section>: the project's Admin pages besides Access (route_paths.js project_admin)
-import { useSelected } from "../selection";
+// /<project>/admin/<section>: the project's Admin pages besides Access (routing/route_paths.js project_admin)
+import { useSelected } from "../routing/selection";
 import { GatePage } from "./GatePage";
 import { RetentionPage } from "./RetentionPage";
 import { AuditPage } from "./AuditPage";

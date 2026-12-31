@@ -57,13 +57,13 @@ The box above finds in all of them. It also takes a commit hash, a link to a com
 looking at. <kbd>Ctrl</kbd> <kbd>Enter</kbd> (<kbd>⌘</kbd> <kbd>Enter</kbd> on a Mac) adds your pick to
 [the references](/docs/user-guide/comparing-results#several-references), and the picker stays open to add others.
 
-To copy a commit's branch or its id, click the branch icon, or the id, in its row.
+To copy a commit's branch or its id, click the branch icon, or the id, in its row. A reference that is another batch of the new commit doesn't repeat them.
 
 ### The messages above the views {/* #messages */}
 - **What changed, at a glance**: a sentence or two on what got worse or better, where, and whether the average hides it, with
   the run to open first. **Details** has a few more. It's written by rules from the metrics. Filter runs, and it's about those shown:
   a folder of inputs, or one parameter set of a tuning. A project without [key metrics](/docs/computing-quantitative-metrics) doesn't have it. When most runs have settings
-  the reference didn't run, like in a [tuning](/docs/user-guide/tuning), it stays silent: compare them in **Tuning analysis**. Changes within a metric's [tolerance](/docs/computing-quantitative-metrics#tolerance) don't count. It doesn't say whether the change is good enough: that's for you, and for the [quality gate](/docs/user-guide/project-gate).
+  the reference didn't run, like in a [tuning](/docs/user-guide/tuning), it stays silent: compare them in **Tuning analysis**. Changes within a metric's [tolerance](/docs/computing-quantitative-metrics#tolerance) don't count. Runs scored against other [annotations](/docs/batches-running-on-multiple-inputs#annotations) than the reference's are left out: it says how many. It doesn't say whether the change is good enough: that's for you, and for the [quality gate](/docs/user-guide/project-gate).
 - **N failed**: whether they worked in the reference, and the rest of what changed. Click a run's name to open its log.
 - **N runs without all their files**: they [send their files](/docs/storage/uploads) to the server, and some didn't arrive.
   Their cards say how many. Send them with [`qa sync`](/docs/log-from-code#send-later), or run them again.
@@ -83,6 +83,9 @@ on:
 - **You don't see an output you expect?** **Visualizations** has a switch for each, including those hidden by default.
   **Add a visualization** shows more of the runs' files: type a path like `:frame/output.jpg`. To give it to everyone, use **Copy
   for qaboard.yaml** ([try a visualization](/docs/visualizations#try-in-the-web-app)).
+- **What you look at first is at the bottom of the cards?** Drag it up in the list of **Visualizations**, by its handle, or press
+  <kbd>↑</kbd> <kbd>↓</kbd> on the handle. The order is yours, for all the runs of the project, and stays the next time you come.
+  **Default order** goes back to the project's.
 - **A card shows other things than its neighbors?** In some projects, tests say what to show for them. **Each test's own view** turns
   that off.
 - **Runs have a file per stage or per frame?** Pick the one to show in
@@ -91,7 +94,7 @@ on:
   [contact sheet](/docs/user-guide/image-viewer#contact-sheet).
 - **Too many settings on each run?** See [Read configurations](/docs/user-guide/comparing-results#reading-configurations).
 
-**Reset** goes back to the project's defaults.
+**Reset** goes back to the project's defaults, but keeps your order of the visualizations.
 
 ## What needs a look first {/* #order */}
 Runs that need a look come first, in sections you can fold:
@@ -103,7 +106,8 @@ Runs that need a look come first, in sections you can fold:
 3. **Regressed**: a metric got worse. Runs that now miss a goal the reference met come first, then the largest changes.
 4. **Changed**: a metric changed, and the project doesn't say which way is better.
 5. **Improved**, or fixed: the reference's run failed.
-6. **Without a reference run**, or with no metric in common.
+6. **Without a reference run**, or with no metric in common. Runs about a [region redrawn](/docs/user-guide/annotations#redrawn) since the
+   reference are apart, in **Not the same area**, and those scored against other [annotations](/docs/batches-running-on-multiple-inputs#annotations), in **Not the same annotations**.
 7. **Small changes** (within the metric's [tolerance](/docs/computing-quantitative-metrics#tolerance), else 0.2% or less) and
    **Same metrics** start folded, with their count. Their files may still differ:
    each card says whether its images are the same.
@@ -113,7 +117,8 @@ Runs that need a look come first, in sections you can fold:
   caption="A new denoiser, as tiles: first the slanted edge, which now misses its overshoot target, then what regressed, then what improved. Sort and Group are next to the title, the layouts on the right."
 />
 
-Each card says why it's there: *Regressed PSNR -1.8 dB, now misses its target ≥ 30 dB, also worse: Halo +4 pts*. The metrics that count are the
+The metrics on each card are red or green when they changed: hover a change for its value in the metric's unit. Next to them, the card
+says what they don't: *PSNR now misses its target ≥ 30 dB*, *Fixed: failed in main*. The metrics that count are the
 project's [`summary_metrics`](/docs/computing-quantitative-metrics#choosing-the-metrics-shown-by-default), else its main ones.
 
 Next to the view's title:
@@ -145,7 +150,8 @@ The order, the sections and the filters are the same in all of them. Your browse
 **Which image?** All the tiles show the same one: the project's [choice](/docs/visualizations#cover), else the first result by the
 names of the visualizations, not an input, a ground truth, a mask, a debug image or a plot, nor an image that never changes while
 others do. A run that doesn't have it shows the next best one it has, a frame of its video, or its **Input**, paler.
-To see another image, hide the visualizations before it in the [View options](#view-options).
+To see another image, hide the visualizations before it in the [View options](#view-options). When the names
+don't tell which image is best, the first in your order shows.
 
 ### Go from run to run {/* #next-run */}
 Press <kbd>j</kbd> for the next run and <kbd>k</kbd> for the previous one, or use the arrows in the section's header. They
@@ -196,6 +202,8 @@ the same: see [How runs are matched](/docs/user-guide/comparing-results#how-runs
 **Was it flaky?** **attempt 2** means that the run was done again, e.g. after a machine failed. Hover the tag to see how the earlier
 attempts ended and what they measured: it's orange when one failed.
 
+<Shot id="commit/attempt-tag" />
+
 **How did this input do over time?** Hover the run's name and click **Trends**. The name also gives its batch, its input's path and
 its metadata, to copy.
 
@@ -212,6 +220,30 @@ use [**Export**](/docs/user-guide/sharing#exporting-files), next to the view's t
 
 When the runs shown come from several batches or databases, their names start with them: *night › kitti › scenes/0001.png*. You can
 choose in the View options' **Display** section.
+
+### Pipelines {/* #pipelines */}
+Some runs are **pipelines**: they run batches and scripts one after the other, for instance images, then a
+calibration, then an evaluation and a report. Their name ends with *(pipeline)*. They have their own
+metrics, which say [in which section](#order) they are, and they come first in it. Without sections, they're before the other runs.
+
+A pipeline's card shows its **steps** in order. Each step has its status, how long it took and, for a batch, its
+number of runs, how many failed and how many were reused from an earlier time. While the pipeline runs, the card
+follows it. Click a step to see the command it ran; for a batch, **Show its N runs** opens them, in their own batch
+when the pipeline put them there. Below the steps are the pipeline's own metrics and files, like the report it
+made from all the runs.
+
+<Shot
+  id="commit/pipeline"
+  caption="A calibration pipeline: its four steps succeeded. Its metrics and its noise profile are its own, made from all its runs."
+/>
+
+When a step failed, it has a red border: its details say how the command ended, with a button to the pipeline's
+[log](/docs/user-guide/logs), which ends with a summary of the steps. A pipeline that hasn't started yet shows its
+steps as not started. Pipelines your project runs in its own code show the status of each step when the code returns
+it, else whether the pipeline as a whole succeeded. To write pipelines, or find
+what went wrong, see [Pipelines](/docs/pipelines#debug).
+
+<Shot id="commit/pipeline-failed" />
 
 ## Output files {/* #output-files */}
 This view compares every file the runs created with the reference run's. Use it for
@@ -245,8 +277,7 @@ of them: open its diff to see at once the size and hash of every file that chang
 
 ## Artifacts {/* #artifacts */}
 [Artifacts](/docs/storage/artifacts) are the files QA-Board needs to run the commit again: build, models, scripts. Open
-them from the sidebar's **Code** menu, or from **Run tests / tuning**, to check what its runs will use, or why one
-misses a file.
+them from the sidebar's **Code** menu to check what runs started from the web app will use, or why one misses a file.
 
 The view says how many files there are, their size, when they were last saved and by whom, and lists those that differ
 from the reference's. It works like Output files. You can also:

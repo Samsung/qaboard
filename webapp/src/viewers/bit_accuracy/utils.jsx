@@ -1,6 +1,6 @@
 import { Classes, Colors, Button, Icon, PopoverNext, SegmentedControl, Switch, InputGroup, Tooltip } from "@blueprintjs/core";
 
-import { useIsDark } from "../../theme";
+import { useIsDark } from "../../design/theme";
 import { file_states } from "./preview";
 
 
@@ -323,7 +323,7 @@ const BitAccuracyForm = ({ show_all_files, hide_runs_without_files, expand_all, 
   </>
 }
 
-// How the filter reads what people type (match_query in utils.js, on "diff:<path>" or "match:<path>")
+// How the filter reads what people type (match_query in utils/runFilters.js, on "diff:<path>" or "match:<path>")
 const filter_help = <span style={{ display: 'block', maxWidth: 340 }}>
   Words match parts of the files' paths, all of them must match (regular expressions work).
   Add <code>diff:</code> to keep only the files that differ from the reference (e.g. <code>diff:png</code>),

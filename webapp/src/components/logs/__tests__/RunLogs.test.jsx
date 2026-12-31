@@ -73,8 +73,6 @@ describe('RunLogs', () => {
     renderRun()
     expect(screen.getByText('scenes/indoor/sequence_7.mp4')).toBeInTheDocument()
     expect(screen.getByText('lr=0.1 · base · isp.denoise: 0.8')).toBeInTheDocument()
-    // the configuration tags are only rendered for expanded runs
-    expect(screen.queryByText('Configuration')).toBeNull()
     expect(screen.getByLabelText('Open the output directory')).toHaveAttribute('href', '/s/out/7/') // the file browser, even if the folder is missing
   })
 
@@ -129,12 +127,10 @@ describe('RunLogs', () => {
     expect(screen.getByText('Redo')).toBeInTheDocument()
   })
 
-  it('shows the full configuration with the logs', async () => {
-    renderRun({ expanded: true })
-    // on demand: the row says it already
-    expect(screen.queryByText('base', { selector: '.bp6-tag *' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Configuration' }))
-    expect(screen.getByText('base', { selector: '.bp6-tag *' })).toBeInTheDocument()
+  it("shows the logs, without saying the row's input and configuration again", async () => {
+    renderRun({ expanded: true, output: { ...output, test_input_database: '/db' } })
+    expect(screen.queryByText('Configuration')).toBeNull()
+    expect(screen.queryByText('/db/scenes/indoor/sequence_7.mp4')).toBeNull()
     expect(screen.getByLabelText('Download')).toHaveAttribute('href', '/s/out/7/log.txt')
     await waitFor(() => expect(fetch).toHaveBeenCalledWith('/s/out/7/log.dask.txt', expect.anything()))
     await screen.findByText('No log.txt')

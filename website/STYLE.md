@@ -109,7 +109,7 @@ Name things the way the web app does, and the same way every time.
 | self-hosted | on-prem | |
 
 **UI labels** are written exactly as the app shows them, in bold. The source of truth is the code
-(`webapp/src/AppSider.jsx` for the sidebar).
+(`webapp/src/sider/AppSider.jsx` for the sidebar).
 
 - Commit page sections and views: **Metrics** (**Summary**, **Metrics table**, **Metrics diff**), **Outputs**
   (**Visualizations**, **Output Files**, **Logs**), **Source** (**Artifacts & Configs**, **Code**), **Tuning**

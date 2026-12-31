@@ -52,8 +52,8 @@ The extension picks the viewer. Set `type` when it doesn't say, e.g. `type: 6dof
 
 | Files | `type` | Viewer | In the user guide |
 |---|---|---|---|
-| *.png*, *.jpg*, *.jpeg*, *.bmp*, *.tif*, *.tiff*, *.pdf* | `image/*` | **Image**: side by side, wipe, difference, pixel values | [The image viewer](/docs/user-guide/image-viewer) |
-| *.raw*, *.dng*, *.hex* | `image/*` | **Image**, if the image server reads these raw formats (not included) | [The image viewer](/docs/user-guide/image-viewer) |
+| *.png*, *.jpg*, *.jpeg*, *.bmp*, *.avif*, *.tif*, *.tiff*, *.pdf* | `image/*` | **Image**: side by side, wipe, difference, pixel values | [The image viewer](/docs/user-guide/image-viewer) |
+| *.raw*, *.dng*, *.hex* | `image/*` | **Image**, if the image server reads these raw formats (not included). Else *.raw* files open as binary files | [The image viewer](/docs/user-guide/image-viewer) |
 | *.mp4*, *.webm*, *.mov*, *.mkv*..., animated *.webp* and *.gif* | `video/*` | **Video**: in sync, frame by frame | [The video viewer](/docs/user-guide/video-viewer) |
 | *.plotly.json*, *.plotly.html* | `plotly/json`, `plotly/html` | **Plot**, on the same axes or side by side | [Plots](/docs/user-guide/other-viewers#plots) |
 | *.csv*, *.tsv*, *.xvg* | `csv` | **Curves or table**: signals on the reference's axes, or rows matched with its rows | [CSV files and tables](/docs/user-guide/other-viewers#csv) |
@@ -69,6 +69,7 @@ The extension picks the viewer. Set `type` when it doesn't say, e.g. `type: 6dof
 | *.npy*, *.npz*, *.nc*, *.fits*, *.tif* with floats or elevations | `field` | **Field of numbers**: the values as colors, the same as the reference's, and their difference in their own unit | [Fields](/docs/user-guide/other-viewers#fields) |
 | *.nii*, *.mrc*, *.map*, gzipped too | `volume` | **Volume**: slices of a 3D scan or map, with the reference's, label maps and a ground truth | [Volumes](/docs/user-guide/other-viewers#volumes) |
 | *.tum*, others with the `type` | `6dof/txt` | **6DoF trajectory**, with the reference's and the ground truth | [Trajectories](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
+| *.bin*, *.dat*, and any file that isn't text | `binary` | **Binary file**: what it may be, and what changed. Matrices as images, arrays of structs as tables, bytes | [Binary files](/docs/user-guide/other-viewers#binary-files) |
 | any | `pointcloud/txt` | A time-of-flight camera's frames: point clouds and depth maps (legacy layout) | |
 | anything else: *.txt*, *.json*, *.log*... | `text` | **Text**, diffed with the reference's | [Text](/docs/user-guide/other-viewers#text) |
 
@@ -79,7 +80,8 @@ What each viewer reads (video codecs, point cloud formats, volumes' data types, 
 With a `type` that no viewer knows, cards say so instead of showing the file: `qa doctor` lists those, with the closest name.
 
 ## Show several files, hide the debug ones {/* #hidden-by-default */}
-Cards show the visualizations in the order of the list. Those with `default_hidden: true` start hidden: people turn
+Cards show the visualizations in the order of the list, unless people choose
+[their own](/docs/user-guide/commit-page#view-options). Those with `default_hidden: true` start hidden: people turn
 them on in the **View options**, or from a card that shows nothing else, which says they're hidden. Hide the debug
 plots and the large files.
 
@@ -124,7 +126,8 @@ matters, give it `default_hidden: true` too: it stays out of the cards.
 ## Show each test what matters for it {/* #per-test-views */}
 A batch often mixes tests that each have their own thing to look at: a histogram for one, a debug image for another,
 the profile across an edge for a third. A run can say what its card opens on, with a `view` mapping. It goes in the
-batch's configurations, or in the [input's metadata](/docs/metadata-integration-external-databases):
+batch's configurations, in the [input's metadata](/docs/metadata-integration-external-databases), or in the `params` your
+`run()` returns, for what only your code knows:
 
 ```yaml title="qa/batches.yaml"
 histograms:
@@ -176,7 +179,9 @@ defaults, like before.
 | `images.target` | The same values, as the [target](/docs/user-guide/image-viewer#compare-both-with-a-target): the image and its reference are both compared with it, and the images open on their **Difference** unless `mode` says otherwise. It wins over `compare`. |
 | `images.diff` | The settings of the [difference](/docs/user-guide/image-viewer#the-difference) until people change them: `method` (`perceptual`, `deltaE`, `absolute`, `signed` or `exact`), its `max` (perceptual: a fraction, like `0.05`; deltaE) or `gain` (absolute, signed), `scale` (`linear` or `log`) and `aggregation` (`max`, `rms` or `mean`: what a point shows when zoomed out, for `absolute`). Given whole: the last `diff` replaces the others. |
 | `images.analysis` | Opens the analysis panel under the run's images, on `histogram`, `profiles` (rows and columns) or `stats`. |
+| `images.annotations` | The sets of [annotations](/docs/user-guide/annotations#layers) the run's images open with, besides those the run used, e.g. the ground truth: a list like `[labels/road-users]`. `false`: none, not even those it used. |
 | `images.roi` | [Regions of interest](#regions-of-interest). A `roi` key next to `view` does the same. |
+| `videos.first_frame`, `videos.frame_step` | How the frames of the run's videos are [numbered](/docs/viewers#frame-numbers), e.g. from 1200 for a clip cut from a recording. |
 
 - **Image options are for all the run's images**, not for one visualization: they also apply to an image opened from
   the **Output files**.
@@ -184,10 +189,11 @@ defaults, like before.
   [data folder](/docs/backend-admin/storage#data-folders), like in the viewer's
   [**vs** menu](/docs/user-guide/image-viewer#compare-with-another-file-of-the-run). When a run doesn't have the file
   asked for, its viewer says so and compares with the reference. Values the viewer doesn't know are ignored.
-- **When several apply**, the input's metadata comes first, then the configurations in order: the last one wins, key
-  by key, and lists of regions add up.
+- **When several apply**, the input's metadata comes first, then the configurations in order, then what `run()` returned: the
+  last one wins, key by key, and lists of regions add up.
 - **People keep the last word.** What they turn on or off in the **View options** applies to all runs, and
-  **Each test's own view**, there, turns off what runs ask for: every run then shows the project's defaults.
+  **Each test's own view**, there, turns off what runs ask for: every run then shows the project's defaults. The numbers of the
+  videos' frames stay: they are facts, not a way to show them.
 - **In a configuration, `view` is part of the run's configuration**, like any mapping: your code gets it as
   `context.params['view']`, and a batch with another `view` makes new runs. The web app doesn't show it in the
   runs' configuration tags, and ignores it when it matches runs with the reference's. A `view` that isn't a mapping,
@@ -270,12 +276,18 @@ With regular expressions:
 
 ## Preset regions of interest {/* #regions-of-interest */}
 The image and video viewers show thumbnails of regions of interest above the images, to jump to the details that
-matter: your presets, and the regions where the images differ most. The viewer opens on the first preset.
+matter: your presets, and the regions where the images differ most. The viewer opens on the first preset, unless the run logged boxes or is about
+an annotation: presets are then one click away, in **Layers**.
 
 <Shot
   id="commit/auto-roi"
   caption="The input's preset regions, and below them the regions where the server finds that the images differ most."
 />
+
+:::tip[Presets, or annotations?]
+Presets come with your code and its configuration, for each run. For regions that people draw, describe and change in the web app, use
+[annotations](/docs/user-guide/annotations): they need no new run to show.
+:::
 
 Presets are a list of regions under the key `roi` (or `view.images.roi`, with the rest of the run's
 [own view](#per-test-views)). Each run gets its own, from two places:
@@ -328,6 +340,7 @@ With `qa run`, give the mapping as JSON: `qa --config base --config '{"roi": [{"
 | `x`, `y` | The region's top-left corner, in pixels from the image's top-left corner. |
 | `w`, `h` | Its width and height, in pixels. |
 | `label` | Optional: its name, on its thumbnail and its outline. |
+| `description` | Optional: why it's there and what to look at, shown when people point at it. |
 | `color` | Optional: the color of its outline, as in CSS (`orange`, `#f5498b`). |
 | `image_width`, `image_height` | Optional: the size of the image the region was drawn on, when it's not the image shown. |
 
@@ -346,7 +359,7 @@ Regions of sounds have a `start` and an `end`, in seconds, instead of `x`, `y`, 
 [moments to listen to](/docs/viewers#audio-regions).
 
 ### Write presets from the web app {/* #copy-a-region */}
-Zoom on what you want to keep, then pick **Copy the view as a region** in the regions menu. You get the size of the
+Zoom on what you want to keep, then pick **Copy the view as a region** in **Layers**. You get the size of the
 image and the region's line:
 
 ```yaml

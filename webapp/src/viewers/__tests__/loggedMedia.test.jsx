@@ -14,6 +14,7 @@ import { MediaContext } from '../media/context';
 import { fullscreenWhenThere } from '../media/fullscreen';
 import { OutputViewer } from '../OutputViewer';
 import { usePrefsStore } from '../../stores/prefs';
+import { history } from '../../routing/router';
 import { renderWithProviders } from '../../test-utils';
 
 // keys.jsx loads these views lazily: we load them once here, so that findBy* waits for them to render, not for a busy
@@ -304,7 +305,7 @@ describe('LoggedMedia: images and boxes', () => {
   });
 
   it('keeps the label 0 in the legend', () => {
-    renderPlain(<BoxControls items={[{ boxes: [{ x: 0, y: 0, w: 1, h: 1, label: 0 }, { x: 0, y: 0, w: 1, h: 1, label: 1 }] }]} filters={{ hidden: new Set(), min_score: 0 }} onChange={() => {}}/>);
+    renderPlain(<BoxControls items_new={[{ boxes: [{ x: 0, y: 0, w: 1, h: 1, label: 0 }, { x: 0, y: 0, w: 1, h: 1, label: 1 }] }]} filters={{ hidden: new Set(), min_score: 0 }}/>);
     expect(within(screen.getByLabelText('Labels')).getByText('0')).toBeInTheDocument();
     expect(within(screen.getByLabelText('Labels')).getByText('1')).toBeInTheDocument();
   });
@@ -322,7 +323,51 @@ describe('LoggedMedia: images and boxes', () => {
     expect(within(within(section).getByRole('group', { name: 'Labels' })).getByRole('button', { name: 'dog' })).toHaveAttribute('aria-pressed', 'false');
     // now they differ: on each image
     expect(within(section).queryByTestId('box-count')).not.toBeInTheDocument();
-    expect(within(section).getAllByTestId('box-badge').map(badge => badge.textContent.trim())).toEqual(['1/2 ▢', '2 ▢']);
+    expect(within(section).getAllByTestId('box-badge').map(badge => badge.textContent.trim())).toEqual(['1 hidden', '2 ▢']);
+  });
+
+  it("says what people hid where the boxes would be, for all the runs, and shows it again", async () => {
+    const box = (label, x, score) => ({ x, y: 0, w: 1, h: 1, label, score });
+    lines('hid-new', [{ ...image(0, 0, 'a'), boxes: [box('cat', 0, 0.9), box('dog', 2, 0.3)] }]);
+    lines('hid-ref', [{ ...image(0, 0, 'a'), boxes: [box('cat', 1, 0.8)] }]);
+    // turned off in the image viewer of another run
+    usePrefsStore.getState().setImageLayers('p', { 'logged-ref': { on: false, name: 'Boxes of main' }, 'label:dog': { on: false, name: 'dog' } });
+    renderDirs('hid-new', 'hid-ref', { project: 'p' });
+    await screen.findByTestId('logged-media');
+    const section = key('val/samples');
+    expect(within(section).getByRole('status')).toHaveTextContent('Hidden: Boxes of reference (1) · dog (1)');
+    const badges = within(section).getAllByTestId('box-badge');
+    expect(badges.map(badge => badge.textContent.trim())).toEqual(['1 hidden', '1 hidden']);
+    fireEvent.click(badges[1]);
+    expect(within(section).queryByRole('status')).toBeNull();
+    expect(usePrefsStore.getState().imageLayers).toEqual({});
+    // the lowest score too is for all the runs
+    fireEvent.click(within(within(section).getByRole('group', { name: 'Labels' })).getByRole('button', { name: 'cat' }));
+    expect(usePrefsStore.getState().imageLayers.p).toEqual({ 'label:cat': { on: false, name: 'cat' } });
+  });
+
+  it('says how many sets of annotations the input has, and draws those people turn on', async () => {
+    const box = (id, set_id, x) => ({ id, set_id, labels: ['car'], region: { type: 'bbox', x, y: 0, w: 20, h: 10, image_width: 40, image_height: 40 } });
+    const annotated = { test_input_public_id: 'streetstreetstre', test_input_path: 'night.jpg', test_input_database: '/data/street' };
+    files['/api/v1/inputs/annotated'] = JSON.stringify({ inputs: [annotated.test_input_public_id] });
+    files[`/api/v1/inputs/${annotated.test_input_public_id}/annotations`] = JSON.stringify({
+      sets: [{ id: 1, name: 'truth/objects', color: '#ff0000' }, { id: 2, name: 'review' }], annotations: [box(1, 1, 0), box(2, 1, 20), box(3, 2, 0)],
+    });
+    // the images are 4x4: the annotations are in the pixels of the input
+    render({ output_new: { ...output_new, ...annotated }, output_ref: { ...output_ref, ...annotated } });
+    const drawn = () => [...key('val/samples').querySelectorAll('.qa-media-annotations rect')].map(e => ['x', 'width', 'stroke', 'stroke-dasharray'].map(name => e.getAttribute(name)));
+    fireEvent.click(await screen.findByRole('button', { name: '2 sets of annotations' }));
+    expect(drawn()).toEqual([]);
+    fireEvent.click(await screen.findByRole('checkbox', { name: /truth\/objects/ }));
+    expect(screen.getByRole('button', { name: '1 of 2 sets of annotations' })).toBeInTheDocument();
+    // on the 2 images, and the reference's
+    expect(drawn()).toHaveLength(8);
+    expect(drawn().slice(0, 2)).toEqual([['0', '2', '#ff0000', '3 2.5'], ['2', '2', '#ff0000', '3 2.5']]);
+    // to add some: where people draw them
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Annotate this input' }));
+    expect(`${history.location.pathname}${history.location.search}`).toBe('/p/inputs?input=night.jpg&in=/data/street');
+    // for all the runs, in the image viewer too
+    expect(usePrefsStore.getState().imageLayers.p).toEqual({ 'set:1': { on: true, name: 'truth/objects' } });
   });
 
   it('opens an image under the row of its sample, and brings it into view', async () => {

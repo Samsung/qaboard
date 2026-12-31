@@ -13,7 +13,8 @@ for SHOTS_ONLY, tapes/record.py --only and publish.py --only. Prints nothing whe
 - webapp/**, docs-media/shots/lib/**, the shots' config and packages: every still and clip (the areas of the specs);
   the tapes record terminals, not the web app. docs-media/fonts.conf: every shot (*)
 - docs-media/shots/<area>.spec.ts: <area>/*; docs-media/shots/templates/<subject>.html: */<subject>
-- what specs create on the stack before capturing: docs-media/demo/training_runs.py (runs/*), webapp_runs.py (tuning/*)
+- what specs create on the stack before capturing: docs-media/demo/training_runs.py (runs/*), webapp_runs.py (tuning/*),
+  annotated_photos.py and street/ (the shots of annotations.spec.ts, in the areas inputs and commit)
 - examples/<project>/**: the project's shots (shots.yaml), which need a reseed
 - docs-media/tapes/<area>-<subject>.tape: <area>/<subject>; tapes/_settings.tape or tapes/record.py: every tape
 - what the quickstarts' tapes start: deployments/quickstart/** (quickstart/compose), charts/qaboard/** (quickstart/kind),
@@ -33,7 +34,10 @@ AREAS = ["quickstart", "cli", "ci", "projects", "commits", "integrations", "comm
          "whats-new", "auth", "landing", "activity", "storage", "account", "access", "project-admin", "admin", "runs",
          "inputs"]
 # What specs create on the restored stack before capturing, besides the stories (docs-media/demo/)
-DEMO_STATE = {r"^docs-media/demo/training_runs\.py$": "runs/*", r"^docs-media/demo/webapp_runs\.py$": "tuning/*"}
+ANNOTATIONS = ["commit/export-collection", "commit/image-layers", "commit/image-layers-menu", "commit/region-runs",
+               "inputs/annotate", "inputs/annotated-inputs", "inputs/collection-of-regions"]
+DEMO_STATE = {r"^docs-media/demo/training_runs\.py$": ["runs/*"], r"^docs-media/demo/webapp_runs\.py$": ["tuning/*"],
+              r"^docs-media/(demo/annotated_photos\.py|demo/street/.*|shots/annotations\.spec\.ts)$": ANNOTATIONS}
 # What the quickstarts' tapes start
 QUICKSTARTS = {r"^deployments/quickstart/": "quickstart/compose", r"^charts/qaboard/": "quickstart/kind",
                r"^docs-media/demo-data/": "quickstart/*"}
@@ -53,13 +57,15 @@ def affected(files: list[str]) -> list[str]:
     shots = yaml.safe_load((DOCS_MEDIA / "shots.yaml").read_text()).get("shots", [])
     tapes = [tape_id(p.stem) for p in (DOCS_MEDIA / "tapes").glob("*.tape") if not p.name.startswith("_")]
     globs: set[str] = set()
-    specs = sorted(f"{p.name.removesuffix('.spec.ts')}/*" for p in (DOCS_MEDIA / "shots").glob("*.spec.ts"))
+    # one spec per area, but annotations.spec.ts
+    specs = sorted(f"{p.name.removesuffix('.spec.ts')}/*" for p in (DOCS_MEDIA / "shots").glob("*.spec.ts")
+                   if p.name != "annotations.spec.ts")
     for f in files:
         if any(re.search(pattern, f) for pattern in EVERYTHING):
             return ["*"]
         if any(re.search(pattern, f) for pattern in WEB):
             globs.update(specs)
-        if m := re.match(r"^docs-media/shots/([a-z0-9-]+)\.spec\.ts$", f):
+        if (m := re.match(r"^docs-media/shots/([a-z0-9-]+)\.spec\.ts$", f)) and m.group(1) != "annotations":
             globs.add(f"{m.group(1)}/*")
         elif m := re.match(r"^docs-media/shots/templates/([a-z0-9-]+)\.html$", f):
             globs.update(s["id"] for s in shots if s["id"].split("/")[1] == m.group(1))
@@ -71,7 +77,7 @@ def affected(files: list[str]) -> list[str]:
         elif f in ("docs-media/tapes/_settings.tape", "docs-media/tapes/record.py"):
             globs.update(t for t in tapes if t)
         globs.update(shot for pattern, shot in QUICKSTARTS.items() if re.search(pattern, f))
-        globs.update(shot for pattern, shot in DEMO_STATE.items() if re.search(pattern, f))
+        globs.update(shot for pattern, state in DEMO_STATE.items() if re.search(pattern, f) for shot in state)
     return sorted(globs)
 
 

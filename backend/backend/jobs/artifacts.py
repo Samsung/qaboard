@@ -18,7 +18,7 @@ from sqlalchemy import func, or_, and_, text
 from sqlalchemy.orm.attributes import flag_modified
 
 from .. import retention
-from ..database import db_session, end_transaction
+from ..database import condition, db_session, end_transaction
 from ..models import Project, CiCommit, Batch, Output
 from ..durations import parse_time
 from . import params as p
@@ -176,7 +176,7 @@ class DeleteArtifacts:
         break
       last_id = commits[-1].id
       busy = {commit_id for (commit_id,) in db_session.query(Batch.ci_commit_id).join(Output, Output.batch_id == Batch.id)
-              .filter(Batch.ci_commit_id.in_([c.id for c in commits]), Output.is_pending).distinct()}
+              .filter(Batch.ci_commit_id.in_([c.id for c in commits]), condition(Output.is_pending)).distinct()}
       for commit in commits:
         end_transaction(db_session)  # deleting the files of each can take minutes
         if report.should_stop():

@@ -6,10 +6,12 @@ import { queryOptions } from "@tanstack/react-query";
 import { DateTime } from "luxon";
 
 import { http } from "../api/http";
-import { misses_targets, missed_text } from "../missed";
+import { misses_targets, missed_text } from "../metrics/missed";
 import { commitQuery } from "../api/queries";
-import { path_segment, stringify_query, show_reference, add_reference, is_default_name, other_refs_to_query } from "../selection";
-import { pretty_label, match_query } from "../utils";
+import { path_segment, stringify_query, other_refs_to_query } from "../routing/selection";
+import { show_reference, add_reference, is_default_name } from "../comparison/references";
+import { pretty_label } from "../utils/batchName";
+import { match_query } from "../utils/runFilters";
 import { ref, REF_PATTERN, parse_ref } from '../publicIds';
 import { toRelative } from '../utils/dates';
 
@@ -149,14 +151,14 @@ export const comparison_sides = comparison => {
   ];
 };
 
-// A milestone as a side of the comparison (src/selection.js)
+// A milestone as a side of the comparison (src/routing/selection.js)
 export const milestone_side = m => ({ project: results_project(m), commit_id: m.commit, batch: m.batch || 'default', filter: m.filter ?? '' });
 
 // The same results as a reference? Its commit id may be short.
 export const is_milestone_side = (m, side) => !!side && results_project(m) === side.project && same_commit(m.commit, side.commit_id)
   && (m.batch || 'default') === (side.batch || 'default') && (m.filter ?? '') === (side.filter ?? '');
 
-// What to change in the selection (src/selection.js) to show a milestone as the new or the reference results.
+// What to change in the selection (src/routing/selection.js) to show a milestone as the new or the reference results.
 // `selected`: the selection, with its `references`. Without it, we only change the commit, batch, filter and project.
 // - A milestone already among the references is shown: we don't add it twice.
 // - The results it replaces may have a name users gave them: it said what those were, the milestone has its own name.

@@ -694,7 +694,7 @@ def test_who_may_ask_agents_for_parameters(team, client, make_client, fake_redis
   assert report_params(client, other, request, status="done", answer=DESCRIBED).get_json()["stop"] is True
   assert ask_params(team['bob'])["pending"]["status"] == "running"
   # who asked must still be allowed when an agent takes it
-  from backend import db_session
+  from backend.database import db_session
   from backend.models import RoleGrant
   ask_params(team['bob'], name="others")
   RoleGrant.query.filter(RoleGrant.subject_id == team['ids']['bob'], RoleGrant.subject_type == 'user').delete()
@@ -750,7 +750,8 @@ def test_questions_about_parameters_end_by_themselves(team, client, make_client,
 
 
 def test_tokens_that_described_parameters_are_cleaned_up(team, client, make_client, fake_redis):
-  from backend import db_session, tokens
+  from backend import tokens
+  from backend.database import db_session
   from backend.models import Token
   headers, _ = agent_for(team['alice'], PROJECT, make_client)
   claim(client, headers, params=True)

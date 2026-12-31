@@ -35,6 +35,20 @@ describe('run_view', () => {
     expect(has_run_view({ configurations: [{ view: { images: { target: 'input' } } }] })).toBe(true);
   });
 
+  it('takes last what run() found out, like where a clip starts', () => {
+    const configurations = [{ view: { videos: { first_frame: 100, frame_step: 2 } } }];
+    expect(run_view({ configurations, data: { params: { view: { videos: { first_frame: 1200 } } } } }).videos).toEqual({ first_frame: 1200, frame_step: 2 });
+    // all the parameters returned, the configuration's view with them
+    const view = { images: { roi: [{ x: 0, y: 0, w: 1, h: 1 }] } };
+    expect(run_view({ configurations: [{ view }], data: { params: { view, gain: 2 } } }).images.roi).toHaveLength(1);
+    expect(run_view({ data: { params: { view: 'left' } } })).toEqual({ images: { roi: [] } });
+  });
+
+  it("the numbers of the videos' frames aren't a view people can turn off", () => {
+    expect(has_run_view({ configurations: [{ view: { videos: { first_frame: 1200, frame_step: 2 } } }] })).toBe(false);
+    expect(has_run_view({ configurations: [{ view: { videos: { first_frame: 1200, mode: 'wipe' } } }] })).toBe(true);
+  });
+
   it('is empty for runs that ask nothing, and regions alone are not a view', () => {
     expect(run_view({ configurations: ['base'] })).toEqual({ images: { roi: [] } });
     expect(run_view(undefined).images.roi).toEqual([]);

@@ -2,7 +2,7 @@
 // without being asked. { not_events: [paths], reads_events: we don't know yet }
 import { useQueries } from "@tanstack/react-query";
 
-import { is_running } from "../runStatus";
+import { is_running } from "../runs/runStatus";
 import { fileQuery } from "../api/queries";
 import { run_file_url } from "../utils/paths";
 import { config_visualizations } from "./controls";

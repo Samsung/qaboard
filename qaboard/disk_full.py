@@ -22,8 +22,9 @@ import datetime
 import threading
 from contextlib import contextmanager
 
+from click._compat import isatty
+
 from .notify import is_nested, off_values
-from .utils import isatty
 
 logger = logging.getLogger(__name__)
 

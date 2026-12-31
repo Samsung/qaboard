@@ -2,14 +2,14 @@
 // - run cards: goes to the card (viewers/runCards.js)
 // - tables, and layouts that open the run pane: opens that run once the pane is open, else moves the focus, for Enter
 import { useEffect, useEffectEvent } from "react";
-import { Classes } from "@blueprintjs/core";
 
-import { focusCursor, goToRun, moveCursor, run_element, stepRun, useCurrentRunStore } from "../currentRun";
+import { focusCursor, goToRun, moveCursor, run_element, stepRun, useCurrentRunStore } from "../routing/currentRun";
 import { is_typing } from "../components/HelpSheet";
 import { focused_section, stepCard } from "../viewers/runCards";
+import { shown_sections, start_of, toggle_of } from "./sectionElements";
+import { modal_open } from "../utils/keyboard";
 
 const steps = { j: 1, k: -1 };
-const modal_open = () => !!document.fullscreenElement || !!document.querySelector(`.${Classes.DIALOG}, .${Classes.DRAWER}, [aria-modal="true"]`);
 
 // Not while people type, nor in dialogs. Viewers that use the key (k plays a video) prevent the browser's default
 export const run_step = event => {
@@ -21,30 +21,30 @@ export const run_step = event => {
 
 // In tiles and rows many sections are on the screen at once, and people are at a run: the one with the focus, or open.
 // Not once they scrolled away from it.
-const section_of_run = top => {
+const section_of_run = (sections, top) => {
   const at = document.activeElement?.closest('[data-run]') ?? run_element(useCurrentRunStore.getState().run);
-  if (!at?.closest('[data-runs-layout]')) return null;
+  if (!at?.closest('[data-runs-layout]')) return -1;
   const { top: start, bottom } = at.getBoundingClientRect();
-  return bottom > top && start < window.innerHeight ? at.closest('.qa-runs-section') : null;
+  return bottom > top && start < window.innerHeight ? sections.findIndex(({ runs }) => runs.includes(at)) : -1;
 };
 
 // The section after or before the one people went to, else the one at the top of the page: the last sections can't
 // always get there
 const section_to = (by, top) => {
-  const sections = [...document.querySelectorAll('.qa-runs-section')];
-  const focused = sections.indexOf(focused_section(top));
+  const sections = shown_sections();
+  const focused = focused_section(sections, top);
   if (focused >= 0) return sections[focused + by];
-  const own = sections.indexOf(section_of_run(top));
+  const own = section_of_run(sections, top);
   if (own >= 0) return sections[by > 0 ? own + 1 : own];
-  const tops = sections.map(section => section.getBoundingClientRect().top - top);
+  const tops = sections.map(section => start_of(section) - top);
   return by > 0 ? sections[tops.findIndex(at => at > 4)] : sections[tops.findLastIndex(at => at < -4)];
 };
 export const stepSection = (by, top = 0) => {
   const section = section_to(by, top);
   if (!section) return;
-  window.scrollBy({ top: section.getBoundingClientRect().top - top, behavior: 'instant' });
+  window.scrollBy({ top: start_of(section) - top, behavior: 'instant' });
   // Enter unfolds it, j goes to its first run
-  section.querySelector('.qa-runs-section-toggle')?.focus({ preventScroll: true });
+  toggle_of(section)?.focus({ preventScroll: true, focusVisible: true });
 };
 
 // cards: whether the view shows run cards. enabled: whether it shows runs. top: where the page's fixed headers end

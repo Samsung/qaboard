@@ -13,16 +13,16 @@ import {
   Tag,
 } from "@blueprintjs/core";
 import { http, errorMessage, reason_messages } from "../../api/http";
-import { userQuery, logged_out_user, setUser } from "../../api/queries";
-import { useSiteConfig } from "../../hooks";
+import { userQuery, logged_out_user, setUser, forgetProjects } from "../../api/queries";
+import { useSiteConfig } from "../../hooks/server";
 import { loginUrl } from "../../login/api";
 import { requestLogin } from "./login";
 import { pendingRequestsQuery } from "../../admin/api";
-import { history } from "../../router";
+import { history } from "../../routing/router";
 import { toaster } from "./../../toaster"
 import { Avatar, userAvatarUrl } from '../avatars';
 import { colors, spacing, typography, borders, shadows, transitions } from '../../design/tokens';
-import { NavDisclosure, NavItem, NavPanelList } from '../SiderNav';
+import { NavDisclosure, NavItem, NavPanelList } from '../../sider/SiderNav';
 import { person_url } from "../../people/api";
 
 // Modern styled components for user menu  
@@ -166,6 +166,7 @@ export const useSignOut = ({ onLeave } = {}) => {
     queryClient.setQueryData(userQuery.queryKey, logged_out_user);
     if (login_type === "SAML") {
       onLeave?.();
+      forgetProjects(queryClient);
       toaster.show({ message: `Goodbye, ${display_name}`, intent: Intent.WARNING, timeout: 3000 });
       window.location.href = '/api/auth/saml20/login/?slo';
       return;

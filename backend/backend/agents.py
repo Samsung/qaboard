@@ -344,7 +344,7 @@ def repository_of(ci_commit) -> dict:
 
 def create_request(ci_commit, batch, data: dict, user, command_id: str):
   """The request of a batch, waiting for an agent, in the session: the caller commits"""
-  from backend import db_session
+  from backend.database import db_session
   from .models import BatchRequest
   from .api.tuning import selected_batches
   names, _ = selected_batches(data)
@@ -395,7 +395,7 @@ def is_optimization(request) -> bool:
 
 def _update_submission(request, **fields):
   """What people see of the request: the batch's submission"""
-  from backend import db_session
+  from backend.database import db_session
   from sqlalchemy.orm.attributes import flag_modified
   from .models import Batch
   batch = db_session.get(Batch, request.batch_id)
@@ -416,7 +416,7 @@ def end(request, status: str, message: Optional[str] = None, exit_code: Optional
                      **({"error": message} if message else {}), **({"exit_code": exit_code} if exit_code is not None else {}))
   # (`qa optimize` waits for its runs: nothing goes on after it)
   if status != DONE or is_optimization(request):
-    from backend import db_session
+    from backend.database import db_session
     from . import tokens as tokens_lib
     db_session.commit()
     tokens_lib.revoke_batch_tokens([request.id], reason=f"its request {status}")
@@ -444,7 +444,7 @@ def log_of(request_id: str):
 
 def wait_minutes(project_id: str) -> int:
   """How long the project's batches wait while no agent can take them: what its owners set, else the server's. 0: forever"""
-  from backend import db_session
+  from backend.database import db_session
   from .project_settings import agents_settings
   from .settings import setting
   own = (agents_settings(db_session, project_id) or {}).get('wait_minutes')
@@ -461,7 +461,7 @@ def said(minutes: int) -> str:
 
 def _end_if(request, still: Sequence, status: str, message: str) -> bool:
   """Ends the request unless an agent or another process changed it meanwhile (`still`: what must be true): whether it did"""
-  from backend import db_session
+  from backend.database import db_session
   from .models import BatchRequest
   # the row is locked until end() commits: an agent that claims it then sees it ended
   if not BatchRequest.query.filter(BatchRequest.id == request.id, *still).update({"status": status}, synchronize_session=False):
@@ -477,7 +477,7 @@ def expire_stale(now: Optional[datetime.datetime] = None) -> List[str]:
   their agent went silent. Called by the jobs worker, since there may be no agent left to ask, and when agents ask.
   Returns the ids of those that expired, for tell_expired. Commits.
   """
-  from backend import db_session
+  from backend.database import db_session
   from .audit import system_audit
   from .models import BatchRequest
   now = now or utcnow()
@@ -518,7 +518,7 @@ def expire_stale(now: Optional[datetime.datetime] = None) -> List[str]:
 
 def tell_expired(request_ids: Sequence[str]):
   """Emails who started these batches that they never ran. It takes seconds: not in a request"""
-  from backend import db_session
+  from backend.database import db_session
   from .notifications.batches import notify_expired
   for request_id in request_ids:
     try:
@@ -531,7 +531,7 @@ def tell_expired(request_ids: Sequence[str]):
 
 def requester_may_still(request) -> Optional[str]:
   """Why who asked can't start batches in the project anymore, or None"""
-  from backend import db_session
+  from backend.database import db_session
   from .models import User
   from .access import authorize
   from .actor import Actor
@@ -551,7 +551,7 @@ def claim(token, info: dict, others: Sequence[Callable] = (), first: Sequence[Ca
   exports to write in its folders). They're called as `claims(token, info, now)`, and commit. None when
   there is nothing to do. Commits.
   """
-  from backend import db_session
+  from backend.database import db_session
   from . import background
   global _expired_at
   now = utcnow()
@@ -574,7 +574,7 @@ def claim(token, info: dict, others: Sequence[Callable] = (), first: Sequence[Ca
 
 def claim_batch(token, now: datetime.datetime) -> Optional[dict]:
   """The oldest batch request waiting that the agent's token covers, claimed for it (see claim). Commits."""
-  from backend import db_session
+  from backend.database import db_session
   from .models import BatchRequest, CiCommit, User
   from . import tokens as tokens_lib
   from .actor import Actor
@@ -644,7 +644,7 @@ def decline(request, token, message: str):
   request waits again for the project's other agents, and fails with what this one said when none is left. The
   token minted for the claim is revoked. The caller commits.
   """
-  from backend import db_session
+  from backend.database import db_session
   from sqlalchemy.orm.attributes import flag_modified
   from . import tokens as tokens_lib
   declined = {**((request.request or {}).get('declined') or {}), token.name: message}
@@ -671,7 +671,7 @@ class ReportError(Exception):
 
 def report(token, request_id: str, body: dict) -> dict:
   """What the agent says of a request it claimed: {claim_id, status, exit_code?, message?, log?}. Commits."""
-  from backend import db_session
+  from backend.database import db_session
   from .models import BatchRequest
   request = BatchRequest.query.filter(BatchRequest.id == request_id).with_for_update().one_or_none()
   # the same answer whether it exists or is another agent's

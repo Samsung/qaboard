@@ -1,17 +1,24 @@
 import { afterAll, afterEach, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
-import { Icons } from '@blueprintjs/icons';
 import { resetTestState } from './testState';
 
 // Blueprint loads the icons' paths asynchronously, then re-renders them, outside of act():
-// load them all up front, or tests log "An update to Blueprint6.Icon inside a test was not wrapped in act(...)"
-await Icons.loadAll();
+// load them all up front, or tests log "An update to Blueprint6.Icon inside a test was not wrapped in act(...)".
+// Up front is when a test file first imports Blueprint: half of them never do, and its thousands of icon modules took
+// a third of a second in each (more on a network filesystem, like some CI runners').
+const with_icons = vi.hoisted(() => async importOriginal => {
+  const { Icons } = await vi.importActual('@blueprintjs/icons');
+  await Icons.loadAll();
+  return importOriginal();
+});
+vi.mock('@blueprintjs/icons', with_icons);
+vi.mock('@blueprintjs/core', with_icons);
 
 // Blueprint's toasts render in a portal with timers that can fire after a test's DOM is gone
 vi.mock('./toaster', () => ({ toaster: { show: vi.fn(), dismiss: vi.fn(), clear: vi.fn() } }));
 
-// jsdom has no canvas: the tab's icon (src/favicon.js) finds no 2d context and keeps the plain icon, silently
+// jsdom has no canvas: the tab's icon (src/routing/favicon.js) finds no 2d context and keeps the plain icon, silently
 HTMLCanvasElement.prototype.getContext = () => null;
 
 // findBy*/waitFor give up after 1 s by default. With the suite's workers on all cores (or a busy CI host), a lazy

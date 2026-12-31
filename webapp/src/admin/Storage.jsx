@@ -6,7 +6,7 @@ import { Alert, Button, Classes, HTMLTable, Intent, Tag, Tooltip } from "@bluepr
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { history, Link } from "../router";
+import { history, Link } from "../routing/router";
 import { Time } from "../settings/format";
 import { AdminError } from "./states";
 import { jobsQuery, scansQuery, deleteScan, pendingRequestsQuery } from "./api";

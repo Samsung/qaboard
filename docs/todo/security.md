@@ -10,7 +10,7 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
   a container starts, admins get pgAdmin's sign-in loop. A later pgAdmin that changes `setup.py add-external-user`
   or `load-servers --auth-source` breaks it again: try the sign-in at `/pgadmin4/` before changing the version. Next:
   `WEBSERVER_SHARED_SECRET` (nginx sends it in `X-Pgadmin-Webserver-Secret`, services/nginx/snippets/pgadmin.conf). [S, no change]
-- **`scripts/dev.py` servers can be signed in to by others**: they listen on loopback only, but with fixed credentials
+- **`tests/scripts/dev.py` servers can be signed in to by others**: they listen on loopback only, but with fixed credentials
   (admin `admin`/`qaboard-dev`, PostgreSQL `qaboard`/`password`): other users of a shared machine can sign in as
   admin. Fine on a laptop or a container. Next: a random admin password saved in `.dev/` (0600) and shown by
   `status`, once agents' docs stop relying on the fixed one. [S, dev only]
@@ -74,7 +74,7 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
 
 ## Known limits
 
-- **`compare_files` of `qa mcp` reads URLs a model writes** (`qaboard/public_hosts.py`, `evidence_files.py`): text in a
+- **`compare_files` of `qa mcp` reads URLs a model writes** (`qaboard/public_hosts.py`, `qaboard/evidence/files.py`): text in a
   log can ask the model to put what it read in a URL's query. What guards against it: chat apps show a tool's arguments
   and ask, tools' answers are quoted as data, and admins turn URLs off for the remote server
   (`QABOARD_MCP_URL_HOSTS=none`). On a person's computer it also reads what their network shows without signing in. Through an
@@ -91,7 +91,9 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
   (`remember_file_state` in `api/inputs.py`) marks an input missing, or its folder unreachable, which hides it here
   and in the projects that share it. It is what is on the disk, one input per request, but a viewer of a public
   project can make the server look at its inputs' folders. ("Check files", the same for every input at once, needs
-  the developer role since December 2026.) [S]
+  the developer role since December 2026.) Thumbnails and `GET /inputs/<id>/annotations` also record the size of the input's
+  image (`record_image_size`, read from its header or its decoding), which boxes are then checked against: the file's
+  own size, also one input per request. [S]
 - **SSH session tasks on servers set up before December 2026**: `POST /api/v1/task/celery/<id>` (`api/tasks.py`, for
   WebCDE) starts a task that holds a Celery worker for any signed-in user: the task has no project to check a role
   against. New servers save `actions.ssh_sessions` off; older ones keep it on until admins turn it off. [S]
@@ -130,7 +132,7 @@ What each section means: [README.md](README.md). How to report a vulnerability: 
   404 for runs, batches, milestones and collections that exist and can't be seen as for missing ones, public ids of
   runs, `projects.hide_from_outsiders`, `users.directory`, avatars only with their hash, `/health` without the
   database's error). What is left:
-  - **`GET /api/v1/config` still tells anonymous callers a little of the setup** (`SIGNED_IN_ONLY` in `api/api.py`
+  - **`GET /api/v1/config` still tells anonymous callers a little of the setup** (`SIGNED_IN_ONLY` in `api/site_config.py`
     leaves out path mappings, git hosts, annotation sources, pip requirements, the avatar and WebCDE URLs, the server
     actions, and the image servers where sign-in is required): the Sentry DSN and PostHog key (meant for browsers: the
     web app reports from the sign-in page), `ingest.auth`, `runs.local_changes` and whether uploads are on (`qa doctor`

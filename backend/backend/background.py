@@ -1,6 +1,6 @@
 """
 Work a request starts and doesn't wait for: what it would otherwise make its user wait for, to be ready for the next
-request (the Inputs page's metadata store, its list of hidden inputs: backend/input_catalog.py).
+request (the Inputs page's metadata store, its list of hidden inputs: backend/inputs/catalog.py).
 
     background.submit(('metadata-store', scope), lambda: build(scope))
 

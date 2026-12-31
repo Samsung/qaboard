@@ -78,7 +78,7 @@ if any:
 |---|---|
 | `read` | Read projects, commits, runs and files. |
 | `ingest` | Send results (`qa run`, `qa batch`), and [add metrics to runs](#add-metrics). |
-| `act` | Redo runs, start or delete batches, save milestones. |
+| `act` | Redo runs, start or delete batches, save milestones, change [annotations](#annotations). |
 | `admin` | Use the admin API: the server's settings, users, storage (admins only). [Set up the server](#administration). |
 
 <details>
@@ -251,7 +251,7 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
   `missing` means runs or the reference are missing, and `messages` says what.
 - `value` and `pass_rate` are the [Summary's](/docs/user-guide/metrics#summary), over the reference runs matched with the commit's.
   `median`, `count` and the metric's `delta` are over all the reference's runs on the same inputs: they're kept for `qa` from before
-  August 2027. The [gate](/docs/quality-gate) computes its numbers from `tests`, over the runs paired with a reference run, and so should you.
+  August 2027. That `delta` leaves out the runs that can't be compared (`annotations_changed`, or a region redrawn). The [gate](/docs/quality-gate) computes its numbers from `tests`, over the runs paired with a reference run, and so should you.
   Failed runs aren't in these numbers, unless `count_failed_runs` is `true` in the answer. They are in `tests`, with `is_failed`.
 - `reference` is a branch (its latest commit with runs with the label), a commit sha, or a shared
   [milestone](/docs/references-and-milestones)'s name. Without it, the commit's `gate.reference` in *qaboard.yaml*,
@@ -264,6 +264,9 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
   run, and `lost_metrics`, in `tests`, the values a reference run has and the commit's run doesn't, or returned as NaN or infinity.
 - `reference_mismatch` isn't `null` when the reference run isn't the same test (another input, configuration or
   platform): it says what differs.
+- `annotations_changed` is there when the two runs didn't get the same [annotations](/docs/batches-running-on-multiple-inputs#annotations): their numbers aren't
+  compared, their `delta` is `null`, and `metrics` leaves the pair out. `{added, removed, changed}` count what someone changed since the reference's run.
+  With `asked: true`, their batches ask for other sets, dates or labels. `{only: "run"}` or `{only: "reference"}`: the other one got none.
 
 <details>
 <summary>Every parameter, and the rest of the answer</summary>
@@ -358,7 +361,7 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
 | `deleted` | Its files were deleted. |
 | `output_type` | `optim_iteration` for the evaluations of an [automated tuning](/docs/auto-optimization). |
 | `output_dir_url` | Its folder, as a path on the server: see [Download a file](#download). |
-| `data` | What else the server knows: who sent it (`submitted_by`), the parameters it reported (`params`), who added which metrics (`added_metrics`). |
+| `data` | What else the server knows: who sent it (`submitted_by`), the parameters it reported (`params`), who added which metrics (`added_metrics`), and the [annotations](/docs/batches-running-on-multiple-inputs#annotations) it used, as they were then (`annotations`: the one it's about first, 100 at most; `annotations_used`: how many there were, and a `digest` that changes when they do, to compare with those of the same `version`). |
 | `created_date`, `queued_at`, `started_at`, `finished_at` | When. |
 
 </details>
@@ -411,7 +414,11 @@ Each run, batch and commit has these fields. The [API reference](#reference) has
   - `q` searches the whole history, with the syntax of the web app's
     [search box](/docs/user-guide/finding-results#searching-commits), e.g. `q=branch:release -wip`.
   - `only_ci_batches=true` or `batch=<label>` keep one batch per commit; `with_outputs=true` adds their runs.
+  - `config=once` makes answers several times smaller: commits with the same *qaboard.yaml* and metrics as one before
+    them have its id in `same_config_as`, without `data.qatools_config` and `data.qatools_metrics`.
 - `GET /commit?project=<project>&branch=<branch>`: the branch's latest commit with successful runs, with its runs.
+- `GET /commit-projects?commit=<id>`: the projects you can read that have runs of a commit, the latest first. The projects of a
+  repository, and its forks, share their commits.
 - `GET /project/branches?project=<project>`: the branches with results (`q=quant` for those whose name contains it).
 - `GET /projects?summary=true`: the projects you can read, by id. `GET /project?project=<project>` for one's
   *qaboard.yaml* and metrics definitions.
@@ -433,6 +440,29 @@ curl -i "$QABOARD_URL/api/v1/commits?project=kitefin/detector&q=committer:arjun&
 `GET /milestones?project=<project>` lists the shared [milestones](/docs/references-and-milestones), and yours when you
 send a token: each with its `label`, `group`, `notes`, `commit`, `batch` and `filter`. Compare with one with
 `reference=<label>`.
+
+### Inputs, collections and annotations {/* #annotations */}
+`GET /inputs?project=<project>` lists a project's inputs, and `GET /collections?project=<project>` its collections. From Python, use
+`qaboard.inputs` and `qaboard.collections` ([data from scripts](/docs/data-lifecycle)).
+
+From Python, `qaboard.annotations.find()` [reads the regions](/docs/data-lifecycle#regions) of sets of [annotations](/docs/user-guide/annotations), and `qaboard.annotations.save()`
+[writes them](/docs/data-lifecycle#import-labels). From other languages, use the API. Each is about an input, in a set. Changing them takes a token with the `act` scope, and each request says from which project you look.
+
+| Request | What it does |
+|---|---|
+| `GET /inputs/by-path?project=<project>&path=<path>` | `inputs`: those with this path, with their `id`. Several databases can have it |
+| `GET /annotation-sets?project=<project>` | Lists the sets. With `counts=1`, how many annotations each has, and on how many inputs |
+| `POST /annotation-sets` | Makes one: `project`, `name`, and optionally `description`, `color`, `visibility` (who sees it: `everyone`, `project` or `personal`) and `editors` (who edits its annotations: `creator`, or `everyone` who sees it). `409` when the name is taken: names are unique on the server |
+| `GET /inputs/<id>/annotations?project=<project>` | An input's regions, their sets, and the input's size |
+| `POST /annotations/find` | The regions of several inputs: `project`, and optionally `sets` (names, ids, or patterns like `noise/*`, maybe with a [date](/docs/batches-running-on-multiple-inputs#annotation-dates): `labels/cars@2027-09-01`), `labels` (one of them) and `inputs` (`[{database, path}]`, up to 5,000). It answers `annotations`, their `sets` and `inputs`, and `next`: send it as `after` for the next page. It only reads: the `read` scope is enough |
+| `POST /inputs/<id>/annotations` | Adds a region: `project`, `set` (its name or id), `region`, and optionally `labels`, `description`, `color` (like `#e5484d` or `tomato`) and `attributes`: what your tool knows besides them, any JSON object |
+| `POST /annotations/import` | Saves the annotations of many inputs: `project`, `set` (its name, made if there's none) and `inputs`: `[{input: <id>, annotations: [{id, region, labels, attributes}]}]`, up to 10,000 annotations. Send all those of an input: what you imported before and don't send is deleted. Annotations that say the same are the same, even when your tool gave them other ids. It answers how many were `added`, `updated`, `deleted`, `unchanged`, `kept` because someone changed them in QA-Board, and those `refused`, with why |
+| `PATCH /annotations/<id>`, `DELETE /annotations/<id>` | Changes the fields you send, or deletes it, with the `version` you read: `409` when someone changed it since |
+
+In URLs and in links you keep, name a set by its `public_id`: people can rename it. Its names of before still lead to it, wherever a request takes a name.
+
+A region is a box in the input's pixels, `{"type": "bbox", "x", "y", "w", "h", "image_width", "image_height"}`, or a time in a sound or a video, in seconds:
+`{"type": "interval", "start": 12.4, "end": 15}`, with the same fields as a box if it's about a part of the picture. More types can come: when your code computes a score, stop on those it doesn't know rather than skip them.
 
 ### Add metrics to a run {/* #add-metrics */}
 A script can add the metrics it computed to a finished run. It needs a token with the `ingest` scope and the developer

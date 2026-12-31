@@ -21,8 +21,9 @@ outputs:
 ```
 
 ## Images {/* #images */}
-**Files:** *.png*, *.jpg*, *.jpeg*, *.bmp*, *.tif*, *.tiff*, *.pdf*, or any file with `type: image/...`. Raw formats
-(*.raw*, *.dng*, *.hex*) need an image server that reads them. *.raw* files can also be [circuit simulations](#signals).
+**Files:** *.png*, *.jpg*, *.jpeg*, *.bmp*, *.avif*, *.tif*, *.tiff*, *.pdf*, or any file with `type: image/...`. Raw formats
+(*.raw*, *.dng*, *.hex*) need an image server that reads them. Without one, *.raw* files open as [binary files](#binary-files): matrices
+show as images too. *.raw* files can also be [circuit simulations](#signals).
 
 :::note[OpenEXR]
 The image server that comes with QA-Board doesn't read *.exr* files. Save a PNG next to them, always with the same exposure, e.g. with
@@ -42,8 +43,9 @@ shows, even for the 113 MP test wall of the camera ISP example.
 - **Write lossless images when you compare values.** JPEG changes the values your code computed. The
   [camera ISP example](/docs/use-cases/image-quality) saves its output as PNG, for the difference of the images, and its intermediate
   stages as JPEG, which are smaller.
-- **Draw your debug information in the images**, like detection boxes or what a model missed: the viewer compares them
-  like any other image.
+- **Log boxes with the image instead of drawing them in it**: a detector's boxes then show and hide, over the ground truth and next to
+  the reference's ([how](/docs/user-guide/annotations#compare)). Draw in the image what boxes can't say, like a mask's outline: the
+  viewer compares it like any other image.
 - **Raw formats:** admins send some extensions to another IIIF server, one that reads them, with
   `QABOARD_IMAGE_SERVERS` (see [environment variables](/docs/deploy#optional-environment-variables)).
 - **Pixel values:** for signed-in users, the server reads the images' own values, e.g. 16-bit ones, with Pillow. For
@@ -120,8 +122,15 @@ To compare exact values, write lossless videos: lossy codecs change the values y
 colors at half resolution. Browsers play lossless VP9:
 
 ```bash
-ffmpeg -i frames/%04d.png -c:v libvpx-vp9 -lossless 1 -pix_fmt yuv444p output.webm
+ffmpeg -i frames/%04d.png -c:v libvpx-vp9 -lossless 1 -pix_fmt yuv444p -g 30 output.webm
 ```
+
+:::tip[Quick loops and jumps]
+<Anchor id="quick-loops" />
+To jump to a frame, or [loop on a difference](/docs/user-guide/video-viewer#loops), browsers decode from the keyframe before it. Write
+one about every second, e.g. `-g 30` at 30 fps. In a Full HD test, a loop started again in under 0.1 s, and in more than
+1 s with a keyframe every 300 frames. More keyframes make lossy files larger, or worse at the same bit rate.
+:::
 
 Without the server's timestamps, QA-Board finds a video's frame rate when it plays, or when you step through its
 frames. If it guesses wrong, set it. You can also give an image to show before the video loads:
@@ -134,6 +143,56 @@ outputs:
     fps: 30
     poster: camera.jpg  # default: poster.jpg, if the run created it
 ```
+
+### Number the frames like your project does {/* #frame-numbers */}
+A video's first frame is frame 0. When the video is a clip cut from a longer recording, say which frame of the recording it
+starts at, so that the viewer, your plots and your logs all give a frame the same number:
+
+| Key | What it does |
+|---|---|
+| `first_frame` | The number of the video's first frame. Default: `0`. |
+| `frame_step` | How much the number goes up at each frame, e.g. `2` when the clip keeps every other frame. Default: `1`. |
+
+Each clip usually starts somewhere else, so the run says it, in the `videos` part of its
+[`view`](/docs/visualizations#per-test-views). When your code cuts the clip, it knows best:
+
+```python title="qa/main.py"
+def run(context):
+    start, step = 1200, 2
+    # --snip--  writes camera.mp4, from the recording's frames 1200, 1202, 1204...
+    return {
+        "psnr": psnr,
+        "params": {"view": {"videos": {"first_frame": start, "frame_step": step}}},
+    }
+```
+
+With [`start_run()`](/docs/log-from-code), it's `run.log_params({"view": {"videos": {"first_frame": start}}})`.
+
+When you already know it, write it with the test:
+
+```yaml title="qa/batches.yaml"
+clips:
+  inputs:
+  - warehouse/aisle.mp4
+  configs:
+  - base
+  - {start: 1200, view: {videos: {first_frame: 1200}}}
+```
+
+It can also be in the [input's metadata](/docs/metadata-integration-external-databases), for all the runs on the input, or in
+*qaboard.yaml*, next to `path`, for all the runs of the project, e.g. `first_frame: 1` to count from 1. When several say it,
+what `run()` returns wins, then the configurations, the metadata, and *qaboard.yaml*.
+
+When a run has several videos that start at different frames, give a number per file, by its name or its path:
+
+```yaml
+view: {videos: {first_frame: {front.mp4: 1200, rear.mp4: 1350}}}
+```
+
+The numbers only change what people read and type. New and reference are still compared from the start of their files: if they
+start at different frames of the recording, they show different moments.
+
+[Plots by frame](#plots-by-frame) use the same numbers: a click on one shows the frame in the video.
 
 Like images, videos can show what your code knows: the [robotics example](/docs/use-cases/robotics-3d) draws the path
 so far next to each depth frame.
@@ -170,6 +229,7 @@ set. Subplots with titles are matched by their titles, and traces by their names
 | `side_by_side` | Only the view people see first: they switch above each plot, and their choice wins. `true`: a plot per result, next to each other. `false`: on the same axes. Most plots don't need it: without it, they are on the same axes unless they would hide each other, see below. |
 | `layout` | Plotly layout settings that replace the figure's settings of the same name, e.g. `title` or `yaxis`. |
 | `path_groundtruth` | A file of the new run's folder whose traces are drawn too, as the ground truth. |
+| `frame_axis` | Whether the horizontal axes are [frames of the run's videos](#plots-by-frame): `true` or `false`. Default: those whose title says so. |
 
 How each kind of trace shares its axes:
 
@@ -192,6 +252,20 @@ By default, plots show side by side when:
 
 Figures saved as HTML, e.g. with `fig.write_html('graph.plotly.html')`, show side by side in frames: the reference
 can't be drawn on the same axes.
+
+### Plots by frame of a video {/* #plots-by-frame */}
+When a run has a video and a plot of a value per frame, like the PSNR of each, people click a point of the plot to see its frame
+in the video. Name the horizontal axis for it:
+
+```python
+fig = go.Figure(go.Scatter(x=frames, y=psnr), layout={"xaxis": {"title": {"text": "Frame"}}})
+```
+
+- *Frame*, *frame_number*, *Frame index* or *Source frame* all work. For another title, set `frame_axis: true` in *qaboard.yaml*.
+- The values of the axis are the [numbers of the video's frames](#frame-numbers): when a clip starts at the recording's frame 1200,
+  set its `first_frame`.
+- It also works for the curves of [CSV files](#csv) drawn by a *frame* column.
+- All the run's videos go to the frame.
 
 ### Routes and points on a map {/* #maps */}
 A run's track, a delivery route, detections with GPS coordinates: draw them with Plotly's `scattermap`, and the reference's
@@ -274,6 +348,7 @@ The viewer picks which one opens first, and people switch between **Curves**, **
 | `tolerance` | How far a number can be from the reference's without being a change: `0.05`, `2%` of the reference's value, or one per column. Default: any difference is a change. It only changes what the viewer shows: to pass or fail a commit, use [metrics](/docs/computing-quantitative-metrics) and the [quality gate](/docs/quality-gate). |
 | `layout` | Plotly layout settings for the curves, e.g. `yaxis: {type: log}` for the first plot, `yaxis2` for the second. |
 | `side_by_side` | For the curves, like for [plots](#plots). |
+| `frame_axis` | For the curves, like for [plots](#plots-by-frame). |
 
 Write column names with or without their unit: `voltage` finds *Voltage (V)*.
 
@@ -471,6 +546,25 @@ Programs in any language can write the same files: the media in the run's folder
 {"_step": 1200, "_time": 1731500000.6, "key": "weights/fc1", "kind": "histogram", "index": 0, "bins": [-1, 0, 1], "counts": [12, 30]}
 ```
 
+### Boxes from `run()` {/* #media-from-run */}
+When QA-Board starts your code with `qa run` or `qa batch`, write that file in the run's folder, and list it in `outputs.visualizations`
+as above:
+
+```python title="qa/main.py"
+import json
+from PIL import Image
+
+def run(context):
+    image = Image.open(context.input_path).convert("RGB")
+    # yours. It gives, for example: [{"x": 187, "y": 308, "w": 103, "h": 191, "label": "person", "score": 0.93}]
+    boxes = detect(image)
+    image.save(context.output_dir / "photo.jpg")
+    line = {"_step": 0, "key": "detections", "kind": "image", "index": 0, "path": "photo.jpg",
+            "width": image.width, "height": image.height, "boxes": boxes}
+    (context.output_dir / "media.jsonl").write_text(json.dumps(line) + "\n")
+    return {"detections": len(boxes)}
+```
+
 <details>
 <summary>The fields of each kind</summary>
 
@@ -479,7 +573,8 @@ Programs in any language can write the same files: the media in the run's folder
   across steps and runs, else the caption, else the index do. `path` is the file, relative to the run's
   folder, with `/`.
 - `image`: `width` and `height` when known; `boxes` in pixels from the top left, with an optional `label`, `score`
-  and `group`. Boxes with `"units": "fraction"` are fractions of the image's size.
+  (0 to 1), `description`, `color` (as in CSS) and `group`: each group, e.g. `prediction`, is a
+  [layer](/docs/user-guide/annotations#layers). Boxes with `"units": "fraction"` are fractions of the image's size.
 - `audio`: `sample_rate`, `channels`, `duration` in seconds. `video`: `fps`.
 - `table`: `columns` and `rows` (how many). The file, *.table.json*, is `{"columns": [...], "data": [[...], ...]}`;
   a cell that is a file is `{"kind": "image", "path": "media/..."}`.
@@ -787,6 +882,73 @@ elevations. Color images, 8-bit and 16-bit gray images stay in the [image viewer
   the page stays responsive.
 - Zoomed out, the fields show averages, and the difference the largest one of each area: a single value that differs is visible.
 - Values are drawn as squares, whatever the steps of the grid.
+
+</details>
+
+## Binary files {/* #binary-files */}
+**Files:** anything that isn't text and that no other viewer reads: *.bin*, *.dat*, *.raw* without an image server, firmware, programs,
+archives, model weights... or any file with `type: binary`. Nothing to configure: the viewer says what the file may be, and what changed.
+
+A common case is a matrix dumped by C or C++ code, without a header:
+
+```c
+fwrite(depth, sizeof(uint16_t), width * height, file);
+```
+
+The viewer finds the type of the numbers and the width of the rows from the values, and shows the image next to the reference's. It
+reads 8 to 64-bit integers, 16 to 64-bit floats, little or big endian, packed RAW10 and RAW12, Bayer mosaics, RGB and BGR,
+interleaved or planar, and YUV (NV12, NV21, I420, YUYV, UYVY). How people use it:
+[the user guide](/docs/user-guide/other-viewers#binary-files).
+
+You know what your code writes: say it, and nobody has to check a guess.
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Depth
+    path: depth.bin
+    type: binary
+    layout: uint16 640x480
+  - name: Sensor
+    path: sensor.bin
+    type: binary
+    layout: raw10 4000x3000 +64 stride=5120 rggb
+    colormap: turbo            # optional: gray (the default), viridis, inferno, turbo
+  - name: Tracks
+    path: tracks.bin
+    type: binary
+    struct: "uint32_t id; float x, y; uint16_t hits; uint8_t state[2];"
+    lens: records              # what opens first: overview, image, hex, numbers, records, strings, structure or map
+```
+
+A `layout` is the type of the numbers, then what isn't obvious:
+
+| Part | Meaning |
+|---|---|
+| `uint8`, `int16`, `float32`, `float16`, `raw10`, `raw12`... | The type. `u16`, `uint16_t` and `float` work too. Add `be` for big endian: `uint16be` |
+| `640x480`, `512x512x3` | Width x height, x channels. Files with several images have a slider |
+| `+64` | Bytes to skip at the start: a header |
+| `stride=5120` | Bytes from a row to the next, when rows are padded |
+| `rggb`, `bggr`, `grbg`, `gbrg`, `rgb`, `bgr`, `rgba`, `bgra`, `nv12`, `i420`... | What the channels are |
+| `planar` | One channel after the other, instead of interleaved |
+| `transpose`, `flip` | Written by columns (MATLAB, Fortran), or from the bottom |
+
+A `struct` is pasted from your C code. Its fields are aligned like compilers do, unless you write `packed`. `skip: 64` skips a header.
+
+- **Large files aren't downloaded whole.** Up to 8 MB they're read at once. Of larger ones, the viewer reads about 1.5 MB, spread over
+  the file, then what people look at. A button reads the rest, up to 512 MB, and says how much it is. It works the same for files in
+  [your project's bucket](/docs/storage/buckets).
+- **Everything happens in the browser**: files aren't converted by the server.
+
+<details>
+<summary>How it guesses, and when it's wrong</summary>
+
+- Files of about 70 formats are recognized by their first bytes. For ZIP and tar archives, programs (ELF, PE), WebAssembly, *.safetensors*,
+  *.gguf*, NumPy, PNG, JPEG, WAV, MP4 and SQLite files, the viewer lists what's inside, and what changed there.
+- Else it tries each type of number, and keeps the one whose neighbors are the closest. Then it looks for the distance at which values
+  come back: a row of the image, or the size of a struct. Each guess says why, and **likely** or **maybe**.
+- Noise, tiny images and flat ones can't be told from other data. A width can be mistaken for its double, or its half. Write the `layout`.
+- Struct fields found by the viewer have names like `f1`: names and types are guesses.
 
 </details>
 

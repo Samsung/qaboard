@@ -9,8 +9,8 @@
 // The recordings go to the moment people pick on the card, an event or a point of a plot (moment.js), which comes before `time`.
 import { useEffect, useRef } from "react";
 
-import { track } from "../analytics";
-import { useLabels } from "../hooks";
+import { track } from "../telemetry/analytics";
+import { useLabels } from "../comparison/useComparison";
 import { RecordingViewer } from "./rerun/RecordingViewer";
 import { sizeRange } from "./rerun/files";
 import { run_file_url } from "../utils/paths";

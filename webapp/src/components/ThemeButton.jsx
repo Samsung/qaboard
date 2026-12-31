@@ -1,7 +1,7 @@
-// Switches between the system, light and dark themes, see src/theme.js
+// Switches between the system, light and dark themes, see src/design/theme.js
 import { Button, Tooltip } from "@blueprintjs/core";
 import { usePrefsStore } from "../stores/prefs";
-import { themes } from "../theme";
+import { themes } from "../design/theme";
 
 const labels = { system: "Same as your system", light: "Light", dark: "Dark" };
 const default_icons = { system: "desktop", light: "flash", dark: "moon" };

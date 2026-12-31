@@ -1,5 +1,5 @@
 """
-Thumbnails of folder inputs (backend/input_folders.py, api/inputs.py): what is served, what is kept, and what isn't
+Thumbnails of folder inputs (backend/inputs/folders.py, api/inputs.py): what is served, what is kept, and what isn't
 read. The rule that says what a folder is: tests/test_input_folders.py, at the root of the repository.
 """
 import io
@@ -24,13 +24,14 @@ def picture(path: Path, color=(200, 40, 40), size=(80, 60)):
 @pytest.fixture
 def folder(apis, image, dummy_app, monkeypatch, tmp_path_factory):  # noqa: F811
   """`folder.at('name')`: the project's input 7 is this folder of the storage. `folder.thumbnail(...)`: its thumbnail"""
-  from backend import input_folders, thumbnails
+  from backend.inputs import folders as input_folders
+  from backend import thumbnails
   monkeypatch.setenv('QABOARD_THUMBNAILS_DIR', str(tmp_path_factory.mktemp('thumbnails')))
   thumbnails.disk_cache.cache_clear()
   input_folders.reset_caches()
   decoded = []
   decode_thumbnail = thumbnails.decode_thumbnail
-  monkeypatch.setattr(thumbnails, 'decode_thumbnail', lambda path, size: decoded.append(os.path.relpath(path, image)) or decode_thumbnail(path, size))
+  monkeypatch.setattr(thumbnails, 'decode_thumbnail', lambda path, size, *args: decoded.append(os.path.relpath(path, image)) or decode_thumbnail(path, size, *args))
 
   class Folder:
     root = image
@@ -143,13 +144,13 @@ def test_cameras_are_side_by_side(folder):
   assert one.getpixel((200, 90))[2] > 150
   # kept: nothing is decoded again
   made = len(folder.decoded)
-  from backend import input_folders
+  from backend.inputs import folders as input_folders
   input_folders.reset_caches()
   assert folder.thumbnail().get_data() == response.get_data() and len(folder.decoded) == made
 
 
 def test_what_was_found_is_kept_until_the_folder_changes(folder, monkeypatch):
-  from backend import input_folders
+  from backend.inputs import folders as input_folders
   from qaboard import input_folders as rules
   root = folder.at('drive')
   for i in range(10):
@@ -195,7 +196,7 @@ def test_a_decoder_that_fails_is_not_no_image(folder, monkeypatch):
   for i in range(5):
     picture(root / f'{i}.png')
 
-  def fails(path, size):
+  def fails(path, size, **kwargs):
     raise thumbnails.DecodeFailed('raw', 'out of memory')
   monkeypatch.setattr(thumbnails, 'make_thumbnail', fails)
   response = folder.thumbnail()
@@ -203,7 +204,8 @@ def test_a_decoder_that_fails_is_not_no_image(folder, monkeypatch):
 
 
 def test_the_viewers_files_are_spread_over_the_folder(tmp_path, monkeypatch):
-  from backend import files as backend_files, input_folders
+  from backend import files as backend_files
+  from backend.inputs import folders as input_folders
   monkeypatch.setattr(backend_files, 'is_readable', lambda path: True)
   for camera in ('cam0', 'cam1'):
     (tmp_path / camera).mkdir()
@@ -220,7 +222,7 @@ def test_the_viewers_files_are_spread_over_the_folder(tmp_path, monkeypatch):
 
 
 def test_what_runs_say_of_a_folder_is_cleaned():
-  from backend.input_previews import clean_folder
+  from backend.inputs.previews import clean_folder
   assert clean_folder(json.dumps({"kind": "sequence", "count": 240, "each": 0, "format": ".png", "evil": "<script>"})) == {
     "kind": "sequence", "count": 240, "format": ".png", "frames": []}
   assert clean_folder(json.dumps({"kind": "cameras", "count": 4, "each": 10 ** 12, "truncated": True}))["each"] == 10 ** 7
@@ -230,7 +232,7 @@ def test_what_runs_say_of_a_folder_is_cleaned():
 
 
 def test_warming_makes_what_the_tile_asks(folder):
-  from backend import input_folders
+  from backend.inputs import folders as input_folders
   root = folder.at('rig')
   for cam in ('left', 'right'):
     for i in range(3):

@@ -22,10 +22,10 @@ image file. The buttons' tooltips say how each tool works. Here is what to reach
 |---|---|
 | Spot a small change by eye | [**Single** mode](#comparison-modes), and flip with <kbd>t</kbd> |
 | See where and how much two images differ | [**Difference**](#the-difference) (<kbd>4</kbd>) |
-| Let QA-Board find the places that differ most | [**Where they differ**](#where-they-differ), in the regions menu |
+| Let QA-Board find the places that differ most | [**Where they differ**](#where-they-differ), in **Layers** |
 | Know which runs to look at first | [**Where they differ, in all N runs…**](#which-runs-changed-most) |
 | Go straight to what matters in a test | [**Presets**](#presets) (<kbd>[</kbd> <kbd>]</kbd>) |
-| See the defects people marked in another app | [**Annotations**](#annotations) |
+| See a detector's boxes over the ground truth, or what people marked | [**Layers**](#layers) |
 | Compare with the input or a ground truth, not the reference | [the **vs** menu](#compare-with-another-file-of-the-run) (<kbd>c</kbd>) |
 | Tell which of two images is closer to the truth | [a **target**](#compare-both-with-a-target) |
 | Compare more than two results | [several references](#several-references-at-once) |
@@ -44,7 +44,7 @@ In the demo camera pipeline ([image quality](/docs/use-cases/image-quality)), a 
 PSNR in low light and halves the noise. The numbers say merge it. Here is how to check its images against release 4.1
 before you agree:
 
-1. **Rank the runs by how much their images changed.** In the regions menu above any image, pick **Where they differ,
+1. **Rank the runs by how much their images changed.** In **Layers**, above any image, pick **Where they differ,
    in all 10 runs…**. The Siemens star, the backlit window and the facade come first; the flat gray chart barely
    changed. See [which runs changed most](#which-runs-changed-most).
 2. **Go where they differ most.** Click **Show** next to *photos/facade.png*: its card zooms on the region that differs
@@ -62,8 +62,8 @@ before you agree:
 6. **Check for clipping.** Open the histogram, click **Y** to show the luminance alone, and drag over the darkest
    values: stripes mark those pixels on both images, and the share of each image in the range shows below. A larger
    share in the new image: its rims clip to black. See [histograms](#histograms).
-7. **Share what you found.** In the copy button's menu, **Copy the new image**, and paste the crop in the chat or the
-   bug report, with the page's link. See [copy and save](#copy-and-save).
+7. **Share what you found.** In the copy button's menu, **Copy both, as shown**, and paste the crops in the chat or
+   the bug report, with the page's link. See [copy and save](#copy-and-save).
 
 For a call on looks alone, ask a colleague for a [blind test](#blind-test).
 
@@ -113,7 +113,7 @@ Size isn't a problem: the viewers load only the part they show, at the resolutio
 />
 
 ### When an image isn't what you expect {/* #new-and-reference */}
-- ***same as the reference***: both runs saved the same file, so you see one image.
+- ***same image as the reference***: both runs saved the same file, so you see one image. The boxes they logged can still differ.
 - ***may be stale***: the run, or its reference, was done again in the same folder, and you may be looking at the
   previous image, from a cache. If it doesn't match the metrics, reload the page without its cache
   (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>R</kbd>). Shared and CI runs don't have the problem: they're
@@ -124,25 +124,26 @@ Size isn't a problem: the viewers load only the part they show, at the resolutio
 
 ## Regions of interest {/* #regions-of-interest */}
 <Anchor id="find-where-images-differ" />
-A region of interest is a part of the image worth a close look. The regions button above the images lists two kinds: the
-[presets](#presets) your project saved for each test, and the places [where the images differ](#where-they-differ), found
-by the server. Step through them with <kbd>[</kbd> <kbd>]</kbd>.
+A region of interest is a part of the image worth a close look. **Layers**, above the images (**Regions of interest** when there is none to show), has the
+[presets](#presets) your project saved for each test, and finds the places [where the images differ](#where-they-differ). Step through
+them with <kbd>[</kbd> <kbd>]</kbd>.
 
 <Shot
   id="commit/auto-roi"
-  caption="On the facade, the regions menu offers the input's 3 presets and the 20 places where new and reference differ most, #1 on the leaves."
+  caption="On the facade, the menu has the input's 3 presets and the places where new and reference differ most, #1 on the leaves."
 />
 
 ### Presets: the regions that matter for a test {/* #presets */}
 Presets say where to look in a run's images. On the facade: *Window frame (halos)*, *Leaves over a window* and *Flat
-wall (noise)*. The viewer opens zoomed on the first one, so every card of a page opens on what matters for its test. A
-run without presets opens on the whole image.
+wall (noise)*. The viewer opens zoomed on the first one, so every card of a page opens on what matters for its test. Runs
+that logged boxes, or that are about an annotation, open on those instead: tick **Presets** to see both.
 
 They come from the run's input (what matters in this image) or from its batch (what this test checks, e.g. the corners
-for vignetting). To add one to an input:
+for vignetting). **To mark a region yourself, [annotate the input](/docs/user-guide/annotations)**: it shows at once, on past runs too, and you
+can say why it's there. To add a preset instead, that comes with the project's configuration:
 
 1. Zoom on what you want to keep.
-2. In the regions menu, pick **Copy the view as a region**. You get the image's size and the region's coordinates:
+2. In **Layers**, pick **Copy the view as a region**. You get the image's size and the region's coordinates:
    ```yaml
    width: 1224
    height: 816
@@ -160,7 +161,8 @@ Where a project keeps its inputs' metadata is up to whoever integrated it: ask t
 them, [preset regions of interest](/docs/visualizations#regions-of-interest) has every way to set presets.
 
 ### Where the images differ {/* #where-they-differ */}
-**Where they differ**, in the regions menu, finds up to 20 places where the images differ most. The server compares the
+**Where they differ**, under **Find regions** in **Layers**, finds up to 20 places where the images differ most. The other layers stay
+shown, and **Close the search** goes back to them. The server compares the
 full images, not what your screen shows, so it finds what you'd miss zoomed out. Pick the measure by what you look for:
 
 | Regions | Measure | Use it for |
@@ -186,8 +188,8 @@ regions (**Size … – … px**). The search goes on past the differences of ot
 </details>
 
 ### Which runs changed most {/* #which-runs-changed-most */}
-In a batch of dozens of inputs, start where the images changed most. **Where they differ, in all N runs…**, in the
-regions menu, compares every run of the page with its reference and ranks them. **Show** takes you to a run's card, zoomed
+In a batch of dozens of inputs, start where the images changed most. **Where they differ, in all N runs…**, in
+**Layers**, compares every run of the page with its reference and ranks them. **Show** takes you to a run's card, zoomed
 on the region that differs most. You can close the list: the comparisons go on.
 
 <Shot
@@ -197,15 +199,21 @@ on the region that differs most. You can close the list: the comparisons go on.
 
 The menu only has it when you're signed in and the page has several runs with a reference.
 
-## Annotations {/* #annotations */}
-When your server is connected to an annotation app, the viewer shows the regions people marked there on the run's input,
-e.g. defects, read-only. The regions button then says how many there are (**4 annotations**): click it, then the app's
-name. Click an annotation to read what it is and who made it, and to open it in the app.
+## Layers: boxes and annotations {/* #layers */}
+<Anchor id="annotations" />
 
-- **Only your workspaces show at first**. Pick others next to the app's name: your browser remembers them.
-- **Annotations are made on the input**, so every image of the run shows them, at the same place on images of another
-  size. They're outlined on the reference too.
-- **To see annotations made since**, reload the page: the server asks the app again after a few minutes.
+**Layers**, in the toolbar, lists the regions this image can show, together, each in its color: the boxes a detector logged, new and
+reference, the [annotations](/docs/user-guide/annotations) people made on the input, the [presets](#presets), and those of the
+annotation apps your server is connected to. When all that's off is annotations, the button says it: "3 sets of annotations".
+
+- **You start with what's about the run**: the boxes it logged, its reference's, and the annotations it was run on. Tick the others.
+- **What you tick, or hide, applies to every image of the page**, and is remembered for the project. The page says what is hidden, with **Show**.
+- **Point at a region** to read its label, its layer and its description. <kbd>o</kbd> hides the outlines.
+
+<Shot id="commit/image-layers" />
+
+See [several sets at once](/docs/user-guide/annotations#layers) for whole groups of sets, and
+[compare a detector with the ground truth](/docs/user-guide/annotations#compare).
 
 ## The difference {/* #the-difference */}
 **Difference** (<kbd>4</kbd>) draws how much each pixel changed, between the two images. Where they don't differ, a faded copy
@@ -429,9 +437,12 @@ what would tell them apart, like the links to the files. Pick the ones you prefe
   [tiles and rows](/docs/user-guide/commit-page#layouts).
 
 ## Copy and save {/* #copy-and-save */}
-The copy button copies an image, or the difference in **Difference** mode, as you see it: zoomed, with your adjustments.
-Paste it in a chat, a slide or a bug report. It also saves PNG files, and opens the original files.
+The copy button copies any of the images, or the differences in **Difference** mode, as you see them: zoomed, with your
+adjustments. Paste them in a chat, a slide or a bug report. It also saves PNG files, and opens the original files.
 
+- **All the images in one picture**: pick **Copy all, as shown** (**Copy both, as shown** with two images). You get what's
+  on the screen, laid out the same, with the images' names, the outlined regions and the pixel values if they show, and in
+  **Difference** mode the legend of the colors. In **Single** mode one image shows: copy each one, or go back to the grid.
 - **Copying needs the web app on `https`**. Without it, save the images instead.
 - **To share the comparison itself**, copy the page's link: it keeps the commits, the mode and the difference's settings,
   but not the zoom. See [sharing](/docs/user-guide/sharing#whats-in-the-url).

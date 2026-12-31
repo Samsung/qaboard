@@ -774,13 +774,13 @@ def test_files_host_tokens_and_cookies(files_host, monkeypatch):
 def test_files_host_cookies_end_with_the_app_session(files_host, monkeypatch):
   """Signing out of QA-Board (the session revoked), or a session that ended, ends the files hosts' cookies"""
   import datetime
-  import backend
+  from backend import database
   from types import SimpleNamespace
   from backend.sign_in import sessions
   monkeypatch.setattr(sessions, "setting", lambda key: {"sessions.idle_days": 30, "sessions.max_days": 90}[key])
   now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
   row = SimpleNamespace(id=3, user_id=7, revoked_at=None, last_seen_at=now, expires_at=now + datetime.timedelta(days=2))
-  monkeypatch.setattr(backend, "db_session", MagicMock(get=lambda model, session_id: row if session_id == 3 else None), raising=False)
+  monkeypatch.setattr(database, "db_session", MagicMock(get=lambda model, session_id: row if session_id == 3 else None))
   assert files_host.app_session(7, 3) is row
   assert files_host.app_session(8, 3) is None and files_host.app_session(7, 4) is None
   # its cookie ends with it, not a week later
@@ -838,8 +838,8 @@ def test_who_reads_on_the_files_host(files_host, dummy_app, monkeypatch):
   session = SimpleNamespace(id=3, expires_at=datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30))
   signed_in = {(7, 3)}
   monkeypatch.setattr(files_host, "app_session", lambda user_id, session_id: session if (user_id, session_id) in signed_in else None)
-  import backend
-  monkeypatch.setattr(backend, "db_session", MagicMock(get=lambda model, user_id: user if user_id == 7 else None), raising=False)
+  from backend import database
+  monkeypatch.setattr(database, "db_session", MagicMock(get=lambda model, user_id: user if user_id == 7 else None))
   def actor(cookie, label="abc"):
     headers = {"Authorization": "Bearer qab_pat_x", "Cookie": f"session=x; __Host-qaboard-files={cookie}"}
     with dummy_app.test_request_context("/", environ_base={"QABOARD_FILES_HOST": label}, headers=headers):

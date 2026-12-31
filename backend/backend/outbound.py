@@ -35,14 +35,12 @@ from urllib3.util.connection import create_connection
 from .buckets import is_public_address
 
 
+from qaboard.public_hosts import embedded_ipv4
+
+
 def private_networks_allowed() -> bool:
   from .settings import setting
   return bool(setting('actions.webhooks_private_networks'))
-
-
-def embedded_ipv4(ip: ipaddress.IPv6Address):
-  """The IPv4 addresses an IPv6 address carries (mapped, 6to4, Teredo)"""
-  return [v4 for v4 in (ip.ipv4_mapped, ip.sixtofour, *(ip.teredo or ())) if v4 is not None]
 
 
 def never_reached(ip) -> bool:

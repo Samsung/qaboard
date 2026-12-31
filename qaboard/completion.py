@@ -69,9 +69,9 @@ def _root() -> Path:
 
 
 def _yaml(path: Path) -> Any:
-  import yaml
+  from .yaml_files import safe_load
   with path.open(encoding='utf-8') as f:
-    return yaml.load(f, Loader=yaml.SafeLoader)
+    return safe_load(f)
 
 
 def batches_files_of(ctx: click.Context | None) -> list[Any]:

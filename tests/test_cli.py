@@ -13,6 +13,7 @@ from contextlib import nullcontext
 from click.testing import CliRunner
 
 from qaboard._testing import reset_process_state
+from tests.environment import outside_ci
 from tests.sample_project import forget_runs, lsf_tests, sample_project_class_fixture
 
 os.environ['QA_TESTING'] = 'true'
@@ -433,8 +434,6 @@ class TestQaCli(unittest.TestCase):
     """
     qaboard is upgraded in a shared environment while run() runs: what we import after it is the new version's, and
     fails with the modules we loaded before. So everything is loaded before run().
-    Except qaboard.idb, loaded only where a site's idb_client is installed: results are already sent, and if it fails
-    qa only warns.
     """
     import subprocess
     import sys
@@ -451,12 +450,12 @@ class TestQaCli(unittest.TestCase):
 import atexit, sys
 def run(context):
   before = set(sys.modules)
-  atexit.register(lambda: print("LATE", *sorted(m for m in set(sys.modules) - before if m.startswith("qaboard") and m != "qaboard.idb"), file=sys.__stderr__))
+  atexit.register(lambda: print("LATE", *sorted(m for m in set(sys.modules) - before if m.startswith("qaboard")), file=sys.__stderr__))
   {ending}
 def postprocess(metrics, context):
   return {{**metrics, "score": 1}}
 """)
-        env = {k: v for k, v in os.environ.items() if not k.startswith('QA')}
+        env = outside_ci(prefixes=['QA'])
         env['PYTHONPATH'] = str(Path(__file__).resolve().parent.parent)
         done = subprocess.run([sys.executable, '-m', 'qaboard', '--offline', 'run', '-i', 'a.txt'], cwd=tmp, env=env, capture_output=True, text=True, timeout=60)
         late = [line for line in done.stderr.splitlines() if line.startswith('LATE')]

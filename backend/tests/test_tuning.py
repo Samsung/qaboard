@@ -20,6 +20,17 @@ def test_parse_bsub_job_id():
     assert parse_bsub_job_id(None) is None
 
 
+def test_pipeline_batches_include_the_batches_of_their_steps():
+    from backend.api.tuning import pipeline_batches
+    merged = {
+        "aliases": {"night": ["night-1", "night-2"]},
+        "pipe": {"type": "pipeline", "steps": [{"batch": "a"}, {"run": "python x.py"}, [{"batch": ["night", "b"]}]]},
+        "old": {"type": "pipeline", "configurations": [{"batch": "c"}, "base"]},
+    }
+    assert pipeline_batches(["pipe"], merged) == ["pipe", "a", "night-1", "night-2", "b"]
+    assert pipeline_batches(["old"], merged) == ["old", "c"]
+
+
 def test_record_submission_keeps_other_data():
     from backend.api.tuning import record_submission
     batch = SimpleNamespace(data={"commands": {"abc": {"argv": ["qa", "batch"]}}})
@@ -639,6 +650,21 @@ def test_listing_with_the_projects_code_resolves_collections_first(dummy_app, cu
     assert seen['night'] == ('night', 2, 'group', [('/db', 'a')])
     # removed once listed
     assert not Path(seen['path']).exists()
+
+
+def test_listing_annotations_with_the_projects_code(dummy_app, custom_iter_inputs, monkeypatch):
+    """`qa batch --list` has no token to ask for them either: with a file, it lists the runs without them (qaboard/run_annotations.py)"""
+    import subprocess
+    import backend.api.tuning as tuning
+    from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
+    (custom_iter_inputs.artifacts / "qa/tests/tests.yaml").write_text("ci:\n  inputs: [a]\n  annotations: {}\n  one_run_per: annotation\n")
+    envs = []
+    def qa_batch_list(cmd, cwd, timeout, env=None):
+        envs.append(env)
+        return subprocess.CompletedProcess(cmd, 0, "[]", "")
+    monkeypatch.setattr(tuning, "run_with_timeout", qa_batch_list)
+    assert list_tests_response(dummy_app, "ci")[1] == 200
+    assert RESOLVED_COLLECTIONS_ENV in envs[0]
 
 
 def test_listing_with_the_projects_code_without_collections(dummy_app, custom_iter_inputs, monkeypatch):

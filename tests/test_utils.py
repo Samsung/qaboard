@@ -1,5 +1,5 @@
 """
-Tests for qaboard/utils.py
+Tests for qaboard/streams.py, signals.py, manifests.py
 """
 import os
 import sys
@@ -16,7 +16,7 @@ class TestRedirectStdStreams(unittest.TestCase):
   def test_restores_the_streams(self):
     """Without file descriptors to tee (Windows, or sys.stdout isn't the process's), we swap sys.stdout and sys.stderr"""
     from qaboard import fd_tee
-    from qaboard.utils import redirect_std_streams
+    from qaboard.streams import redirect_std_streams
     with tempfile.TemporaryDirectory() as tmp:
       log = Path(tmp) / 'log.txt'
       stdout, stderr = sys.stdout, sys.stderr
@@ -37,7 +37,7 @@ class TestRedirectStdStreams(unittest.TestCase):
 # Runs in its own process, whose stdout and stderr are what the test gives it
 TEE_SCRIPT = r"""
 import os, sys, time, subprocess
-from qaboard.utils import redirect_std_streams
+from qaboard.streams import redirect_std_streams
 with redirect_std_streams(sys.argv[1]):
   print('python stdout')
   print('python stderr', file=sys.stderr)
@@ -113,11 +113,11 @@ class TestTeeFileDescriptors(unittest.TestCase):
         os.close(slave)
 
   def test_plain_output_without_file_descriptors(self):
-    """The same on Windows, where we only see what Python prints (utils.RedirectStream)"""
+    """The same on Windows, where we only see what Python prints (streams.RedirectStream)"""
     import io
     from unittest import mock
     from qaboard.terminal import PLAIN_OUTPUT
-    from qaboard.utils import redirect_std_streams
+    from qaboard.streams import redirect_std_streams
     class Terminal(io.StringIO):
       def isatty(self): return True
     for environ, stream, expected in (({PLAIN_OUTPUT: '1'}, io.StringIO(), 'red \x1b[2K'), ({}, io.StringIO(), '\x1b[1;31mred\x1b[0m \x1b[2K'),
@@ -135,7 +135,7 @@ class TestTeeFileDescriptors(unittest.TestCase):
     """`qa batch 2> file`: the runs' output has no colors there, their logs keep them for QA-Board"""
     import subprocess
     from qaboard.terminal import PLAIN_OUTPUT
-    script = "import os, sys; from pathlib import Path; from qaboard.utils import redirect_std_streams\n" \
+    script = "import os, sys; from pathlib import Path; from qaboard.streams import redirect_std_streams\n" \
              "with redirect_std_streams(Path(sys.argv[1])):\n" \
              "  os.write(1, b'\\x1b[31mred\\x1b'); __import__('time').sleep(0.2); os.write(1, b'[0m, \\x1b[1;38;5;9mbold\\x1b[m \\x1b[2K\\x1b[3')\n" \
              "  print(os.environ.get('" + PLAIN_OUTPUT + "'), file=sys.stderr)"
@@ -179,7 +179,7 @@ class TestInterruptedBySigterm(unittest.TestCase):
   def stopped_twice(self, first):
     """What happens when a second SIGTERM comes while we handle the interrupt `first` caused"""
     import signal
-    from qaboard.utils import interrupted_by_sigterm
+    from qaboard.signals import interrupted_by_sigterm
     saved = []
     with self.assertRaises(KeyboardInterrupt):
       with interrupted_by_sigterm():
@@ -206,7 +206,7 @@ class TestInterruptedBySigterm(unittest.TestCase):
 
   def test_second_sigint_still_interrupts(self):
     import signal
-    from qaboard.utils import interrupted_by_sigterm
+    from qaboard.signals import interrupted_by_sigterm
     with self.assertRaises(KeyboardInterrupt):
       with interrupted_by_sigterm():
         try:
@@ -217,7 +217,7 @@ class TestInterruptedBySigterm(unittest.TestCase):
 
   def test_a_new_block_is_interrupted_again(self):
     import signal
-    from qaboard.utils import interrupted_by_sigterm
+    from qaboard.signals import interrupted_by_sigterm
     for _ in range(2):
       with self.assertRaises(KeyboardInterrupt):
         with interrupted_by_sigterm():
@@ -227,13 +227,13 @@ class TestInterruptedBySigterm(unittest.TestCase):
 class TestFileInfo(unittest.TestCase):
   def test_windows_line_endings(self):
     """Text files are hashed with unix line endings on every platform (normalization is always on), via a temporary file we must delete"""
-    from qaboard import utils
+    from qaboard import manifests
     on_windows = types.SimpleNamespace(**{**vars(os), 'name': 'nt'})
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as tempdir:
       path = Path(tmp) / 'out.txt'
       path.write_bytes(b'a\r\nb\r\n')
-      with mock.patch.object(utils, 'os', on_windows), mock.patch.object(tempfile, 'tempdir', tempdir):
-        info = utils.file_info(path)
+      with mock.patch.object(manifests, 'os', on_windows), mock.patch.object(tempfile, 'tempdir', tempdir):
+        info = manifests.file_info(path)
       self.assertEqual(info['md5'], hashlib.md5(b'a\nb\n').hexdigest())
       self.assertEqual(os.listdir(tempdir), [])
 
@@ -242,7 +242,7 @@ class TestEolNormalizedCopy(unittest.TestCase):
   def test_cleanup_on_write_failure(self):
     """When writing the temp copy fails (e.g. no space left), the helper leaves nothing behind in the temp directory"""
     import builtins
-    from qaboard import utils
+    from qaboard import manifests
     real_open = builtins.open
 
     def open_with_failing_write(*args, **kwargs):
@@ -258,14 +258,14 @@ class TestEolNormalizedCopy(unittest.TestCase):
       path.write_bytes(b'a\r\nb\r\n')
       with mock.patch.object(tempfile, 'tempdir', tempdir), mock.patch('builtins.open', open_with_failing_write):
         with self.assertRaises(OSError) as ctx:
-          utils.eol_normalized_copy(path)
+          manifests.eol_normalized_copy(path)
       self.assertEqual(ctx.exception.errno, errno.ENOSPC)
       self.assertEqual(os.listdir(tempdir), [])
 
   def test_cleanup_on_close_failure(self):
     """When closing the temp copy fails after a successful write, the helper still leaves nothing behind"""
     import builtins
-    from qaboard import utils
+    from qaboard import manifests
     real_open = builtins.open
 
     def open_with_failing_close(*args, **kwargs):
@@ -281,9 +281,22 @@ class TestEolNormalizedCopy(unittest.TestCase):
       path.write_bytes(b'a\r\nb\r\n')
       with mock.patch.object(tempfile, 'tempdir', tempdir), mock.patch('builtins.open', open_with_failing_close):
         with self.assertRaises(OSError) as ctx:
-          utils.eol_normalized_copy(path)
+          manifests.eol_normalized_copy(path)
       self.assertEqual(ctx.exception.errno, errno.ENOSPC)
       self.assertEqual(os.listdir(tempdir), [])
+
+
+class TestMoved(unittest.TestCase):
+  def test_scripts_still_import_from_utils(self):
+    """Projects' and sites' scripts do"""
+    from qaboard import manifests, utils
+    from qaboard.utils import outputs_manifest, save_outputs_manifest, total_storage
+    self.assertEqual((outputs_manifest, save_outputs_manifest, total_storage), (manifests.outputs_manifest, manifests.save_outputs_manifest, manifests.total_storage))
+    for names in utils._MOVED.values():
+      for name in names:
+        self.assertTrue(callable(getattr(utils, name)), name)
+    with self.assertRaisesRegex(AttributeError, 'nothing'):
+      utils.nothing
 
 
 if __name__ == '__main__':

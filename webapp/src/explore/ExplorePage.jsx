@@ -1,11 +1,11 @@
 // Explore: every project, as a tree of their paths. Groups collapse, quiet projects fade (see ./tree.js).
 // <ExploreList/> is the list alone, for other pages; <ExplorePage/> adds the navbar and the footer.
 // A group's own page, /group: ./GroupPage.jsx.
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "../router";
+import { Link } from "../routing/router";
 import styled from "styled-components";
-import { project_url } from "../selection";
+import { project_url } from "../routing/selection";
 
 import { DateTime } from 'luxon';
 
@@ -35,20 +35,23 @@ import { WhatsNewLink } from '../releaseNotes/ReleaseNotes'
 import { ThemeButton } from '../components/ThemeButton'
 import { PaletteButton } from '../palette/CommandPalette'
 import Footer, { repository_url } from '../components/Footer'
-import { usePrefetchProject, useProjects, useSiteConfig, useUser } from '../hooks'
+import { usePrefetchProject } from "../hooks/commits";
+import { useProjects } from "../hooks/projects";
+import { useSiteConfig, useUser } from "../hooks/server";
 import { usePrefsStore } from '../stores/prefs'
-import { project_web_url } from "../utils"
-import { build_tree, filter_projects, flat_node, count_projects, is_listed, quiet_tooltip } from "./tree"
+import { project_web_url } from "../git";
+import { build_tree, description_of, filter_projects, flat_node, count_projects, is_listed, quiet_tooltip } from "./tree"
 import { Sparkline } from "./Sparkline"
 import { Welcome, useFeaturedProjects } from "./Welcome"
 import { FeaturedShowcases } from "./ThingsToTry"
-import { useAppPageTitle } from "../pageTitle";
+import { useAppPageTitle } from "../routing/pageTitle";
 import { userQuery } from "../api/queries";
 import { NewProjectButton } from "../projects/NewProjectDialog";
 import { ViewError, NonIdealState } from "../components/states";
 import { Heading, HeadingLevel } from "../components/headings";
 import { Brand } from "../components/Brand";
 import { toRelative, formatDateTime } from '../utils/dates';
+import { plural } from "../utils/plural";
 
 
 const activity_words = { human: 'last used', run: 'last run', commit: 'last commit' };
@@ -70,7 +73,6 @@ export const QuietTag = () => <Tooltip content={quiet_tooltip} placement="top">
   <Tag minimal round icon="moon" style={{ cursor: 'help' }} tabIndex={0} aria-label={`Quiet: ${quiet_tooltip}`}>quiet</Tag>
 </Tooltip>;
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // As tall as their skeletons. They wrap at phone width.
 const card_style = { margin: '0 0 10px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 12px', minHeight: 84, padding: '12px 16px' };
@@ -99,7 +101,7 @@ const NodeMeta = styled.div`
   }
 `;
 
-const PinButton = ({ project_id }) => {
+export const PinButton = ({ project_id }) => {
   const is_favorite = usePrefsStore(state => !!state.favorites[project_id]);
   const toggleFavorite = usePrefsStore(state => state.toggleFavorite);
   return <Button
@@ -116,12 +118,12 @@ const PinButton = ({ project_id }) => {
 export const NodeCard = ({ node, expanded, onToggle, flat = false, children }) => {
   const project = node.project;
   const data = project?.data || {};
-  // from qaboard.yaml, else from GitHub/GitLab
-  const description = data.qatools_config?.project?.description || data.git?.description;
+  const description = description_of(project);
   const web_url = project ? project_web_url(project) : null;
   const nb_below = node.nb_projects;
   const has_below = node.children.length + node.quiet_children.length > 0;
-  const href = project ? project_url(node.id) : undefined;
+  // a group's page lists what's below it (GroupPage.jsx)
+  const href = project_url(node.id);
   const sparkline_label = nb_below ? "Batches with runs per day, last 30 days, with what's below" : undefined;
   const prefetch = usePrefetchProject(project ? node.id : null);
 
@@ -134,7 +136,7 @@ export const NodeCard = ({ node, expanded, onToggle, flat = false, children }) =
       </div>
       <div style={{flex: '1 1 160px', minWidth: 0}}>
         <Heading look={5} style={{margin: 0, overflowWrap: 'anywhere'}} title={node.id}>
-          {project ? <Link to={href}>{node.name}</Link> : node.name}
+          <Link to={href}>{node.name}</Link>
         </Heading>
         {!flat && node.name !== node.id && <div className={`${Classes.TEXT_MUTED} ${Classes.TEXT_SMALL}`} style={{overflowWrap: 'anywhere'}}>{node.id}</div>}
         {description && <p style={{margin: '4px 0 0'}} className={Classes.TEXT_MUTED}>{description}</p>}
@@ -163,10 +165,11 @@ export const NodeCard = ({ node, expanded, onToggle, flat = false, children }) =
 // We render projects progressively: sites have hundreds
 const page_size = 50;
 
-export const PagedNodes = ({ nodes, render }) => {
+// `List`: what they are in, e.g. a grid
+export const PagedNodes = ({ nodes, render, List = Fragment }) => {
   const [nb_shown, setNbShown] = useState(page_size);
   return <>
-    {nodes.slice(0, nb_shown).map(render)}
+    <List>{nodes.slice(0, nb_shown).map(render)}</List>
     {nb_shown < nodes.length && <LoadMore
       onLoadMore={() => setNbShown(nb => nb + page_size)}
       loaded={nb_shown}
@@ -176,14 +179,15 @@ export const PagedNodes = ({ nodes, render }) => {
 };
 
 // Groups are open, projects show their subprojects on demand. Users' choices are remembered.
-export const TreeNode = ({ node }) => {
+// `children`: in its card, like NodeCard's
+export const TreeNode = ({ node, children }) => {
   const stored = usePrefsStore(state => state.exploreGroups[node.id]);
   const setExploreGroup = usePrefsStore(state => state.setExploreGroup);
   const default_expanded = !node.project;
   const expanded = stored ?? default_expanded;
   const has_below = node.children.length + node.quiet_children.length > 0;
   return <>
-    <NodeCard node={node} expanded={expanded} onToggle={() => setExploreGroup(node.id, !expanded, default_expanded)}/>
+    <NodeCard node={node} expanded={expanded} onToggle={() => setExploreGroup(node.id, !expanded, default_expanded)}>{children}</NodeCard>
     {/* subprojects: headings under their group's */}
     {expanded && has_below && <HeadingLevel><div style={children_style}>
       {/* users already asked to see the quiet ones */}
@@ -261,7 +265,7 @@ export const NoMatchingProjects = ({ query, onClear }) => <div style={{marginTop
   <NonIdealState
     icon="search"
     title="No matching projects"
-    description={<p>No project name matches <strong>{query}</strong>.</p>}
+    description={<p>No project's name or description matches <strong>{query}</strong>.</p>}
     action={<Button icon="cross" text="Clear the filter" onClick={onClear}/>}
   />
 </div>;

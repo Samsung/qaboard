@@ -5,7 +5,8 @@ from pathlib import Path
 from flask import request, jsonify, g
 from sqlalchemy.orm.attributes import flag_modified
 
-from backend import app, db_session
+from backend.flask_app import app
+from backend.database import db_session
 from ..models import CiCommit, Batch
 from .. import deleted_batches
 from ..storage import check_storage_path, UnsafePathError, shared_folders
@@ -38,7 +39,7 @@ def refresh_soon(batch_ids):
 
 
 # Keys of batch.data that only the server writes: clients (POST /api/v1/batch, unauthenticated) can't send them in `data`
-SERVER_OWNED_BATCH_DATA = ('submitted_by', 'run_context', 'submissions', 'commands', 'best_iter')
+SERVER_OWNED_BATCH_DATA = ('submitted_by', 'run_context', 'submissions', 'commands', 'stopped_commands', 'best_iter')
 
 
 def find_batch(batch_id):

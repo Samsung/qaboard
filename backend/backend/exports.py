@@ -17,6 +17,7 @@ don't account for them, and they can be big, so we track them (models/Export.py)
 import logging
 import re
 from backend import clock
+from backend.clock import iso
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse, parse_qs, unquote
@@ -25,7 +26,8 @@ from .database import db_session
 from .models import Export
 from .fs_utils import measure
 from .settings import setting
-from . import accounts, export_jobs
+from .storage import all_storage_roots, is_storage_path
+from . import accounts, export_jobs, uploads
 from .export_destinations import destination_class
 
 logger = logging.getLogger(__name__)
@@ -69,6 +71,18 @@ def default_dir(user_name: str, project_id: str, key: str, name: str = '') -> Op
   if not root:
     return None
   return Path(root) / relative_folder(user_name, project_id, name, key)
+
+
+def dir_next_to_runs(commit, name: str) -> Path:
+  """
+  Where an export goes without `storage.exports_root`: share/<name> in the commit's folder. A project without a `storage` is said to be in
+  the default one, which may not be one of the server's $QABOARD_STORAGE_ROOTS: then in the server's, where it keeps the files runs send it
+  """
+  directory = commit.repo_outputs_dir / 'share' / name
+  if is_storage_path(directory):
+    return directory
+  root = uploads.new_runs_base(commit.project_id) or next(iter(all_storage_roots()), None)
+  return root / commit.project_id / commit.commit_dir / 'share' / name if root else directory
 
 
 def is_theirs(export: Export, actor) -> bool:
@@ -193,10 +207,6 @@ def found(path: str, session=db_session, owner: Optional[str] = None, bytes=None
     logger.warning("Could not measure the export %s: %s", path, e)
   session.flush()
   return export
-
-
-def iso(date):
-  return f"{date.isoformat()}Z" if date else None
 
 
 def serialize(export: Export) -> dict:
