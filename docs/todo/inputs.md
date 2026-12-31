@@ -136,8 +136,8 @@ What each section means: [README.md](README.md).
 - "Not on the server" is learned as thumbnails and "Check files" find unmounted folders: until then, a new
   unmounted home lists its inputs (placeholders say why). A folder deleted right under a storage root counts as
   unmounted, not as deleted files: hidden either way. [S, behaviour]
-- `input_runs` and `input_batches` (the viewer's "Recent runs" and "Batches that ran it") each read every run of the
-  project on the input: ~0.4 and ~0.6 s for 600k runs. Runs in other projects cost little (measured with 1M):
+- `runs_and_batches` (the viewer's "Recent runs" and "Batches that ran it") reads every run of the project on the
+  input, once for both: ~0.6 s for 600k runs (estimated: measured when each read them). Runs in other projects cost little (measured with 1M):
   PostgreSQL starts from the project's batches; hashing them like `HIDDEN_SQL` was slower. [S, perf]
 - The Inputs page's tree asks for a folder's subfolders when it's opened (`facets=folders`, one query per open folder,
   again when a filter changes): fine for a few open folders, slow with dozens on 100k inputs. [S, perf]

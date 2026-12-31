@@ -265,7 +265,8 @@ def cases():
   month = {'since': (now - datetime.timedelta(days=30)).date().isoformat(), 'until': now.date().isoformat()}
   sha, output = known['sha'], known['output']
   admin, developer = 'admin', 'developer'
-  # (name, who asks, path, parameters)
+  scenes = [{'database': '/data/raw', 'path': f'day{i % 60}/cam{i % 7}/frame_{i}.raw'} for i in range(1, 2001)]
+  # (name, who asks, path, parameters[, the JSON body of a POST]). POSTs that write do it the first time only: sent again, they change nothing
   return [
     # a run's page, exploring runs
     ('output', developer, f'/api/v1/output/{output}', {}),
@@ -284,14 +285,25 @@ def cases():
     ('collections: changed regions', developer, '/api/v1/collections/1/changed-regions', {}),
     ('collections: export', developer, '/api/v1/collections/1/export.yaml', {}),
     ('collections: resolve', developer, '/api/v1/collections/resolve', {**project, 'ref': 'collection/1/1'}),
+    ('collections: resolve, metadata', developer, '/api/v1/collections/resolve', {**project, 'ref': 'collection/1/1', 'metadata': 1}),
+    ('collections: inputs, search', developer, '/api/v1/collections/1/inputs', {'q': 'cam3 frame_1'}),
     ('annotation sets', developer, '/api/v1/annotation-sets', project),
     ('annotation sets: one', developer, '/api/v1/annotation-sets/1', project),
     ('annotation sets: labels', developer, '/api/v1/annotation-sets/1/labels', project),
     ('annotations: of an input', developer, '/api/v1/inputs/5000/annotations', project),
     ('annotations: annotated inputs', developer, '/api/v1/inputs/annotated', project),
+    ('annotations: find, a page', developer, '/api/v1/annotations/find', {}, {**project, 'limit': 1000}),
+    ('annotations: find, a label', developer, '/api/v1/annotations/find', {}, {**project, 'labels': ['label7'], 'limit': 1000}),
+    ('annotations: find, of inputs', developer, '/api/v1/annotations/find', {}, {**project, 'sets': ['set/1'], 'inputs': scenes[:100]}),
+    ('annotations: import', developer, '/api/v1/annotations/import', {}, {**project, 'set': 'bench/imported', 'inputs': [
+      {'input': 5000 + i, 'annotations': [{'id': k, 'region': {'x': k, 'y': k, 'w': 5, 'h': 5}, 'labels': ['car']} for k in range(5)]} for i in range(1000)]}),
     ('annotations: history', developer, f"/api/v1/annotations/{known['annotation']}/history", project),
     ('input', developer, '/api/v1/inputs/5000', project),
     ('input: with runs', developer, '/api/v1/inputs/5', project),
+    ('input: by path', developer, '/api/v1/inputs/by-path', {**project, 'path': scenes[41]['path']}),
+    ('input: metadata values', developer, '/api/v1/inputs/metadata-values', {**project, 'key': 'scene', 'search': '12'}),
+    ('input: add', developer, '/api/v1/inputs', {}, {**project, 'inputs': [{**i, 'path': f"added/{i['path']}", 'metadata': {'iso': 100}} for i in scenes]}),
+    ('input: check files', developer, '/api/v1/inputs/check-files', project, {}),
     # people, what they may do
     ('person', developer, '/api/v1/people/user0005', {}),
     ('person: projects', developer, '/api/v1/people/user0005/projects', {}),
@@ -397,7 +409,7 @@ def run(args):
   client = app.test_client()
   results = []
   print(f"{'case':<34} {'cold':>10} {'median':>10} {'min':>10} {'queries':>8} {'in SQL':>10} {'size':>9}", file=sys.stderr)
-  for name, who, url, params in cases():
+  for name, who, url, params, *body in cases():
     if args.only and not re.search(args.only, name):
       continue
     full_url = f"{url}?{urlencode(params)}" if params else url
@@ -405,7 +417,7 @@ def run(args):
     for i in range(args.repeat + 1):
       queries.clear()
       start = time.perf_counter()
-      response = client.get(full_url, headers=headers[who])
+      response = client.post(full_url, headers=headers[who], json=body[0]) if body else client.get(full_url, headers=headers[who])
       size = len(response.data)
       timings.append(1000 * (time.perf_counter() - start))
       first = first or list(queries)
@@ -426,7 +438,7 @@ def run(args):
         json.dumps(body, indent=1, sort_keys=True) if body is not None else response.get_data(as_text=True))
     if args.explain:
       for ms, statement, parameters in sorted(first, key=lambda q: -q[0]):
-        if ms < args.explain_ms or not statement.lstrip().upper().startswith(('SELECT', 'WITH')):
+        if ms < args.explain_ms or not statement.lstrip().upper().startswith(('SELECT', 'WITH')) or re.search(r'\b(INSERT|UPDATE|DELETE)\b', statement):
           continue
         with engine.connect() as conn:
           raw = conn.connection.cursor()

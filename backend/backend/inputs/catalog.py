@@ -37,7 +37,13 @@ def execute(sql: str, params: dict):
 
 
 def rows_of(sql: str, params: dict) -> List[dict]:
-  return [dict(row._mapping) if hasattr(row, '_mapping') else dict(row) for row in execute(sql, params).fetchall()]
+  result = execute(sql, params)
+  rows = result.fetchall()
+  if not rows or isinstance(rows[0], dict):
+    return rows
+  # dict(row._mapping) looks each value up by its name: a third of the time of answers with 10,000 rows
+  keys = list(result.keys())
+  return [dict(zip(keys, row)) for row in rows]
 
 
 def one_of(sql: str, params: dict) -> Optional[dict]:
@@ -130,6 +136,13 @@ def scope_sql(projects: Sequence[str]) -> str:
            min(runs) AS fewest_runs, bool_and({HIDDEN}) AS hidden
     FROM input_projects WHERE project_id = ANY(:projects) GROUP BY test_input_id
   """
+
+
+def scope_ids_sql(projects: Sequence[str]) -> str:
+  """The inputs of the projects, once each, as `test_input_id` only (projects_params): one project's are read from an index alone"""
+  if len(projects) == 1:
+    return "SELECT test_input_id FROM input_projects WHERE project_id = :project_0"
+  return "SELECT DISTINCT test_input_id FROM input_projects WHERE project_id = ANY(:projects)"
 
 
 # An input_projects row the live filter hides: every run of the project on the input was deleted when refresh_hidden
@@ -1510,11 +1523,12 @@ def input_refs_after(projects: Sequence[str], filters: InputFilters, after: int 
   """
   params = {**query_params(projects, filters), "after": after, "limit": limit}
   return rows_of(f"""
-    WITH s AS ({scope_sql(projects)})
+    -- in their order before they're read: else every chunk read all the inputs of the projects, then sorted them
+    WITH s AS (SELECT * FROM ({scope_sql(projects)}) every WHERE test_input_id > :after ORDER BY test_input_id OFFSET 0)
     SELECT ti.id, ti.database, ti.path
     FROM {SCOPE_INPUTS}
-    {where(filters.search() + filters.narrow() + ["s.test_input_id > :after"])}
-    ORDER BY ti.id
+    {where(filters.search() + filters.narrow())}
+    ORDER BY s.test_input_id
     LIMIT :limit
   """, params)
 
@@ -1537,6 +1551,9 @@ MERGE_METADATA = """
   )::json, dates_checked_at = NULL
   FROM unnest(CAST(:scopes AS text[]), CAST(:databases AS text[]), CAST(:paths AS text[]), CAST(:metadatas AS text[])) AS t(scope, database, path, metadata)
   WHERE ti.scope = t.scope AND ti.database = t.database AND ti.path = t.path AND t.metadata IS NOT NULL
+    -- added again with what they have: rewriting them, in each index of the table, took most of the time
+    AND (ti.dates_checked_at IS NOT NULL
+         OR coalesce(ti.data::jsonb -> 'metadata', '{}'::jsonb) || t.metadata::jsonb IS DISTINCT FROM ti.data::jsonb -> 'metadata')
 """
 ADD_INPUT_PROJECTS = """
   INSERT INTO input_projects (test_input_id, project_id, first_run_at, last_run_at, runs)
@@ -1670,54 +1687,52 @@ def inputs_at(path: str, database: Optional[str], projects: Sequence[str], colle
         "collection_projects": list(collection_projects), "user_id": user_id, "limit": limit})
 
 
-def input_runs(input_id: int, projects: Sequence[str], limit: int = MAX_RUNS) -> List[dict]:
-  """The latest runs of the projects on the input, deleted or not"""
-  # the runs' data is json: each value read from it parses it, so only for the runs we keep
-  return rows_of("""
-    SELECT r.id, r.public_id, r.batch, r.commit, r.branch, r.project,
-           r.data->>'user' AS "user", coalesce(r.data->>'origin', r.batch_origin) AS origin, r.created_date,
-           r.deleted, r.is_failed, r.is_pending, r.is_running, r.missed, r.platform, r.configurations, r.output_dir_override,
-           r.data->>'input_git' AS input_git
-    FROM (
-      SELECT o.id, o.public_id, b.label AS batch, c.hexsha AS commit, c.branch, c.project_id AS project, o.data,
-             b.origin AS batch_origin, o.created_date, coalesce(o.deleted, false) AS deleted,
-             coalesce(o.is_failed, false) AS is_failed, coalesce(o.is_pending, false) AS is_pending,
-             coalesce(o.is_running, false) AS is_running, o.missed, o.platform, o.configurations, o.output_dir_override
-      FROM outputs o JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
-      WHERE o.test_input_id = :id AND c.project_id = ANY(:projects)
-      ORDER BY o.created_date DESC NULLS LAST, o.id DESC
-      LIMIT :limit
-    ) r
-    ORDER BY r.created_date DESC NULLS LAST, r.id DESC
-  """, {"id": input_id, "projects": list(projects), "limit": limit})
-
-
 # batches listed with an input
 MAX_INPUT_BATCHES = 30
 
 
-def input_batches(input_id: int, projects: Sequence[str], limit: int = MAX_INPUT_BATCHES) -> List[dict]:
+def runs_and_batches(input_id: int, projects: Sequence[str], limit: int = MAX_RUNS, batches_limit: int = MAX_INPUT_BATCHES) -> tuple:
   """
-  The batches of the projects that ran on the input, the latest first: [{batch, project, runs, last_run_at, commit
-  (of its latest run), branch}]. Batches are named in batch files: it says which of them use the input, for the
-  commits that ran. Runs that were deleted count: like `input_runs`, it reads every run of the projects on the input.
+  (runs, batches) of the projects on the input, the latest first: its latest runs, deleted or not, and the batches that ran on it,
+  [{batch, project, runs, last_run_at, commit (of its latest run), branch}]. Batches are named in batch files: it says which of
+  them use the input, for the commits that ran. Runs that were deleted count.
   """
-  # `latest`: [when in microseconds, id] of the latest run, whose commit is read once per batch listed. Sorting the runs
+  # the next input that has runs, from the index: many inputs have none, and PostgreSQL looks for them in every batch of the projects
+  if (one_of("SELECT min(test_input_id) AS id FROM outputs WHERE test_input_id >= :id", {"id": input_id}) or {}).get('id') != input_id:
+    return [], []
+  # Every run of the projects on the input is read, once for both.
+  # `latest`: [when in microseconds, id] of a batch's latest run, whose commit is read once per batch listed. Sorting the runs
   # to find it (array_agg(hexsha ORDER BY created_date)) took most of the time: 1.7 s for 600k runs, 0.6 s this way.
-  return rows_of("""
-    SELECT l.batch, l.project, l.runs, l.last_run_at, c.hexsha AS commit, c.branch
-    FROM (
-      SELECT b.label AS batch, c.project_id AS project, count(*)::int AS runs, max(o.created_date) AS last_run_at,
-             max(ARRAY[coalesce(extract(epoch FROM o.created_date) * 1000000, -1)::bigint, o.id]) AS latest
+  found = rows_of("""
+    WITH r AS MATERIALIZED (
+      SELECT o.id, o.created_date, b.label, c.project_id
       FROM outputs o JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
       WHERE o.test_input_id = :id AND c.project_id = ANY(:projects)
-      GROUP BY b.label, c.project_id
-      ORDER BY max(o.created_date) DESC NULLS LAST, b.label
-      LIMIT :limit
-    ) l
-    JOIN outputs o ON o.id = l.latest[2] JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
-    ORDER BY l.last_run_at DESC NULLS LAST, l.batch
-  """, {"id": input_id, "projects": list(projects), "limit": limit})
+    )
+    SELECT * FROM (
+      (SELECT NULL AS batch, NULL AS project, NULL::int AS runs, NULL::timestamp AS last_run_at, r.id AS run_id
+       FROM r ORDER BY r.created_date DESC NULLS LAST, r.id DESC LIMIT :limit)
+      UNION ALL
+      (SELECT r.label, r.project_id, count(*)::int, max(r.created_date),
+              (max(ARRAY[coalesce(extract(epoch FROM r.created_date) * 1000000, -1)::bigint, r.id]))[2]
+       FROM r GROUP BY r.label, r.project_id ORDER BY max(r.created_date) DESC NULLS LAST, r.label LIMIT :batches_limit)
+    ) found ORDER BY last_run_at DESC NULLS LAST, batch
+  """, {"id": input_id, "projects": list(projects), "limit": limit, "batches_limit": batches_limit})
+  # the runs' data is json: each value read from it parses it, so only for the runs we keep
+  runs = {row['id']: row for row in rows_of("""
+    SELECT o.id, o.public_id, b.label AS batch, c.hexsha AS commit, c.branch, c.project_id AS project,
+           o.data->>'user' AS "user", coalesce(o.data->>'origin', b.origin) AS origin, o.created_date,
+           coalesce(o.deleted, false) AS deleted, coalesce(o.is_failed, false) AS is_failed, coalesce(o.is_pending, false) AS is_pending,
+           coalesce(o.is_running, false) AS is_running, o.missed, o.platform, o.configurations, o.output_dir_override,
+           o.data->>'input_git' AS input_git
+    FROM outputs o JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
+    WHERE o.id = ANY(:ids) ORDER BY o.created_date DESC NULLS LAST, o.id DESC
+  """, {"ids": list({row['run_id'] for row in found})})}
+  latest = {row['run_id'] for row in found if row['project'] is None}
+  # `in runs`: not deleted for good meanwhile
+  batches = [{**{key: row[key] for key in ('batch', 'project', 'runs', 'last_run_at')}, "commit": runs[row['run_id']]['commit'], "branch": runs[row['run_id']]['branch']}
+             for row in found if row['project'] is not None and row['run_id'] in runs]
+  return [run for run_id, run in runs.items() if run_id in latest], batches
 
 
 def input_collections(input_id: int, collection_projects: Sequence[str], user_id: Optional[int] = None) -> List[dict]:
@@ -1788,7 +1803,7 @@ def region_counts(collection_ids: Sequence[int]) -> Dict[int, dict]:
       WHERE c.id = ANY(:ids)
     )
     SELECT latest.id, count(m.region) AS regions, count(DISTINCT m.test_input_id) FILTER (WHERE m.region IS NOT NULL) AS region_inputs
-    FROM latest LEFT JOIN collection_members m ON m.version_id = latest.version_id
+    FROM latest LEFT JOIN collection_members m ON m.version_id = latest.version_id AND m.region IS NOT NULL
     WHERE latest.members <= :max GROUP BY latest.id
   """, {"ids": list(collection_ids), "max": MAX_COMPARED_MEMBERS})}
 
@@ -1932,33 +1947,34 @@ def version_changes(collection_id: int) -> Dict[int, dict]:
     counted.append(row)
   if not counted:
     return {}
-  oldest = counted[-1]['version']
-  rows = rows_of("""
-    WITH members AS (
-      SELECT v.version, m.test_input_id, m.region IS NOT NULL AS is_region,
-             concat_ws(',', m.region ->> 'x', m.region ->> 'y', m.region ->> 'w', m.region ->> 'h', m.region ->> 'start', m.region ->> 'end') AS box,
-             concat(m.region #>> '{annotation,labels}', '|', m.region #>> '{annotation,description}') AS said
-      FROM collection_versions v JOIN collection_members m ON m.version_id = v.id
-      WHERE v.collection_id = :id AND v.version >= :oldest
-    ), compared AS (
-      SELECT *, lag(version) OVER w AS previous, lag(said) OVER w AS said_before, lead(version) OVER w AS next
-      FROM members WINDOW w AS (PARTITION BY test_input_id, box ORDER BY version)
-    )
-    SELECT version, count(*) FILTER (WHERE is_region) AS regions, count(DISTINCT test_input_id) FILTER (WHERE is_region) AS region_inputs,
-           count(*) FILTER (WHERE previous IS DISTINCT FROM version - 1) AS added,
-           count(*) FILTER (WHERE previous = version - 1 AND said_before IS DISTINCT FROM said) AS changed,
-           count(*) FILTER (WHERE next IS DISTINCT FROM version + 1) AS removed_after
-    FROM compared GROUP BY version
-  """, {"id": collection_id, "oldest": oldest})
-  # a version without members has no row
-  empty = {"regions": 0, "region_inputs": 0, "added": 0, "changed": 0, "removed_after": 0}
-  by_version = {**{row['version']: empty for row in counted}, **{row['version']: row for row in rows}}
-  answer = {}
-  for version, row in by_version.items():
-    first = version == oldest
-    answer[version] = {"regions": int(row['regions']), "region_inputs": int(row['region_inputs']),
-                       "added": None if first else int(row['added']), "changed": None if first else int(row['changed']),
-                       "removed": None if first else int(by_version.get(version - 1, empty)['removed_after'])}
+  # its inputs as arrays: compared as sets here, much faster than PostgreSQL sorts them by input to compare them
+  params = {"id": collection_id, "oldest": counted[-1]['version']}
+  of_versions = "FROM collection_versions v JOIN collection_members m ON m.version_id = v.id WHERE v.collection_id = :id AND v.version >= :oldest"
+  whole = {row['version']: row['inputs'] for row in rows_of(f"""
+    SELECT v.version, array_agg(m.test_input_id) AS inputs {of_versions} AND m.region IS NULL GROUP BY v.version
+  """, params)}
+  # {version: {(input, box): what's said of the region}}, and how many there are
+  regions: Dict[int, Dict[tuple, str]] = {}
+  total: Dict[int, int] = {}
+  for row in rows_of(f"""
+    SELECT v.version, m.test_input_id,
+           concat_ws(',', m.region ->> 'x', m.region ->> 'y', m.region ->> 'w', m.region ->> 'h', m.region ->> 'start', m.region ->> 'end') AS box,
+           concat(m.region #>> '{{annotation,labels}}', '|', m.region #>> '{{annotation,description}}') AS said
+    {of_versions} AND m.region IS NOT NULL
+  """, params):
+    regions.setdefault(row['version'], {})[(row['test_input_id'], row['box'])] = row['said']
+    total[row['version']] = total.get(row['version'], 0) + 1
+  answer: Dict[int, dict] = {}
+  # from the oldest: each is compared with the one before
+  before: Optional[tuple] = None
+  for row in reversed(counted):
+    inputs, boxes = set(whole.get(row['version'], [])), regions.get(row['version'], {})
+    answer[row['version']] = {"regions": total.get(row['version'], 0), "region_inputs": len({input_id for input_id, _ in boxes}), "added": None, "changed": None, "removed": None}
+    if before is not None:
+      kept, same = len(inputs & before[0]), boxes.keys() & before[1].keys()
+      answer[row['version']].update(added=len(inputs) + len(boxes) - kept - len(same), removed=len(before[0]) + len(before[1]) - kept - len(same),
+                                    changed=sum(1 for box in same if boxes[box] != before[1][box]))
+    before = (inputs, boxes)
   return answer
 
 
@@ -1978,31 +1994,29 @@ def members(version_id: int, projects: Sequence[str], tokens: Iterable[str] = ()
   params = {"version_id": version_id, "projects": list(projects), "limit": limit, "offset": offset,
             **{f"token_{i}": f"%{escape_like(token)}%" for i, token in enumerate(tokens)}}
   search = "".join(f" AND {full_path_sql()} ILIKE :token_{i} ESCAPE '\\'" for i in range(len(tokens)))
-  # the page first, then its runs: the total counts members, not their runs (versions have up to MAX_MEMBERS)
+  of_version = f"FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id WHERE m.version_id = :version_id{search}"
+  if not tokens:
+    # the members themselves: they all have an input (the foreign key), and there are up to MAX_MEMBERS to look up
+    of_version = "FROM collection_members m WHERE m.version_id = :version_id"
+    page = f"(SELECT m.* {of_version} ORDER BY m.position LIMIT :limit OFFSET :offset) m JOIN test_inputs ti ON ti.id = m.test_input_id"
+  else:
+    page = f"(SELECT m.*, count(*) OVER () AS total {of_version} ORDER BY m.position LIMIT :limit OFFSET :offset) m JOIN test_inputs ti ON ti.id = m.test_input_id"
+  # the page first, then its runs: the total counts members, not their runs
   rows = rows_of(f"""
-    SELECT p.position, p.region, p.id, p.public_id, p.database, p.path, p.data, p.file_missing_since, p.image_width, p.image_height, p.recorded_at, p.file_created_at, p.file_modified_at, p.file_owner, s.first_run_at, s.last_run_at, coalesce(s.runs, 0) AS runs, p.total
-    FROM (
-      SELECT m.position, m.region, ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, ti.image_width, ti.image_height, ti.recorded_at, ti.file_created_at, ti.file_modified_at, ti.file_owner, count(*) OVER () AS total
-      FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
-      WHERE m.version_id = :version_id{search}
-      ORDER BY m.position
-      LIMIT :limit OFFSET :offset
-    ) p
+    SELECT m.position, m.region, ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, ti.image_width, ti.image_height, ti.recorded_at, ti.file_created_at, ti.file_modified_at, ti.file_owner, s.first_run_at, s.last_run_at, coalesce(s.runs, 0) AS runs{', m.total' if tokens else ''}
+    FROM {page}
     LEFT JOIN LATERAL (
       SELECT min(ip.first_run_at) AS first_run_at, max(ip.last_run_at) AS last_run_at, sum(ip.runs)::int AS runs
-      FROM input_projects ip WHERE ip.test_input_id = p.id AND ip.project_id = ANY(:projects)
+      FROM input_projects ip WHERE ip.test_input_id = ti.id AND ip.project_id = ANY(:projects)
     ) s ON true
-    ORDER BY p.position
+    ORDER BY m.position
   """, params)
-  if rows:
+  if rows and tokens:
     total = int(rows[0]['total'])
-  elif offset == 0:
+  elif tokens and offset == 0:
     total = 0
   else:
-    total = int((one_of(f"""
-      SELECT count(*) AS total FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
-      WHERE m.version_id = :version_id{search}
-    """, params) or {}).get('total') or 0)
+    total = int((one_of(f"SELECT count(*) AS total {of_version}", params) or {}).get('total') or 0)
   for row in rows:
     row.pop('total', None)
   return {"inputs": rows, "total": total, "missing": missing_members(version_id) if offset == 0 else None}
@@ -2026,14 +2040,14 @@ def member_ids(version_id: int) -> set:
   return {row['test_input_id'] for row in rows_of("SELECT test_input_id FROM collection_members WHERE version_id = :version_id", {"version_id": version_id})}
 
 
-def member_refs(version_id: int, with_metadata: bool = False) -> List[dict]:
+def member_refs(version_id: int, with_metadata: bool = False, regions: bool = False) -> List[dict]:
   """
   [{id, database, path, region}] of a version, in their order: what the CLI runs (`region`: the member is about a region
-  of the input, else None). `with_metadata`: and their `metadata`
+  of the input, else None). `with_metadata`: and their `metadata`. `regions`: only those about a region
   """
   rows = rows_of(f"""
     SELECT ti.id, ti.public_id, ti.database, ti.path, m.region{', ti.data' if with_metadata else ''} FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
-    WHERE m.version_id = :version_id ORDER BY m.position
+    WHERE m.version_id = :version_id {'AND m.region IS NOT NULL' if regions else ''} ORDER BY m.position
   """, {"version_id": version_id})
   if not with_metadata:
     return rows

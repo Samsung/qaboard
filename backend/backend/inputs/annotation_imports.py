@@ -12,7 +12,7 @@ next ones). So what an annotation says comes before its id: `pair`.
 import hashlib
 import json
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from .annotations import AnnotationError, MAX_ANNOTATIONS, REGION_SIZE, clean_method, clean_ref, clean_region, clean_said
 
@@ -44,17 +44,25 @@ def where(region: dict) -> dict:
   return {key: value for key, value in region.items() if key not in REGION_SIZE}
 
 
+# written as they are: most of what annotations say. An import reads each value of thousands of them, several times
+PLAIN = frozenset({int, str, bool, type(None)})
+
+
 def canonical(value):
   """The same number is written the same way (3.0 and 3, not True and 1)"""
   if isinstance(value, dict):
-    return {key: canonical(item) for key, item in value.items()}
+    return {key: item if type(item) in PLAIN else canonical(item) for key, item in value.items()}
   if isinstance(value, list):
-    return [canonical(item) for item in value]
+    return [item if type(item) in PLAIN else canonical(item) for item in value]
   return int(value) if isinstance(value, float) and value.is_integer() else value
 
 
+# json.dumps(value, sort_keys=True), which makes an encoder at each call
+encode = json.JSONEncoder(sort_keys=True).encode
+
+
 def as_text(value) -> str:
-  return json.dumps(canonical(value), sort_keys=True)
+  return encode(canonical(value))
 
 
 def place(values: dict) -> str:
@@ -176,7 +184,19 @@ def as_imported(annotation: dict) -> dict:
   return (annotation.get('as_imported') if is_edited(annotation) else None) or annotation
 
 
-def pair(asked: Dict[str, dict], imported: List[dict]) -> List[Tuple[dict, str]]:
+def content_once() -> Callable[[dict], str]:
+  """content(), computed once for each dict: for the time of an import, which keeps them all and changes none"""
+  known: Dict[int, str] = {}
+
+  def of(values: dict) -> str:
+    said = known.get(id(values))
+    if said is None:
+      known[id(values)] = said = content(values)
+    return said
+  return of
+
+
+def pair(asked: Dict[str, dict], imported: List[dict], content: Callable[[dict], str] = content) -> List[Tuple[dict, str]]:
   """
   [(annotation, id)]: which annotations of an input (`imported`) are those of the source (`asked`: {id: what it says}). In this order:
   1. what the source still says the same, whatever its id: compared with what the last import said, not with what people made of it
@@ -191,6 +211,8 @@ def pair(asked: Dict[str, dict], imported: List[dict]) -> List[Tuple[dict, str]]
 
   def matching(of_annotation, of_values):
     nonlocal waiting
+    if not waiting or not left:
+      return
     keys = [(annotation, of_annotation(annotation)) for annotation in waiting]
     key_of = {external_id: of_values(values) for external_id, values in left.items()}
     others = []
@@ -227,11 +249,12 @@ def plan_import(asked: Dict[int, Asked], imported: List[dict]) -> Plan:
   external_id, version, imported_version, deleted_at, and as_imported when it changed since
   """
   plan = Plan()
+  content = content_once()
   of_inputs: Dict[int, List[dict]] = {input_id: [] for input_id in asked}
   for annotation in imported:
     of_inputs[annotation['input_id']].append(annotation)
   for input_id, of_input in asked.items():
-    paired = {annotation['id']: external_id for annotation, external_id in pair(of_input.annotations, of_inputs[input_id])}
+    paired = {annotation['id']: external_id for annotation, external_id in pair(of_input.annotations, of_inputs[input_id], content)}
     known = set(paired.values())
     for annotation in of_inputs[input_id]:
       old_id, external_id = annotation['external_id'], paired.get(annotation['id'])
