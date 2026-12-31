@@ -550,7 +550,7 @@ UNAUTHENTICATED_ENDPOINTS = {
   ("outputs.py", "plan_upload"),
   # agents ask for the batches to run and report on them: only with an agent's token (api/agents.py agent_token),
   # which does nothing else (actor.AGENT_ENDPOINTS)
-  ("agents.py", "agent_claim"), ("agents.py", "agent_report"),
+  ("agents.py", "agent_claim"), ("agents.py", "agent_report"), ("agents.py", "agent_params_report"),
   # and on the exports they claimed (api/export_agents.py): the report with the agent's token; the plan and its report's
   # files only with the claim's token (actor.EXPORT_TOKEN_ENDPOINTS), for its export while the agent writes it (claimed)
   ("export_agents.py", "agent_export_report"), ("export_agents.py", "agent_export_plan"), ("export_agents.py", "agent_export_report_files"),

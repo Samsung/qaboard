@@ -30,7 +30,7 @@ from . import run_annotations
 from .conventions import make_batch_dir, make_batch_conf_dir, RUN_DIR_VARIABLE
 from .conventions import serialize_config, deserialize_config, get_settings
 from .utils import PathType, load_tuning_search
-from .entrypoint import entrypoint_module
+from .entrypoint import FailingEntrypoint, entrypoint_module
 from . import input_previews
 from . import bucket_inputs
 from .manifests import save_outputs_manifest, total_storage
@@ -1393,6 +1393,39 @@ def default_options(command: str | None) -> dict:
   }
 
 
+def describe_params(ctx, kwargs):
+  """`qa batch --list-params`: what the entrypoint's params(context) says, per configuration of the batch's tests (params_contract.py)."""
+  from .config import config
+  from .params_contract import describe, likely_mistakes
+  from .conventions import with_extra_batches_files
+  for option, value in (('--commit', kwargs.get('on_commit')), ('--runs-file', kwargs.get('runs_file'))):
+    if value:
+      raise click.UsageError(f"--list-params describes the parameters of batches, with the code here: it doesn't go with {option}.")
+  names, _ = split_batch_names(kwargs.get('batch_names') or ())
+  batches = [*names, *(kwargs.get('batches') or ())]
+  if not batches:
+    ui.fail("Give the batch whose parameters to describe.", hint="qa batch BATCH --list-params")
+  entrypoint = entrypoint_module(config)
+  if isinstance(entrypoint, FailingEntrypoint):
+    # not "there is no hook", which QA-Board would remember
+    ui.fail("Could not import the project's entrypoint, to read its params().")
+  hook = getattr(entrypoint, 'params', None)
+  if not callable(hook):
+    ui.warning("The project's entrypoint has no params(context): it describes no parameter.")
+    return describe([], None)
+  batches_files = with_extra_batches_files(kwargs.get('batches_files') or ())
+  contexts = iter_inputs(batches, batches_files, ctx.obj['database'], ctx.obj['configurations'], ctx.obj['platform'],
+                         {"type": "local"}, config, ctx.obj['inputs_settings'], fail_if_unknown=True)
+  described = describe(contexts, hook, ctx.obj['extra_parameters'])
+  # (for people: QA-Board and agents read the JSON)
+  for c in described["configurations"]:
+    name = ' + '.join(part if isinstance(part, str) else json.dumps(part, default=str) for part in c["configs"]) or "no configuration"
+    click.echo(f"{c['tests']} test{'s' if c['tests'] != 1 else ''} with {name}: {len(c['params'])} parameters", err=True)
+  for warning in [*(c["error"] for c in described["configurations"] if c.get("error")), *described["warnings"], *likely_mistakes(described)]:
+    ui.warning(warning)
+  return described
+
+
 def batch_json_output(command):
   """
   `qa batch --json` and `--list-batches`, around the command: it runs as usual with --save-runs, printing on stderr,
@@ -1400,8 +1433,14 @@ def batch_json_output(command):
   """
   import functools
   @functools.wraps(command)
-  def wrapper(ctx, *args, as_json=False, list_batches=False, **kwargs):
+  def wrapper(ctx, *args, as_json=False, list_batches=False, show_params=False, **kwargs):
     from .json_output import stdout_to_stderr, print_json
+    if show_params:
+      with stdout_to_stderr():
+        described = describe_params(ctx, kwargs)
+      # (indented, it's twice as big: MAX_ANSWER_BYTES)
+      print_json(described, indent=2 if sys.stdout.isatty() else None)
+      return
     if list_batches:
       names = completion.batch_names(kwargs.get('batches_files') or [])
       if as_json:
@@ -1805,7 +1844,7 @@ def set_ci_status(obj, jobs, is_failed: bool) -> None:
 BATCH_HELP_SECTIONS = [
   ("What to run", ['batches', 'batches_files', 'runs_file', 'tuning_search_dict', 'tuning_search_file', 'on_commit']),
   ("Runs done before", ['action_on_existing', 'action_on_pending', 'prefix_outputs_path']),
-  ("Listing instead of running", ['list_batches', 'list_contexts', 'list_output_dirs', 'list_inputs']),
+  ("Listing instead of running", ['list_batches', 'list_contexts', 'list_output_dirs', 'list_inputs', 'show_params']),
   ("Output", ['as_json', 'save_runs', 'no_wait']),
   ("Runner", ['runner'], "The celery and kubernetes runners take their options from `runners:` in qaboard.yaml."),
   ("Local runner (--runner local)", ['local_concurrency', 'local_timeout'], "Defaults: runners.local in qaboard.yaml."),
@@ -1843,6 +1882,7 @@ BATCH_HELP_SECTIONS = [
 @click.option('--action-on-pending', type=click.Choice(ACTIONS_ON_PENDING), shell_complete=complete_actions_on_pending, help="When there are already pending runs, whether to do wait (then run) / sync (use those runs' results) / skip (don't run) / run (run as usual, can cause races)")
 @click.option('--prefix-outputs-path', type=PathType(), default=None, help='Save the runs under this folder instead: $prefix/$output_path')
 @click.option('--list-batches', is_flag=True, help="Print the batches and aliases of the batches files, one per line (with --json: {\"batches\": [{\"name\", \"kind\": batch|alias, \"file\"}]}).")
+@click.option('--list-params', 'show_params', is_flag=True, help="Print as JSON the parameters the project describes for the tuning form: the entrypoint's params(context), called once per configuration of the batch's tests. Nothing runs.")
 @click.option('--json', 'as_json', is_flag=True, help="Print a summary as JSON on stdout once the batch is done (or started, with --no-wait): its runs as --list describes them, the exit code, the batch's page... What the runs print goes to stderr. --list already prints JSON.")
 @click.argument('batch_names', nargs=-1, type=click.UNPROCESSED, shell_complete=complete_batches)
 @click.pass_context

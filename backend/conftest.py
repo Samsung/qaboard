@@ -221,3 +221,103 @@ def storage_in_tmp(monkeypatch):
     import backend.files as files
     monkeypatch.setattr(files, "storage_roots", [Path(tempfile.gettempdir())])
     monkeypatch.setattr(files, "private_dirs", lambda: [])
+
+
+@pytest.fixture
+def batches_setup(tmp_path, monkeypatch):
+    """A commit whose qaboard.yaml lists batch files, only some of them saved in its artifacts."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    import backend.api.tuning as tuning
+    artifacts = tmp_path / "artifacts" / "group/repo" / "94" / "d909ca8934d5f2"
+    (artifacts / "qa/tests").mkdir(parents=True)
+    (artifacts / "qa/tests/tests.yaml").write_text("ci:\n  inputs: [a]\nbroken:\n  inputs: [missing-input]\nboth:\n  inputs: [a]\n")
+    (artifacts / "qa/tests/modes.yaml").write_text("both:\n  inputs: [a, b]\n")
+    database = tmp_path / "db"
+    (database / "a").mkdir(parents=True)
+    (database / "b").mkdir(parents=True)
+    config = {
+        "project": {"name": "group/repo", "entrypoint": "qa/main.py"},
+        "inputs": {
+            "database": {"linux": str(database)},
+            "batches": ["qa/tests/tests.yaml", "qa/tests/nightly.yaml", "qa/tests/modes.yaml"],
+        },
+    }
+    project = SimpleNamespace(id="group/repo", id_relative="", data={"qatools_config": config})
+    commit = SimpleNamespace(
+        hexsha="94d909ca8934d5f214bd2280ff9ec7a4093f6ea2",
+        uploaded_artifacts_dir=None,
+        check_artifacts_dir=lambda: None,
+        project=project, project_id=project.id,
+        data={"qatools_config": config},
+        repo_artifacts_dir=artifacts,
+        artifacts_dir=artifacts,
+    )
+    ci_commit = MagicMock()
+    ci_commit.query.filter.return_value.one.return_value = commit
+    # what lookup_commit reads (the endpoints that start batches and the parameters): the exact one, else the only match
+    ci_commit.query.filter.return_value.first.return_value = commit
+    ci_commit.query.filter.return_value.order_by.return_value.limit.return_value.all.return_value = [commit]
+    monkeypatch.setattr(tuning, "CiCommit", ci_commit)
+    monkeypatch.setattr(tuning, "id_filter", MagicMock()) # tested on a database, integration_tests/test_commit_ids.py
+    monkeypatch.setattr(tuning, "Project", MagicMock(get_or_create=MagicMock(return_value=project)))
+    monkeypatch.setattr(tuning, "qaboard_data_shared_dir", tmp_path / "shared")
+    # listing tests needs the developer role (tested in integration_tests/test_access.py)
+    monkeypatch.setattr(tuning, "require_project_access", lambda *args, **kwargs: None)
+    return SimpleNamespace(commit=commit, config=config, artifacts=artifacts, database=database, tmp_path=tmp_path)
+
+
+class FakeRedis:
+    """What backend/params_answers.py and params_agents.py use of Redis, in memory: nothing expires by itself (see `ttl`)"""
+    def __init__(self):
+        self.values, self.ttl, self.sorted, self.locked = {}, {}, {}, set()
+
+    def get(self, key):
+        return self.values.get(key)
+
+    def set(self, key, value, ex=None, nx=False):
+        if nx and key in self.values:
+            return None
+        self.values[key], self.ttl[key] = value, ex
+        return True
+
+    def expire(self, key, seconds):
+        self.ttl[key] = seconds
+
+    def delete(self, key):
+        return int(self.values.pop(key, None) is not None)
+
+    def scan_iter(self, match):
+        from fnmatch import fnmatchcase
+        return iter([key for key in self.values if fnmatchcase(key, match)])
+
+    def zadd(self, key, members, nx=False):
+        for member, score in members.items():
+            if not (nx and member in self.sorted.setdefault(key, {})):
+                self.sorted.setdefault(key, {})[member] = score
+
+    def zrange(self, key, start, end):
+        members = self.sorted.get(key, {})
+        return [m.encode() for m in sorted(members, key=members.get)][start:end + 1]
+
+    def zrem(self, key, member):
+        return int(self.sorted.get(key, {}).pop(member, None) is not None)
+
+    def lock(self, name, timeout=None, thread_local=True):
+        from types import SimpleNamespace
+
+        def acquire(blocking=True):
+            if name in self.locked:
+                return False
+            self.locked.add(name)
+            return True
+        return SimpleNamespace(acquire=acquire, release=lambda: self.locked.discard(name))
+
+
+@pytest.fixture
+def fake_redis(monkeypatch):
+    from backend import hybrid_cache
+    fake = FakeRedis()
+    monkeypatch.setattr(hybrid_cache, "redis_client", fake)
+    monkeypatch.setattr(hybrid_cache, "redis_available", lambda: True)
+    return fake

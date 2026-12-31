@@ -1,0 +1,10 @@
+# The sensor block: its parameters, and the values each version sets
+description: Sensor readout
+params:
+  black_level: {type: Integer, min: 0, max: 1023, default: 64, description: "Black level subtracted, in DN"}
+  channels: {type: Integer, min: 1, max: 32, default: 8, readonly: true, description: Number of channels}
+  gain_table: {type: Real, shape: [1, 4], min: 0, max: 8, default: [[1.0, 1.0, 1.0, 1.0]], description: Analog gain per channel}
+versions:
+  1.0.0: {channels: 4}
+  1.1.0: {channels: 4}
+  1.2.0: {channels: 6}

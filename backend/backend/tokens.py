@@ -326,6 +326,7 @@ EXPIRED_KEPT = {
   # one per export an agent claims (mint_for_export), revoked when it ends: the audit log keeps the claim
   'export': datetime.timedelta(days=7),
 }
+PARAMS_KEPT = datetime.timedelta(days=1)
 
 
 def clean_up(now: Optional[datetime.datetime] = None) -> dict:
@@ -334,12 +335,15 @@ def clean_up(now: Optional[datetime.datetime] = None) -> dict:
   Nothing here works anymore, and the audit log keeps its own events: not audited. Returns how many of each kind,
   the caller commits.
   """
-  from sqlalchemy import or_
+  from sqlalchemy import and_, or_
   from .models import Token
   now = now or utcnow()
+  # tokens of agents that described parameters (params_agents.py), kind batch: no run says them, unlike batches'
+  described = and_(Token.kind == 'batch', Token.data['params'].astext == 'true', or_(Token.expires_at < now - PARAMS_KEPT, Token.revoked_at < now - PARAMS_KEPT))
   return {
-    kind: Token.query.filter(Token.kind == kind, or_(Token.expires_at < now - kept, Token.revoked_at < now - kept)).delete(synchronize_session=False)
-    for kind, kept in EXPIRED_KEPT.items()
+    'params': Token.query.filter(described).delete(synchronize_session=False),
+    **{kind: Token.query.filter(Token.kind == kind, or_(Token.expires_at < now - kept, Token.revoked_at < now - kept)).delete(synchronize_session=False)
+       for kind, kept in EXPIRED_KEPT.items()},
   }
 
 

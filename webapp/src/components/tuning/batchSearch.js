@@ -83,7 +83,9 @@ export const closest_name = (name, names) => {
   const typed = String(name).toLowerCase();
   const allowed = typed.length <= 4 ? 1 : 2;
   return names
+    // (at least as many changes as letters more or less: lists of parameters have thousands of names)
+    .filter(candidate => candidate !== name && Math.abs(candidate.length - typed.length) <= allowed)
     .map(candidate => ({ candidate, d: distance(typed, candidate.toLowerCase()) }))
-    .filter(({ d }) => d > 0 && d <= allowed)
+    .filter(({ d }) => d <= allowed)
     .sort((a, b) => a.d - b.d)[0]?.candidate;
 };

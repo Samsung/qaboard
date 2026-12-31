@@ -30,6 +30,8 @@ batches with or without tuning values, and [automated tunings](/docs/auto-optimi
 - An automated tuning (`qa optimize --commit`, or **Search automatically** in the form) runs on the agent until its search
   ends, next to the other batches. Its search is saved in QA-Board as it goes: starting the same tuning again with a
   bigger budget continues it, whichever agent takes it.
+- When the project [describes its parameters](/docs/tuning-from-the-webapp#describe-your-parameters), the form asks an
+  agent for them: it runs `qa batch --list-params` in its copy of the commit, before the batches that wait. Nothing else runs.
 - **Redo** on a batch or a run asks an agent to do those runs again, from its copy of the commit. Their inputs must be
   where the commit's *qaboard.yaml* says the project's inputs are (`inputs.database`); allow other folders with
   `--databases`.
@@ -373,6 +375,9 @@ An agent runs your project's code with whatever its machine reaches. Treat it li
   [who started them](#run-as), or one agent per team in its own container.
 - **Revoke** an agent by revoking its token, or deleting its service account, on the Access page.
 
+The tuning form's questions about parameters follow the same rules: same repositories, projects and branches. Their token
+only reads, as who asked. People who may start batches may ask them, and they aren't in the audit log.
+
 Each batch an agent takes is in the [audit log](/docs/backend-admin/audit-log) (*An agent took a batch to run*), next
 to who started it.
 
@@ -441,7 +446,7 @@ yourself, e.g. with `find /data/qaboard-exports -mtime +30 -delete`.
 | `--pass-env NAME` | A variable of the agent's environment that batches get too. Repeatable. |
 | `--once`, `--timeout SECONDS` | Run one batch and exit; give up after this long without one. For [CI jobs](#ci). |
 | `--interval SECONDS` | Time between two questions to the server (5). |
-| `--jobs N` | How many batches it runs at the same time (4). They share the machine and the agent's account. |
+| `--jobs N` | How many batches it runs at the same time (4), questions about parameters included. They share the machine and the agent's account. |
 | `--keep-days N` | Days it keeps the logs and searches of ended batches in its work folder (30; 0: forever). |
 | `--keep-builds N` | How many commits' working copies it keeps, each built once and shared by the batches on it (5). |
 | `--projects PATTERN` | QA-Board projects it runs batches of. Repeatable. Default: all those its token covers. |

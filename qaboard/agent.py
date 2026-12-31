@@ -2,7 +2,8 @@
 `qa agent run`: runs the batches people start from QA-Board (Run Tests, tuning, `qa batch --commit`) on a machine
 of the project's team, for servers that don't reach their compute. It asks the server for work every few seconds
 (HTTPS, outbound only) and runs `qa batch` for each request. Design: docs/design/batch-agents.md.
-Server side: backend/backend/agents.py. With --export-to, it also writes exports people send to this machine
+Server side: backend/backend/agents.py. It also describes the parameters of commits for the tuning form, with
+`qa batch --list-params` (kind "params", backend/backend/params_agents.py). With --export-to, it also writes exports people send to this machine
 (qaboard/export_agent.py).
 
 **What it trusts is its own checkout, not the server.** The server only says: which project and commit, which batch
@@ -16,6 +17,7 @@ our token never reaches the runs), with the batch's own token.
 """
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import hashlib
 import json
@@ -30,11 +32,11 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Generator, Sequence
 
 import click
 
-from . import bucket_inputs
+from . import bucket_inputs, params_contract
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +54,10 @@ COMMIT = re.compile(r'^[0-9a-f]{40}([0-9a-f]{24})?$')
 
 class Refused(Exception):
   """The agent doesn't run this request: said to who asked, as it is"""
+
+
+class Stopped(Exception):
+  """The server, or whoever runs the agent, wants the request stopped before its command started"""
 
 
 class Declined(Refused):
@@ -119,6 +125,8 @@ class Settings:
   artifacts: str = 'any'
   # folders it writes exports into (--export-to NAME=FOLDER): {name: folder}. Without --repos it only writes exports
   export_roots: dict[str, Path] = field(default_factory=dict)
+  # describe the parameters of commits for the tuning form. Not with --once: that job was started for a batch
+  params: bool = True
   qa: tuple[str, ...] = field(default_factory=lambda: (sys.executable, '-c', 'from qaboard.qa import main; main()'))
 
 
@@ -129,6 +137,8 @@ _git_lock = threading.RLock()
 _shutdown = threading.Event()
 # the biggest search (a tuning's journal) we send to the server, so that another agent can continue it
 JOURNAL_MAX = 2_000_000
+# how long a project's params() may take, once the commit is built: someone waits for it in the tuning form
+PARAMS_TIMEOUT = 600
 
 
 def check_project(request: dict[str, Any], settings: Settings) -> None:
@@ -249,12 +259,17 @@ def batch_command(request: dict[str, Any], settings: Settings) -> list[str]:
   (--name=value) nor shell.
   """
   label, batches = request.get('batch_label'), request.get('batches')
-  if not isinstance(label, str) or not label.strip():
+  if request.get('kind') != 'params' and (not isinstance(label, str) or not label.strip()):
     raise Refused("The request has no label.")
   if request.get('kind') == 'redo':
     batches = []
   elif not isinstance(batches, list) or not batches or not all(isinstance(b, str) and b.strip() for b in batches):
     raise Refused("The request names no batch.")
+  if request.get('kind') == 'params':
+    # (--list-inputs: the project's folder may have a `qa` older than --list-params, that would run the batch)
+    changes = request.get('changes')
+    return [*settings.qa, *([f"--tuning={json.dumps(changes)}"] if isinstance(changes, dict) and changes else []),
+            'batch', *(f'--batch={b}' for b in batches), '--list-params', '--list-inputs']
   value = request.get('tuning_search')
   tuning: dict[str, Any] = value if isinstance(value, dict) else {}
   search_type = tuning.get('search_type', 'grid')
@@ -296,6 +311,24 @@ _builds_guard = threading.Lock()
 def build_lock(build: Path) -> threading.Lock:
   with _builds_guard:
     return _build_locks.setdefault(build, threading.Lock())
+
+
+@contextlib.contextmanager
+def waiting_for_build(build: Path, api: Api, request: dict[str, Any]) -> Generator[None, None, None]:
+  """The lock of the working copy. Someone else's build can take longer than the server waits for silent agents: we say we're here"""
+  lock = build_lock(build)
+  while not lock.acquire(timeout=REPORT_EVERY):
+    try:
+      stop = api.report(request, 'running').get('stop')
+    except Exception as e:  # the server is away
+      logger.warning("could not report on the batch %s: %s", request.get('id'), e)
+      continue
+    if stop or _shutdown.is_set():
+      raise Stopped()
+  try:
+    yield
+  finally:
+    lock.release()
 
 
 def acquire_build(clone: Path, commit: str, settings: Settings) -> Path:
@@ -418,7 +451,13 @@ def fetch_artifacts(build: Path, request: dict[str, Any], settings: Settings, lo
 
 def request_folder(request: dict[str, Any], settings: Settings) -> Path:
   """Where we write what a request's command reads (the runs to redo): ours, removed with the request"""
-  return settings.workdir / 'requests' / re.sub(r'[^\w.-]', '_', str(request.get('id')))[:80]
+  return settings.workdir / 'requests' / request_name(request)
+
+
+def request_name(request: dict[str, Any]) -> str:
+  """For its files. A question about parameters asked again has the same id: another claim, maybe before the first one ended"""
+  parts = [str(request.get('id'))[:80], *([str(request.get('claim_id'))[:40]] if request.get('kind') == 'params' else [])]
+  return re.sub(r'[^\w.-]', '_', '-'.join(parts))
 
 
 # the keys of a run to redo that `qa batch --runs-file` reads, and that we pass on
@@ -561,6 +600,27 @@ def project_folder(worktree: Path, request: dict[str, Any]) -> Path:
   return folder
 
 
+def describes_params(folder: Path) -> bool:
+  """
+  Whether the project's entrypoint has a params(context) hook, read without running it: most have none, and need no
+  build to say so. Its qaboard.yaml may leave the entrypoint to the repository's, which paths are relative to.
+  True when we can't tell (a file the build makes, a disk that doesn't answer): the server remembers "no hook" for the
+  commit, and `qa batch --list-params` says what is wrong.
+  """
+  import yaml
+  from .config import find_configs
+  try:
+    configs = find_configs(folder)
+    root, entrypoint = configs[0][1].parent, None
+    for config, _ in configs:
+      included = yaml.safe_load((root / config['include']).read_text()) if config.get('include') else {}
+      entrypoint = next((c['project']['entrypoint'] for c in (config, included) if (c.get('project') or {}).get('entrypoint')), entrypoint)
+    return entrypoint is not None and params_contract.has_params_hook((root / entrypoint).read_text(encoding='utf-8', errors='replace'))
+  except (OSError, LookupError, AttributeError, TypeError, ValueError, yaml.YAMLError) as e:
+    logger.info("Can't tell if %s has a params() hook without running it: %s", folder, e)
+    return True
+
+
 def setup_command(folder: Path) -> str | None:
   """`agent.setup` of the commit's qaboard.yaml: what builds the project before its batches, e.g. `make`"""
   import yaml
@@ -573,11 +633,12 @@ def setup_command(folder: Path) -> str | None:
   return setup if isinstance(setup, str) and setup.strip() else None
 
 
-def tail(path: Path, size: int = LOG_TAIL) -> str:
+def tail(path: Path, size: int = LOG_TAIL, start: int = 0) -> str:
+  """The end of a file. `start`: what comes before isn't wanted"""
   try:
     with path.open('rb') as f:
       f.seek(0, os.SEEK_END)
-      f.seek(max(0, f.tell() - size))
+      f.seek(max(start, f.tell() - size))
       return f.read().decode('utf-8', 'replace')
   except OSError:
     return ''
@@ -627,6 +688,7 @@ class Api:
                                          "server_batches": self.settings.server_batches,
                                          # exports it writes, in these folders (qaboard/export_agent.py), and whether it runs batches
                                          "export_roots": list(self.settings.export_roots), "batches": bool(self.settings.repos),
+                                         "params": bool(self.settings.repos) and self.settings.params,
                                          # once: why some projects give it nothing (older servers don't say)
                                          **({} if self.access_checked else {"check_access": True})})
     if not self.access_checked:
@@ -662,15 +724,16 @@ def stop_process(process: subprocess.Popen) -> None:
 
 
 def run_logged(command: Sequence[str] | str, cwd: Path, env: dict[str, str], log: Path, api: Api, request: dict[str, Any], shell: bool = False,
-               journal: Path | None = None) -> int | None:
+               journal: Path | None = None, stdout: Path | None = None, timeout: float | None = None) -> int | None:
   """
   Runs the command, its output appended to `log`, and says it is running. Its exit code, None if the server (or
-  whoever stops the agent) stopped it. `journal`: a tuning's search, sent as it grows.
+  whoever stops the agent) stopped it. `journal`: a tuning's search, sent as it grows. `stdout`: a file for what it
+  prints there, instead of the log. Refused after `timeout` seconds.
   """
-  with log.open('ab') as out:
-    process = subprocess.Popen(command, cwd=str(cwd), env=env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+  with log.open('ab') as out, (stdout.open('wb') if stdout else contextlib.nullcontext(out)) as printed:
+    process = subprocess.Popen(command, cwd=str(cwd), env=env, stdout=printed, stderr=out, stdin=subprocess.DEVNULL,
                                shell=shell, start_new_session=True)
-    reported = 0.0
+    started, reported = time.monotonic(), 0.0
     sent = 0.0
     while True:
       try:
@@ -680,6 +743,9 @@ def run_logged(command: Sequence[str] | str, cwd: Path, env: dict[str, str], log
       if _shutdown.is_set():
         stop_process(process)
         return None
+      if timeout is not None and time.monotonic() - started > timeout:
+        stop_process(process)
+        raise Refused(f"It took more than {timeout:.0f}s: the agent stopped it.")
       if time.monotonic() - reported < REPORT_EVERY:
         continue
       reported = time.monotonic()
@@ -699,23 +765,27 @@ def run_logged(command: Sequence[str] | str, cwd: Path, env: dict[str, str], log
 
 def handle(request: dict[str, Any], settings: Settings, api: Api) -> str:
   """Runs one request and reports how it went. Returns its final status. Never raises for the request's own problems."""
-  name = re.sub(r'[^\w.-]', '_', str(request.get('id')))[:80]
-  log = settings.workdir / 'logs' / f"{name}.log"
+  log = settings.workdir / 'logs' / f"{request_name(request)}.log"
   log.parent.mkdir(parents=True, exist_ok=True)
   build = None
+  asks_params = request.get('kind') == 'params'
   try:
     check_project(request, settings)
     url = repository_url(request, settings)
     command = batch_command(request, settings)
     run_as(command, request, settings)  # refused before anything is cloned
-    what = f"redoes {len(request.get('runs') or [])} runs" if request.get('kind') == 'redo' else f"runs {', '.join(request.get('batches') or [])}"
-    click.echo(f"{request.get('project')} {str(request.get('commit'))[:12]} {request.get('batch_label')!r}: {what} (for {request.get('requested_by')})")
+    names = ', '.join(request.get('batches') or [])
+    what = f"redoes {len(request.get('runs') or [])} runs" if request.get('kind') == 'redo' else f"describes the parameters of {names}" if asks_params else f"runs {names}"
+    click.echo(f"{describe_batch(request, settings)}: {what} (for {request.get('requested_by')})")
     with _git_lock:
       clone = clone_of(url, settings, request.get('commit'))
       check_commit(clone, request['commit'], settings)
     # the commit's working copy: shared by the batches on it, checked out and built once
     build = acquire_build(clone, request['commit'], settings)
     folder = project_folder(build, request)
+    if asks_params and not describes_params(folder):
+      api.report(request, 'done', answer=params_contract.describe([], None))
+      return 'done'
     env = batch_environment(request, settings)
     if extra := server_batches(request, settings):
       from .conventions import EXTRA_BATCHES_FILES
@@ -723,13 +793,13 @@ def handle(request: dict[str, Any], settings: Settings, api: Api) -> str:
     if request.get('kind') == 'redo':
       redo_runs(request, folder, build, settings)
     api.report(request, 'running')
-    with build_lock(build):
+    with waiting_for_build(build, api, request):
       fetch_artifacts(build, request, settings, log)
     setup = setup_command(folder)
     if setup:
       marker = built_marker(build, folder, setup)
       # one request builds, those that came meanwhile wait for it
-      with build_lock(build):
+      with waiting_for_build(build, api, request):
         if marker.exists():
           with log.open('ab') as out:
             out.write(f"(agent.setup already ran for this commit: {setup})\n".encode())
@@ -743,6 +813,8 @@ def handle(request: dict[str, Any], settings: Settings, api: Api) -> str:
             api.report(request, 'failed', exit_code=code, message=f"agent.setup of qaboard.yaml failed with exit code {code}.", log=tail(log))
             return 'failed'
           marker.write_text(setup, encoding='utf-8')
+    if asks_params:
+      return answer_params(run_as(command, request, settings), folder, env, log, api, request, settings)
     journal = journal_of(request, settings)
     code = run_logged(run_as(command, request, settings), folder, env, log, api, request, journal=journal)
     # the search as it ended: whoever continues it, on any agent, starts from it
@@ -753,6 +825,9 @@ def handle(request: dict[str, Any], settings: Settings, api: Api) -> str:
     status = 'done' if code == 0 else 'failed'
     api.report(request, status, exit_code=code, log=tail(log), **search, **({} if code == 0 else {"message": f"`qa {'optimize' if 'optimize' in command else 'batch'}` failed with exit code {code}: see the batch's log."}))
     return status
+  except Stopped:
+    _report_quietly(api, request, 'stopped')
+    return 'stopped'
   except Declined as e:
     click.secho(f"  not for this agent: {e}", fg='yellow', err=True)
     try:
@@ -780,6 +855,27 @@ def handle(request: dict[str, Any], settings: Settings, api: Api) -> str:
     if build is not None:
       release_build(build)
       evict_builds(settings)
+
+
+def answer_params(command: list[str], folder: Path, env: dict[str, str], log: Path, api: Api, request: dict[str, Any], settings: Settings) -> str:
+  """Runs `qa batch --list-params` and reports what it says of the project's parameters, or why it failed"""
+  printed = request_folder(request, settings) / 'params.json'
+  printed.parent.mkdir(parents=True, exist_ok=True)
+  # the errors of the commit's build are above, in the same log
+  start = log.stat().st_size if log.exists() else 0
+  code = run_logged(command, folder, env, log, api, request, stdout=printed, timeout=PARAMS_TIMEOUT)
+  if code is None:
+    api.report(request, 'stopped')
+    return 'stopped'
+  if printed.stat().st_size > params_contract.MAX_ANSWER_BYTES:
+    raise Refused(f"params() describes too much: over {params_contract.MAX_ANSWER_BYTES >> 20} MB.")
+  try:
+    answer = params_contract.read_description(code, printed.read_text(encoding='utf-8', errors='replace'), tail(log, start=start))
+  except ValueError as e:
+    raise Refused(str(e)) from None
+  # (the commit may have been built for it, for minutes)
+  api.report_end(request, 'done', answer=answer)
+  return 'done'
 
 
 def _report_quietly(api: Api, request: dict[str, Any], status: str, **more: Any) -> None:
@@ -821,7 +917,8 @@ def clean_up(settings: Settings, now: float | None = None) -> int:
 
 
 def describe_batch(request: dict[str, Any], settings: Settings) -> str:
-  return f"{request.get('project')} {str(request.get('commit'))[:12]} {request.get('batch_label')!r}"
+  label = "parameters" if request.get('kind') == 'params' else repr(request.get('batch_label'))
+  return f"{request.get('project')} {str(request.get('commit'))[:12]} {label}"
 
 
 def handle_export(request: dict[str, Any], settings: Settings, api: Api) -> str:
@@ -844,7 +941,9 @@ class Work:
 
 # batches (their `kind` says what they do, e.g. 'redo'), and exports (backend/backend/export_agents.py)
 BATCH = Work(run=handle, reports_to='requests', describe=describe_batch)
-WORK = {'export': Work(run=handle_export, reports_to='exports', describe=describe_export)}
+WORK = {'export': Work(run=handle_export, reports_to='exports', describe=describe_export),
+        # parameters for the tuning form (backend/backend/params_agents.py): prepared like a batch
+        'params': Work(run=handle, reports_to='params', describe=describe_batch)}
 
 
 def work_of(request: dict[str, Any]) -> Work:
@@ -989,7 +1088,7 @@ def run(repos, refs, all_branches, projects, server_batches, artifacts, clone_ur
     server=server.rstrip('/'), token=token, workdir=(workdir or Path.home() / '.cache' / 'qaboard' / 'agent').resolve(),
     repos=tuple(repos), refs=tuple(refs), all_branches=all_branches, clone_url=clone_url, pass_env=tuple(pass_env), interval=max(1.0, interval), jobs=jobs,
     run_as_command=run_as_command, run_as_users=tuple(run_as_users), databases=tuple(databases), keep_days=keep_days, keep_builds=keep_builds,
-    projects=tuple(projects), server_batches=server_batches, artifacts=artifacts, export_roots=export_roots,
+    projects=tuple(projects), server_batches=server_batches, artifacts=artifacts, export_roots=export_roots, params=not once,
   )
   settings.workdir.mkdir(parents=True, exist_ok=True)
   if not run_as_command and os.name != 'nt':

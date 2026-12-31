@@ -113,7 +113,7 @@ NOT_GATED = {
   'local_jobs.py:start_detached': "starts a batch: its callers ask server_runner.refusal() first (QABOARD_TUNING_RUNNER)",
   'redo.py:redo_outputs': "starts a batch: its callers ask server_runner.refusal() first (QABOARD_TUNING_RUNNER)",
   'api/tuning.py:_dispatch_lsf': "starts a batch: its callers ask server_runner.refusal() first (QABOARD_TUNING_RUNNER)",
-  'api/tuning.py:run_with_timeout': "lists a batch's tests with the project's code, only when QABOARD_TUNING_RUNNER is local or celery",
+  'api/tuning.py:run_with_timeout': "lists a batch's tests, or describes its parameters, with the project's code, only when QABOARD_TUNING_RUNNER is local or celery",
   'git_utils.py:clone': "clones the project's repository from a git host the admins added (or gitlab.com when they added none), to read its qaboard.yaml and commits. Admins turn it off with git.clones",
   'api/integrations.py:proxy_gitlab': "reads from the git hosts the admins added (avatars, statuses), changes nothing",
   'api/integrations.py:gitlab_session_cookie': "signs in to a git host the admins added, to read avatars",

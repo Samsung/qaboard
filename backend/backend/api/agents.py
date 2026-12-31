@@ -3,6 +3,7 @@ Agents (`qa agent run`, backend/agents.py, docs/design/batch-agents.md).
 
 POST /api/v1/agents/claim                    an agent asks for work: {request} or {request: null}. Its token only.
 POST /api/v1/agents/requests/<id>/report     what it says of the request it claimed. Its token only.
+POST /api/v1/agents/params/<id>/report       its answer to the tuning form's question it claimed (backend/params_agents.py)
 POST /api/v1/agents/exports/<id>/...         the exports it claimed (api/export_agents.py)
 GET  /api/v1/agents?project=                 a project's agents and its latest requests, for who reads the project
 GET  /api/v1/agents/requests/<id>/log.txt    the end of the output of the batch an agent ran, for the logs page
@@ -13,7 +14,7 @@ from flask import request, jsonify, g, make_response
 
 from backend.flask_app import app
 from backend.database import db_session
-from .. import agents, agent_dispatch, export_agents
+from .. import agents, agent_dispatch, export_agents, params_agents
 from ..access import authorize, denied
 from ..access.grants import AccessError, clean_path
 from ..audit import audit
@@ -40,14 +41,17 @@ def info_of(body: dict) -> dict:
     "busy": body.get('busy') is True, "server_batches": body.get('server_batches') is True,
     # the folders it writes exports into (backend/export_agents.py), by name; whether it runs batches (default: yes)
     "export_roots": export_agents.clean_roots(body.get('export_roots')), "batches": body.get('batches') is not False,
+    # whether it describes parameters for the tuning form (backend/params_agents.py): older agents don't say
+    "params": body.get('params') is True,
   }
 
 
 @app.route('/api/v1/agents/claim', methods=['POST'])
 def agent_claim():
   """
-  {version, refs, repositories, busy, export_roots?, batches?} => {request}: the next batch to run, or export to write
-  (`kind`: "export", backend/export_agents.py), or null. Asked every few seconds.
+  {version, refs, repositories, busy, export_roots?, batches?, params?} => {request}: the next batch to run, export to
+  write (`kind`: "export", backend/export_agents.py) or parameters to describe (`kind`: "params",
+  backend/params_agents.py), or null. Asked every few seconds.
   With `check_access: true` (once, when the agent starts), also `not_allowed`: {account, projects} the agent reads but
   whose batches it doesn't get, as its account isn't a developer there, or null (agents.not_allowed).
   """
@@ -58,23 +62,37 @@ def agent_claim():
   body = body if isinstance(body, dict) else {}
   # before the claim, which can't be given again if this fails
   access = {"not_allowed": agents.not_allowed(token)} if body.get('check_access') is True else {}
-  # batches, then the exports to write in its folders
-  claimed = agents.claim(token, info_of(body), others=(export_agents.claim,))
+  # what someone waits for in the tuning form and batches, in turns, then the exports to write in its folders
+  first, others = (params_agents.claim,), (export_agents.claim,)
+  if params_agents.batches_turn(token):
+    first, others = (), (*first, *others)
+  claimed = agents.claim(token, info_of(body), others=others, first=first)
   return jsonify({"request": claimed, "interval": 5, **access})
 
 
-@app.route('/api/v1/agents/requests/<request_id>/report', methods=['POST'])
-def agent_report(request_id):
-  """{claim_id, status: running|done|failed|stopped, exit_code?, message?, log?} => {status, stop}"""
+def reported(report, id):
+  """The answer to an agent's report on what it claimed: `report(its token, id, body)` => {status, stop}"""
   token, refused = agent_token()
   if refused:
     return refused
   body = request.get_json(silent=True)
   try:
-    return jsonify(agents.report(token, request_id, body if isinstance(body, dict) else {}))
+    return jsonify(report(token, id, body if isinstance(body, dict) else {}))
   except agents.ReportError as e:
     db_session.rollback()
     return jsonify({"error": str(e), **({"reason": e.reason} if e.reason else {})}), e.status
+
+
+@app.route('/api/v1/agents/requests/<request_id>/report', methods=['POST'])
+def agent_report(request_id):
+  """{claim_id, status: running|done|failed|stopped, exit_code?, message?, log?} => {status, stop}"""
+  return reported(agents.report, request_id)
+
+
+@app.route('/api/v1/agents/params/<question_id>/report', methods=['POST'])
+def agent_params_report(question_id):
+  """{claim_id, status: running|done|failed|stopped|declined, answer?, message?} => {status, stop}. `answer`: what `qa batch --list-params` printed"""
+  return reported(params_agents.report, question_id)
 
 
 @app.route('/api/v1/agents/requests/<request_id>/log.txt', methods=['GET'])

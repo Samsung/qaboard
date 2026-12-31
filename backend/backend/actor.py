@@ -70,7 +70,7 @@ SAFE_METHODS = {'GET', 'HEAD', 'OPTIONS'}
 IMAGES_TOKEN_ENDPOINT = 'authorize_files'
 # What an agent's token calls (api/agents.py)
 SCOPE_AGENT = 'agent'
-AGENT_ENDPOINTS = {'agent_claim', 'agent_report', 'agent_export_report'}
+AGENT_ENDPOINTS = {'agent_claim', 'agent_report', 'agent_params_report', 'agent_export_report'}
 # What the token an agent gets with an export it claims calls (api/export_agents.py): the export's plan, its files,
 # its report files. Each checks the export is the token's, and still the agent's to write
 EXPORT_TOKEN_ENDPOINTS = {'agent_export_plan', 'agent_export_file', 'agent_export_report_files'}

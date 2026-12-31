@@ -38,6 +38,8 @@ import { template as optimize_template, parse as parse_optimize, check as check_
 import Learn from './learn'
 import BatchPicker, { parse_selection, useBatches } from './BatchPicker'
 import ParametersTable from './ParametersTable'
+import { refused_values, with_options } from './params'
+import { ParamsStatus, useProjectParams } from './ProjectParams'
 import StartFrom from './StartFrom'
 import { model_from_text, model_from_parameters, model_to_parameters, model_to_text, count_combinations, count_runs, is_code, with_code_result } from './model'
 import { setup_code_editor } from './code'
@@ -270,9 +272,22 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const is_logged = logged_user.is_logged;
   // the batches to run, as people would type them: "ci, night-*"
   const selection = useMemo(() => parse_selection(selected_group), [selected_group]);
-  const { group_info: selected_group_info, loading: selected_group_info_loading, counting, error } = useGroupInfo({
-    project, selection, commit_id: commit?.id, available_tests_files, is_logged, batches_files, run_on,
+  // Asking the server what a batch runs starts the project's code, which can take minutes: the lists wait for the
+  // person to stop choosing batches. What starts a run never waits for it: it goes with the selection as it is.
+  const asked_selection = useDebounced(selection, 500);
+  const { group_info: selected_group_info, loading: selected_group_info_loading, counting: recounting, error } = useGroupInfo({
+    project, selection: asked_selection, commit_id: commit?.id, available_tests_files, is_logged, batches_files, run_on,
   });
+  // meanwhile, the tests we have are those of the batches chosen before
+  const counting = recounting || asked_selection.join() !== selection.join();
+  // the parameters the project describes: suggested in the table, values checked
+  const project_params = useProjectParams({
+    project, selection: asked_selection, commit_id: commit?.id, available_tests_files, is_logged, batches_files, run_on, sets: model.sets,
+  });
+  const { catalog } = project_params;
+  // (code: what it returned)
+  const checked_sets = useMemo(() => model.sets ?? model_from_parameters(model_to_parameters(model)).sets, [model]);
+  const refused = useMemo(() => search_type === 'optimize' ? [] : refused_values(catalog, checked_sets), [catalog, checked_sets, search_type]);
   const changed = useMemo(() => changed_batches(batches_files), [batches_files]);
   const batches_list_files = useMemo(() => Object.values(available_tests_files ?? {}).filter(Boolean), [available_tests_files]);
   const { data: batches_list } = useBatches({ project, commit_id: commit?.id, files: batches_list_files, enabled: is_logged, run_on });
@@ -282,7 +297,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   // The batch's settings, as sent to the server
   const request = useMemo(() => {
     // invalid text: the form says so, and doesn't start
-    const parameters = search_type === 'optimize' ? parameter_search_auto : (model_to_parameters(model) ?? undefined);
+    const parameters = search_type === 'optimize' ? parameter_search_auto : (with_options(catalog, model_to_parameters(model)) ?? undefined);
     return {
       project,
       batch_label: experiment_name,
@@ -305,7 +320,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
       // an email when the last run ends (everyone gets them for now, not for automated tuning yet)
       notify: email_notifications && search_type !== 'optimize' ? 'email' : undefined,
     };
-  }, [project, experiment_name, platform, search_type, search_options, parameter_search, parameter_search_auto, model, selection, available_tests_files, batches_files, user, overwrite, email_notifications, run_on]);
+  }, [project, experiment_name, platform, search_type, search_options, parameter_search, parameter_search_auto, model, catalog, selection, available_tests_files, batches_files, user, overwrite, email_notifications, run_on]);
   const check = useTuningCheck({ project, commit_id: commit?.id, request, is_logged });
   // the automated tuning's configuration, checked as users type. The server checks it too, with the same messages.
   // Also the evaluations it will run (null if unknown), for the bar's count.
@@ -508,8 +523,9 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
         of {all_combinations}
       </span>}
     </div>
+    <ParamsStatus {...project_params}/>
     {shows_table
-      ? <ParametersTable value={parameter_search || ''} onChange={updateParameterSearch} known={known_names}/>
+      ? <ParametersTable value={parameter_search || ''} onChange={updateParameterSearch} known={known_names} catalog={catalog}/>
       : <>
         {values_mode !== 'text' && <Callout icon="code" style={{ marginBottom: 10 }} data-testid="tuning-text-only">
           {model.reason === 'function'
@@ -532,7 +548,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
           {examples.map(([key, label]) => <Button key={key} size="small" variant="outlined" onClick={() => updateParameterSearch(templates[key])}>{label}</Button>)}
         </div>
       </>}
-    {grid_space && <Callout icon="predictive-analysis" style={{ marginTop: 10 }} data-testid="tuning-suggest-auto">
+    {grid_space && refused.length === 0 && <Callout icon="predictive-analysis" style={{ marginTop: 10 }} data-testid="tuning-suggest-auto">
       <strong>{combinations} combinations{tests.length > 0 && <>, {total_runs} runs</>}.</strong> An automated tuning could search the same ranges with
       about {grid_space.evaluations} evaluations{tests.length > 0 && <> ({grid_space.evaluations * tests.length} runs)</>}, and try the values in between: it needs a metric to improve. <Learn topic="search"/>
       <div style={{ marginTop: 6 }}>
@@ -572,13 +588,14 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     : total_runs > MAX_RUNS ? `Too many runs: ${total_runs} (at most ${MAX_RUNS}). Run a random sample, or fewer tests.`
     : undefined;
   const label_blocker = experiment_name.length === 0 ? 'Give the results a label, in step 3' : undefined;
-  const hint = blocker ?? label_blocker ?? (check_errors.length > 0 ? 'Fix what step 3 lists first' : undefined) ?? (search_type !== 'optimize' && total_runs >= 1000 ? "Over 1000 runs: check the cluster has room" : undefined);
-  const hint_intent = !counting && (invalid || total_runs > MAX_RUNS) && search_type !== "optimize" ? Intent.DANGER : undefined;
+  const hint = blocker ?? label_blocker ?? (refused.length > 0 ? `Fix the values the project refuses: ${refused[0]}${refused.length > 1 ? ` (and ${refused.length - 1} more)` : ''}` : undefined) ?? (check_errors.length > 0 ? 'Fix what step 3 lists first' : undefined) ?? (search_type !== 'optimize' && total_runs >= 1000 ? "Over 1000 runs: check the cluster has room" : undefined);
+  const hint_intent = (!counting && (invalid || total_runs > MAX_RUNS) && search_type !== "optimize") || refused.length > 0 ? Intent.DANGER : undefined;
   const disabled = submitted ||
     situation.blocked ||
     counting ||
     !is_logged ||
     check_errors.length > 0 ||
+    refused.length > 0 ||
     !user ||
     experiment_name.length === 0 ||
     (!total_runs && search_type !== "optimize" && !unlisted) ||
@@ -589,7 +606,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     total_runs > MAX_RUNS;
   // the steps' ticks
   const tests_done = selection.length > 0 && (tests.length > 0 || unlisted);
-  const parameters_done = search_type === 'optimize' ? optimize_errors.length === 0 : !invalid;
+  const parameters_done = search_type === 'optimize' ? optimize_errors.length === 0 : !invalid && refused.length === 0;
   const chosen = useMemo(() => expand_selection(selection, listed_batches, batches_files), [selection, listed_batches, batches_files]);
   // what to know before starting: where runs execute, and what the server's check found
   const before_start = [

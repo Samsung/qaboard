@@ -1776,6 +1776,174 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
 
+  /tests/params:
+    post:
+      tags: [Batches]
+      operationId: describeParams
+      summary: The parameters a project's `params(context)` describes for the tuning form
+      description: |
+        Calls the commit's optional `params(context)` hook once per configuration, by running `qa batch --list-params`:
+        the project's own code, which can take minutes. Whoever would run the batch runs it: the server, in the
+        commit's artifacts, or an [agent](https://samsung.github.io/qaboard/docs/backend-admin/agents), in its copy of
+        the commit. The answer describes the parameters of the tests of the given batches (their type, range and
+        value), for the form to show and check them against. `run()` never reads it.
+
+        While someone computes the answer, this returns `202` with `pending`: ask again every few seconds. An agent
+        only takes questions that were asked again lately. Answers are kept a week (`cached: true`, `computed_at`),
+        errors half a minute.
+
+        `available` is `false` when the commit's entrypoint defines no `params()`, and when nobody can run it
+        (`warnings` or `agents` say why). Needs the role that starts batches.
+      parameters:
+        - $ref: "#/components/parameters/project"
+        - name: name
+          in: query
+          required: true
+          description: The batches to describe, as in `qa batch <batch>`; send `name` several times for several.
+          schema:
+            oneOf:
+              - type: string
+              - type: array
+                items: {type: string}
+          example: ci
+        - name: commit
+          in: query
+          required: true
+          description: The commit's id, or its start if no other commit of the project starts the same way.
+          schema: {type: string}
+        - name: run_on
+          in: query
+          description: "Where the batch would run, like `startBatch`'s: `agent` or `agent:<name>` for the project's agents."
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                groups:
+                  type: array
+                  items: {type: string}
+                  description: "QA-Board's batch files to read besides the commit's, like `startBatch`'s."
+                batches_files:
+                  type: array
+                  maxItems: 20
+                  description: "Batch files that aren't in the commit, read after the commit's `inputs.batches`: their contents are part of the question."
+                  items:
+                    type: object
+                    required: [path, content]
+                    properties:
+                      path: {type: string, description: "How to name it, e.g. `qa/local.yaml`."}
+                      content: {type: string, description: The file's YAML.}
+                changes:
+                  type: object
+                  description: >-
+                    The structural values the person set (parameters with a `structural: true` in the project's
+                    answer, e.g. `{"A.__Version__": "1.2.0"}`), given to the hook: they change what `params()`
+                    describes, so they are part of the question.
+                  additionalProperties: true
+                refresh:
+                  type: boolean
+                  description: "Forget the answer we have for this question, if any, and ask the project again."
+              example: {groups: [], changes: {A.__Version__: 1.2.0}}
+      responses:
+        "200":
+          description: "What the project's `params()` described, or `available: false` when there is nothing to describe."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, available, configurations, warnings]
+                properties:
+                  version: {type: integer, description: "The answer's format, as `params_contract` versions it."}
+                  available:
+                    type: boolean
+                    description: >-
+                      `false` when the entrypoint defines no `params()`, or nobody can run the project's code.
+                      `configurations` is then empty, `warnings` or `agents` say why.
+                  configurations:
+                    type: array
+                    description: One per configuration of the batches, as the commit's code lists them.
+                    items:
+                      type: object
+                      properties:
+                        configs: {type: array, items: {}, description: "Names of configuration files, or objects of extra parameters."}
+                        tests: {type: integer}
+                        error: {type: string, description: "When `params()` raised for this configuration."}
+                        params:
+                          type: array
+                          description: The parameters of this configuration's tests.
+                          items:
+                            type: object
+                            properties:
+                              key: {type: string, description: "Which value it sets, e.g. `A.gain`."}
+                              type: {type: string, description: "One of `Integer`, `Real`, `Bool`, `String`, `Categorical`. Later versions of `qa` may send others: don't check their values."}
+                              value: {}
+                              min: {type: number, description: "For `Integer` and `Real`: the smallest value it accepts."}
+                              max: {type: number, description: "For `Integer` and `Real`: the largest value it accepts."}
+                              categories: {type: array, description: "For `Categorical`: the values it accepts."}
+                              shape: {type: array, items: {type: integer}, description: "For array values: their lengths along each dimension."}
+                              default: {description: "The value it takes when nothing sets it."}
+                              description: {type: string}
+                              step: {type: number, description: "A hint: values between two steps are accepted."}
+                              unit: {type: string}
+                              group: {description: "Where it belongs, e.g. its block: a name, or a list of names for nested groups."}
+                              source:
+                                type: object
+                                description: "Where the parameter comes from, when the project says."
+                                properties:
+                                  path: {type: string}
+                                  comment: {type: string}
+                              structural: {type: boolean, description: "Changing it changes which parameters exist: ask again with it in `changes`."}
+                              readonly: {type: boolean, description: "The project doesn't let this form change it."}
+                  warnings: {type: array, items: {type: string}}
+                  agents: {type: boolean, description: "`true` when an agent would run the batch, and none that describes parameters is online."}
+                  cached: {type: boolean, description: "Whether the server kept this answer from an earlier request."}
+                  computed_at: {type: string, description: "When the project described it, not when it was read."}
+        "202":
+          description: Someone computes the answer. Ask again in a few seconds.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pending]
+                properties:
+                  pending:
+                    type: object
+                    properties:
+                      by: {type: string, enum: [server, agent]}
+                      status: {type: string, enum: [waiting, running], description: "`waiting`: no agent took it yet."}
+                      agent: {type: [string, "null"], description: The agent that runs it.}
+              example: {pending: {by: agent, status: running, agent: runner}}
+        "400":
+          description: An ambiguous commit id, an invalid `changes`, or invalid sent batch files. `error` says why.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: "The commit isn't in the project (`error` says so): it may not be pushed, or its CI didn't run `qa` yet."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429":
+          description: Too many of your questions already wait for the project's agents.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "500":
+          description: The project's `params()` failed. `error` has what it printed.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "504":
+          description: "`params()` took more than the time the server may give it, and was stopped. `error` says how long."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
   /milestones:
     get:
       tags: [Milestones]

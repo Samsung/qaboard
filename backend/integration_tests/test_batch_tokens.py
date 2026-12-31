@@ -451,9 +451,9 @@ def test_expired_temporary_tokens_are_deleted(logged_in):
   logged_in('alice')
   alice = User.query.filter(User.user_name == 'alice').one()
   now = tokens.utcnow()
-  def token(kind, expires_ago=None, revoked_ago=None):
+  def token(kind, expires_ago=None, revoked_ago=None, data=None):
     expires_at = now - expires_ago if expires_ago is not None else now + datetime.timedelta(hours=1)
-    row, _ = tokens.mint(alice, name=kind, scopes=['read'], kind=kind, audit_action=None, expires_at=expires_at)
+    row, _ = tokens.mint(alice, name=kind, scopes=['read'], kind=kind, audit_action=None, expires_at=expires_at, data=data)
     if revoked_ago is not None:
       row.revoked, row.revoked_at = True, now - revoked_ago
     return row.id
@@ -463,10 +463,12 @@ def test_expired_temporary_tokens_are_deleted(logged_in):
   old_export, new_export = token('export', revoked_ago=8 * day), token('export', revoked_ago=day)
   # batch tokens stay: runs say which sent them, and they say which agent ran their batch (agents.ran_by_agent)
   old_batch, personal = token('batch', 400 * day), token('personal', 400 * day)
+  # except those of agents that described parameters for the tuning form: no run says them (params_agents.py)
+  old_params, new_params = token('batch', revoked_ago=2 * day, data={"params": True}), token('batch', data={"params": True})
   db_session.commit()
-  assert tokens.clean_up(now) == {"images": 1, "ci": 2, "export": 1}
+  assert tokens.clean_up(now) == {"images": 1, "ci": 2, "export": 1, "params": 1}
   db_session.commit()
   db_session.expire_all()
   left = {t.id for t in Token.query.all()}
-  assert {new_images, new_ci, new_export, old_batch, personal} <= left
-  assert not {old_images, old_ci, revoked_ci, old_export} & left
+  assert {new_images, new_ci, new_export, old_batch, new_params, personal} <= left
+  assert not {old_images, old_ci, revoked_ci, old_export, old_params} & left

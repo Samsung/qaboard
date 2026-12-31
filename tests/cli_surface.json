@@ -1279,6 +1279,21 @@
             "required": false,
             "secondary_opts": []
           },
+          "show_params": {
+            "choices": null,
+            "count": false,
+            "envvar": "QA_BATCH_SHOW_PARAMS",
+            "hidden": false,
+            "is_flag": true,
+            "kind": "option",
+            "multiple": false,
+            "nargs": 1,
+            "opts": [
+              "--list-params"
+            ],
+            "required": false,
+            "secondary_opts": []
+          },
           "tuning_search_dict": {
             "choices": null,
             "count": false,

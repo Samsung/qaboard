@@ -618,3 +618,181 @@ def test_stopping_a_batch_reaches_its_agent_and_the_logs_page_reads_its_output(t
   never = Batch.query.filter(Batch.label == 'never').one().id
   assert team['bob'].post('/api/v1/batch/stop', json={"id": never}).status_code == 200
   assert claim(client, headers) is None
+
+
+# ==========================================
+# Parameters for the tuning form (backend/params_agents.py)
+# ==========================================
+def ask_params(client, status=202, **query):
+  response = client.post('/api/v1/tests/params', query_string={"project": PROJECT, "commit": SHA, "name": "images", **query}, json={"groups": [], "changes": {"A.__Version__": "2"}})
+  assert response.status_code == status, response.get_json()
+  return response.get_json()
+
+
+def report_params(client, headers, request, **body):
+  return client.post(f"/api/v1/agents/params/{request['id']}/report", json={"claim_id": request["claim_id"], **body}, headers=headers)
+
+
+DESCRIBED = {"version": 1, "available": True, "warnings": [], "configurations": [
+  {"configs": ["base"], "tests": 3, "params": [{"key": "A.gain", "type": "Real", "value": 1.0}]}]}
+
+
+def test_an_agent_describes_parameters(team, client, make_client, fake_redis, monkeypatch):
+  from backend.models import Token
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  # nobody to ask: none runs, or they're older than this
+  assert ask_params(team['bob'], status=200)["agents"] is True
+  assert claim(client, headers) is None
+  assert ask_params(team['bob'], status=200)["agents"] is True
+  assert claim(client, headers, params=True) is None
+
+  assert ask_params(team['bob'])["pending"] == {"by": "agent", "status": "waiting", "agent": None}
+  # before the batches that wait: someone looks at the form
+  assert start(team['bob']).status_code == 200
+  request = claim(client, headers, params=True)
+  assert (request["kind"], request["project"], request["commit"], request["batches"], request["changes"], request["requested_by"]) == (
+    "params", PROJECT, SHA, ["images"], {"A.__Version__": "2"}, "bob")
+  # data only: no command
+  assert set(request) == {"kind", "id", "claim_id", "project", "commit", "repository", "requested_by", "token", "batches", "changes"}
+  assert ask_params(team['bob'])["pending"] == {"by": "agent", "status": "running", "agent": "runner"}
+  assert claim(client, headers, params=True)["batch_label"] == "tune"
+
+  # its token reads the project as bob, and sends nothing
+  mine = bearer(request["token"])
+  assert client.get(f'/api/v1/commit/{SHA}?project={PROJECT}', headers=mine).status_code == 200
+  assert ingest(client, headers=mine, batch_label="tune").status_code == 403
+
+  assert report_params(client, headers, request, status="running").get_json() == {"status": "running", "stop": False}
+  assert report_params(client, headers, {**request, "claim_id": "guess"}, status="done", answer=DESCRIBED).get_json()["stop"] is True
+  assert report_params(client, headers, request, status="paused").status_code == 400
+  # Redis stops answering for a moment: the agent isn't told to stop
+  from backend import hybrid_cache
+  with monkeypatch.context() as patch:
+    patch.setattr(hybrid_cache, 'redis_available', lambda: False)
+    assert report_params(client, headers, request, status="done", answer=DESCRIBED).status_code == 503
+  assert report_params(client, headers, request, status="done", answer=DESCRIBED).get_json() == {"status": "done", "stop": False}
+  answer = ask_params(team['bob'], status=200)
+  assert {k: answer[k] for k in DESCRIBED} == DESCRIBED and answer["cached"] is True
+  # over: neither the claim nor the token are good for anything
+  assert report_params(client, headers, request, status="done", answer=DESCRIBED).get_json()["stop"] is True
+  assert client.get(f'/api/v1/commit/{SHA}?project={PROJECT}', headers=mine).status_code == 401
+  assert Token.query.filter(Token.kind == 'batch', Token.revoked.is_(True)).count() == 1
+
+
+def test_who_may_ask_agents_for_parameters(team, client, make_client, fake_redis):
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers, params=True)
+  # it runs the project's code: like starting a batch
+  ask_params(team['carol'], status=403)
+  assert team['dave'].post('/api/v1/tests/params', query_string={"project": PROJECT, "commit": SHA, "name": "images"}, json={}).status_code in (401, 403)
+  assert claim(client, headers, params=True) is None
+  # people's tokens don't answer
+  ask_params(team['bob'])
+  request = claim(client, headers, params=True)
+  other, _ = agent_for(team['alice'], PROJECT, make_client, name='other')
+  assert report_params(client, bearer(new_token(team['bob'])["token"]), request, status="done", answer=DESCRIBED).status_code == 403
+  assert report_params(client, other, request, status="done", answer=DESCRIBED).get_json()["stop"] is True
+  assert ask_params(team['bob'])["pending"]["status"] == "running"
+  # who asked must still be allowed when an agent takes it
+  from backend.database import db_session
+  from backend.models import RoleGrant
+  ask_params(team['bob'], name="others")
+  RoleGrant.query.filter(RoleGrant.subject_id == team['ids']['bob'], RoleGrant.subject_type == 'user').delete()
+  db_session.commit()
+  assert claim(client, headers, params=True) is None
+
+
+def test_only_the_agents_asked_get_the_question(team, client, make_client, logged_in, fake_redis):
+  from .conftest import make_projects
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  other, _ = agent_for(team['alice'], PROJECT, make_client, name='other')
+  make_projects('other/repo')
+  elsewhere, _ = agent_for(team['root'], 'other', make_client, name='elsewhere')
+  for each in (headers, other, elsewhere):
+    claim(client, each, params=True)
+  ask_params(team['bob'], run_on='agent:other')
+  assert claim(client, headers, params=True) is None
+  assert claim(client, elsewhere, params=True) is None
+  first = claim(client, other, params=True)
+  # what an agent sees depends on who asks, and on where it runs
+  ask_params(team['bob'])
+  second = claim(client, headers, params=True)
+  ask_params(team['alice'])
+  third = claim(client, headers, params=True)
+  assert len({r["id"] for r in (first, second, third)}) == 3
+  assert [r["requested_by"] for r in (first, second, third)] == ['bob', 'bob', 'alice']
+
+
+def test_questions_do_not_hold_batches(team, client, make_client, fake_redis):
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers, params=True)
+  assert start(team['bob']).status_code == 200
+  for name in ("a", "b", "c"):
+    ask_params(team['bob'], name=name)
+  assert [claim(client, headers, params=True).get("kind") for _ in range(2)] == ["params", None]  # (None: a batch)
+  assert [claim(client, headers, params=True)["batches"] for _ in range(2)] == [["b"], ["c"]]
+
+
+def test_agents_that_decline_or_fail_to_describe_parameters(team, client, make_client, fake_redis):
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  other, _ = agent_for(team['alice'], PROJECT, make_client, name='other')
+  for each in (headers, other):
+    claim(client, each, params=True)
+  ask_params(team['bob'])
+  request = claim(client, headers, params=True)
+  assert report_params(client, headers, request, status="declined", message="Not my branch").get_json() == {"status": "declined", "stop": True}
+  # another agent may: not the same one
+  assert ask_params(team['bob'])["pending"]["status"] == "waiting"
+  assert claim(client, headers, params=True) is None
+  request = claim(client, other, params=True)
+  report_params(client, other, request, status="declined", message="Nor mine")
+  assert ask_params(team['bob'], status=500)["error"] == "Nor mine"
+  # an answer that isn't one
+  fake_redis.values.clear()
+  ask_params(team['bob'])
+  report_params(client, headers, claim(client, headers, params=True), status="done", answer={"rows": []})
+  assert "sent something else" in ask_params(team['bob'], status=500)["error"]
+  # no hook: the commit's other batches don't ask
+  fake_redis.values.clear()
+  ask_params(team['bob'])
+  report_params(client, headers, claim(client, headers, params=True), status="done", answer={"version": 1, "available": False, "configurations": [], "warnings": []})
+  assert ask_params(team['bob'], status=200)["available"] is False
+  assert ask_params(team['bob'], status=200, name="others")["available"] is False
+  assert claim(client, headers, params=True) is None
+
+
+def test_questions_about_parameters_end_by_themselves(team, client, make_client, fake_redis):
+  from backend import params_agents
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers, params=True)
+  ask_params(team['bob'])
+  [key] = [k for k in fake_redis.values if 'question' in k]
+  assert fake_redis.ttl[key] == params_agents.ASKED_SECONDS
+  # nobody looks at the form anymore
+  fake_redis.delete(key)
+  assert claim(client, headers, params=True) is None
+  assert fake_redis.sorted[params_agents.WAITING] == {}
+  # someone keeps asking for many
+  for n in range(params_agents.MAX_WAITING):
+    ask_params(team['bob'], name=f"batch-{n}")
+  assert "already wait" in ask_params(team['bob'], status=429, name="one more")["error"]
+  # those who asked already still hear about theirs
+  ask_params(team['bob'], name="batch-0")
+
+
+def test_tokens_that_described_parameters_are_cleaned_up(team, client, make_client, fake_redis):
+  from backend import tokens
+  from backend.database import db_session
+  from backend.models import Token
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers, params=True)
+  ask_params(team['bob'])
+  report_params(client, headers, claim(client, headers, params=True), status="done", answer=DESCRIBED)
+  token = Token.query.filter(Token.kind == 'batch').one()
+  assert tokens.clean_up()["params"] == 0
+  token.created_at -= tokens.PARAMS_KEPT + datetime.timedelta(hours=3)
+  if token.expires_at:
+    token.expires_at -= tokens.PARAMS_KEPT + datetime.timedelta(hours=3)
+  db_session.commit()
+  assert tokens.clean_up()["params"] == 1
+  assert Token.query.filter(Token.kind == 'batch').count() == 0

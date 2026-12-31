@@ -47,7 +47,7 @@ ALLOWED_WHILE_READ_ONLY = {
   # what nginx asks before it serves a file or an image. Uploads' check too: the upload itself is refused
   'authorize_files', 'object_location', 'image_server_object', 'authorize_upload',
   # POSTs that only read or compute (api/auth.py @reads_only marks others; audit_actions.py NOT_AUDITED says why)
-  'check_tuning', 'groups', 'get_group', 'list_batches', 'get_rois', 'get_video_diff', 'storage_preview',
+  'check_tuning', 'groups', 'get_group', 'get_params', 'list_batches', 'get_rois', 'get_video_diff', 'storage_preview',
   'admin_estimate_job', 'admin_test_provider', 'export_runs', 'gitlab_job', 'github_workflow_run', 'jenkins_build',
   'storage_measure_export',
 }

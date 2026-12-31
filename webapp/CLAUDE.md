@@ -138,6 +138,7 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
 - **File types** the viewers recognize: `viewers/fileTypes.js`.
 - **Run tests / tuning** (`components/tuning/`): the values to try have one model, `model.js`, and the form is filled from
   elsewhere only through `prefill.js`. What describes the input (crops, ROIs) isn't a parameter: `input_like` in `analysis.js`, `describes_input` in `utils/runArea.js`.
+  What the project's `params()` hook describes: `ProjectParams.jsx` asks for it, `params.js` says what it means, `check_value` (`values.js`) checks values.
   `LegacyTuningForm.jsx` is the previous form: don't add features to it.
 
 ## Release notes ("What's new")

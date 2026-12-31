@@ -1,0 +1,2 @@
+scene: office
+brightness: 0.6

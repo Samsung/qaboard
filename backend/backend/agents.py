@@ -17,6 +17,8 @@ agents. Design, and what an agent trusts (its checkout, not us): docs/design/bat
   for into them, with the same claim: its answer's `kind` says "batch" or "export" (backend/export_agents.py, which
   api/agents.py passes to claim: this module knows nothing of exports). Agents without any never get one; agents
   without repositories (`batches`: false) only get exports.
+- Agents also describe the parameters of a commit for the tuning form (`params`): the claim's `kind` is "params", and
+  nothing of it is in the database (backend/params_agents.py, passed to claim like exports).
 """
 import datetime
 import logging
@@ -159,6 +161,8 @@ def describe(token, now: Optional[datetime.datetime] = None) -> dict:
     "busy": bool(info.get('busy')), "server_batches": bool(info.get('server_batches')),
     # the folders it writes exports into (backend/export_agents.py), and whether it runs batches
     "export_roots": info.get('export_roots') or [], "batches": info.get('batches') is not False,
+    # whether it describes parameters for the tuning form (backend/params_agents.py)
+    "params": info.get('params') is True,
     "expires_at": token.expires_at.isoformat() + 'Z' if token.expires_at else None,
     "expired": token.expires_at is not None and token.expires_at <= (now or utcnow()),
   }
@@ -266,7 +270,7 @@ def mark_seen(token, info: dict):
   now = utcnow()
   before = (token.data or {}).get('agent') or {}
   seen = seen_at(token)
-  kept = {k: info.get(k) for k in ('version', 'refs', 'repositories', 'busy', 'server_batches', 'export_roots', 'batches')}
+  kept = {k: info.get(k) for k in ('version', 'refs', 'repositories', 'busy', 'server_batches', 'export_roots', 'batches', 'params')}
   if seen is not None and now - seen < SEEN_EVERY and all(before.get(k) == v for k, v in kept.items()):
     return
   token.data = {**(token.data or {}), "agent": {**kept, "seen_at": now.isoformat()}}
@@ -539,11 +543,12 @@ def requester_may_still(request) -> Optional[str]:
   return None
 
 
-def claim(token, info: dict, others: Sequence[Callable] = ()) -> Optional[dict]:
+def claim(token, info: dict, others: Sequence[Callable] = (), first: Sequence[Callable] = ()) -> Optional[dict]:
   """
-  The oldest request waiting that the agent's token covers, claimed for it, with what it needs to run it (and the
-  batch's token, the only time it is shown); else what the first of `others` claims for it,
-  `other(token, info, now)` (api/agents.py: export_agents.claim, the exports to write in its folders). None when
+  What the agent does next, claimed for it, with what it needs to run it (and its token, the only time it is shown):
+  what the first of `first` claims for it (api/agents.py: params_agents.claim, someone waits for those); else the
+  oldest batch waiting that its token covers; else what the first of `others` claims (export_agents.claim, the
+  exports to write in its folders). They're called as `claims(token, info, now)`, and commit. None when
   there is nothing to do. Commits.
   """
   from backend.database import db_session
@@ -560,12 +565,11 @@ def claim(token, info: dict, others: Sequence[Callable] = ()) -> Optional[dict]:
   db_session.commit()
   if info.get('busy'):
     return None
-  claimed = claim_batch(token, now) if runs_batches(info) else None
-  for other in others:
-    if claimed is not None:
-      break
-    claimed = other(token, info, now)
-  return claimed
+  batches = [lambda token, info, now: claim_batch(token, now)] if runs_batches(info) else []
+  for claims in (*first, *batches, *others):
+    if (claimed := claims(token, info, now)) is not None:
+      return claimed
+  return None
 
 
 def claim_batch(token, now: datetime.datetime) -> Optional[dict]:

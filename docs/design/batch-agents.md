@@ -141,10 +141,22 @@ agents that don't advertise the folder asked for (older agents never get them). 
 confined to that export's endpoints; the agent reports with its own token, like for batches. The agent decides where:
 the folder is always a new one inside FOLDER, whatever names the server sends.
 
+### Parameters for the tuning form (December 2026)
+The form's suggestions come from the project's `params(context)` hook (`qaboard/params_contract.py`), which needs the
+commit's code: `POST /api/v1/tests/params` asks an agent when an agent would run the batch. The claim answers
+`{kind: "params", id, claim_id, token, batches, changes, batches_files?}`, only to agents that say `params: true`, and
+before batches, in turns: someone is waiting, but new questions can't hold batches. The agent prepares the commit like for a batch (same checks, same build), runs
+`qa batch --list-params --list-inputs`, and reports its answer. It reads the entrypoint first: without a hook, it builds nothing.
+
+Questions live in Redis, not in the claim table (`backend/backend/params_agents.py`): nobody needs one once the form is
+closed, and the answer is a cache entry (`params_answers.py`). The form asks again every few seconds (`202`), which keeps
+the question alive; no request waits for an agent. The token of a question is of who asked, reads only, and is deleted
+a day after it ends. `--once` agents don't take questions: their CI job was started for a batch.
+
 ### Listing the tests before running (the tuning form)
 The form lists the inputs a batch would run on. Without the project's code and its inputs on the server, only
 collections resolve there. First: the form shows the batches' names and what their files say, and the inputs once
-runs start. Later: a `list` request that an agent answers.
+runs start. Later: a `list` request that an agent answers, like the parameters above.
 
 ## What the first draft got wrong
 Checked against the code:

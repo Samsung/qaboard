@@ -27,7 +27,9 @@ outdoor and small-objects slices:
 1. On the commit page, open **Run tests / tuning** in the sidebar.
 2. **Choose the tests**: type the batch to run, `quant-search`. The form says what that is: **2 tests**. You can add more batches.
 3. **Set the parameters**: add `score_threshold` with the values `0.2, 0.3`, and `nms_iou` with `0.5, 0.7`. That's
-   **4 combinations**. To run the tests as they are, add no parameter.
+   **4 combinations**. To run the tests as they are, add no parameter. If your project
+   [describes its parameters](/docs/tuning-from-the-webapp#describe-your-parameters), the form suggests them as you type, with their
+   range and current value, and says which values they refuse.
 4. **Name the results**, e.g. `int8-nms`. They stay apart from the CI's.
 5. Check the total, **8 runs** (2 tests × 4 combinations), and click **Start 8 runs**.
 

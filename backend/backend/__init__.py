@@ -62,6 +62,7 @@ import backend.api.outputs
 import backend.api.webhooks
 import backend.api.integrations
 import backend.api.tuning
+import backend.api.tuning_params
 import backend.api.export_to_folder
 import backend.api.export_files
 import backend.api.export_zip

@@ -9,6 +9,7 @@ import uuid
 import shutil
 import signal
 import fnmatch
+import hashlib
 import datetime
 from backend import clock
 import tempfile
@@ -30,6 +31,7 @@ from qaboard.iterators import iter_inputs, resolve_aliases, recording_missing_in
 from qaboard.conventions import deserialize_config, location_from_spec, Reason
 from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
 from qaboard.run_annotations import asking_annotations_with
+from qaboard.yaml_files import safe_load
 
 from backend.flask_app import app
 from backend.database import db_session
@@ -213,7 +215,7 @@ def commit_batches_files(ci_commit, config):
 def read_batches_file(batches_file):
   """
   Returns the batches defined in a file, or None if it can't be read.
-  Sets the file's status: ok, empty, missing or invalid (with an error).
+  Sets the file's status: ok, empty, missing or invalid (with an error), and the digest of its text.
   """
   if batches_file.get("error"):
     batches_file["status"] = "invalid"
@@ -222,12 +224,10 @@ def read_batches_file(batches_file):
     batches_file["status"] = "missing"
     return None
   try:
-    if "content" in batches_file:
-      # sent with the request (sent_batches_files)
-      batches = yaml.load(batches_file["content"], Loader=yaml.SafeLoader)
-    else:
-      with batches_file["location"].open() as f:
-        batches = yaml.load(f, Loader=yaml.SafeLoader)
+    # `content`: sent with the request (sent_batches_files)
+    content = batches_file["content"] if "content" in batches_file else batches_file["location"].read_text()
+    batches_file["sha256"] = hashlib.sha256(content.encode("utf-8", "surrogatepass")).hexdigest()
+    batches = safe_load(content)
   except Exception as e:
     batches_file["status"] = "invalid"
     batches_file["error"] = str(e)
@@ -335,15 +335,20 @@ LIST_TESTS_TIMEOUT = 240
 MAX_LISTED_COLLECTIONS = 100
 
 
-def collection_refs(value, refs=None) -> List[str]:
+def collection_refs(value, refs=None, seen=None) -> List[str]:
   """
   The references in the `collections` of batches in parsed batch files, in order, once each (like qaboard.iterators.parse_collections,
   without its errors: `qa` reports them):
       collections: night@2
       collections: [night@2, {name: hdr/regression, configurations: [...]}]
-  Anywhere in the batch files: batches can be nested in other keys (YAML anchors, matrices...).
+  Anywhere in the batch files: batches can be nested in other keys (YAML anchors, matrices...). What an anchor names is read
+  once: aliases of aliases are a few hundred bytes for billions of values, or never end.
   """
-  refs = [] if refs is None else refs
+  refs, seen = [] if refs is None else refs, set() if seen is None else seen
+  if isinstance(value, (dict, list)):
+    if id(value) in seen:
+      return refs
+    seen.add(id(value))
   def add(ref):
     if isinstance(ref, str) and ref.strip() and ref.strip() not in refs:
       refs.append(ref.strip())
@@ -353,21 +358,22 @@ def collection_refs(value, refs=None) -> List[str]:
         for item in (v if isinstance(v, list) else [v]):
           add(item.get('name') if isinstance(item, dict) else item)
       else:
-        collection_refs(v, refs)
+        collection_refs(v, refs, seen)
   elif isinstance(value, list):
     for v in value:
-      collection_refs(v, refs)
+      collection_refs(v, refs, seen)
   return refs
 
 
-def write_resolved_collections(files_batches, project_id) -> Optional[str]:
+def resolve_collections(files_batches, project_id) -> Optional[dict]:
   """
-  For `qa batch --list` with the project's code: the collections of the batch files, resolved as the current user,
-  in a temporary file (qaboard/input_collections.py:resolver_from_file reads it). Its path, None without collections nor annotations:
-  with a file, `qa` lists batches with `one_run_per: annotation` without asking us for their annotations (run_annotations.with_annotations).
-  The caller removes it.
-  Only the collections the project sees (its own and its ancestors'): the commit's code reads the file, and whoever
-  pushed it may not read the other projects the viewer reads (they would name them to get their inputs).
+  The collections of the batches in parsed batch files, resolved as the current user: {"collections": {ref: what it
+  resolved to}}, None when there are none. A database read that depends on who asks (which inputs they see, how many):
+  an answer about these batches depends on it, so api/tuning_params.py keys its answers by its digest.
+  Only the collections the project sees (its own and its ancestors'): the commit's code reads what it resolved to, and
+  whoever pushed it may not read the other projects the viewer reads (they would name them to get their inputs).
+  Without collections, still a value when batches use annotations: with a file, `qa` lists batches with `one_run_per: annotation`
+  without asking us for their annotations (run_annotations.with_annotations).
   """
   refs = collection_refs([batches for _, batches in files_batches if batches])[:MAX_LISTED_COLLECTIONS]
   if not refs and not any(isinstance(batch, dict) and ('annotations' in batch or 'one_run_per' in batch) for _, batches in files_batches if batches for batch in batches.values()):
@@ -391,10 +397,28 @@ def write_resolved_collections(files_batches, project_id) -> Optional[str]:
       resolved[ref] = {"error": e.message, "status": e.status}
     except Exception as e:
       resolved[ref] = {"error": f"QA-Board could not resolve the collection {ref!r}: {e}"}
+  return {"collections": resolved}
+
+
+def write_collections_file(resolved: Optional[dict]) -> Optional[str]:
+  """
+  `resolved` (resolve_collections) in a temporary file the commit's code reads (qaboard/input_collections.py:
+  resolver_from_file reads it, from RESOLVED_COLLECTIONS_ENV). Its path, None without collections. The caller removes it.
+  """
+  if resolved is None:
+    return None
   fd, path = tempfile.mkstemp(prefix='qaboard-collections-', suffix='.json')
   with os.fdopen(fd, 'w', encoding='utf-8') as f:
-    json.dump({"collections": resolved}, f)
+    json.dump(resolved, f)
   return path
+
+
+def write_resolved_collections(files_batches, project_id) -> Optional[str]:
+  """
+  For `qa batch --list` with the project's code: the collections of the batch files, resolved as the current user,
+  in a temporary file. Its path, None without collections. The caller removes it. See resolve_collections.
+  """
+  return write_collections_file(resolve_collections(files_batches, project_id))
 
 
 def run_with_timeout(cmd, cwd, timeout, env=None):
@@ -402,7 +426,7 @@ def run_with_timeout(cmd, cwd, timeout, env=None):
   Like subprocess.run(capture_output=True, timeout=...), but on timeout it kills what the command started too
   (e.g. `qa` started by bash): they would keep running, and keep the pipes open.
   """
-  with subprocess.Popen(cmd, cwd=cwd, env=env, encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True) as process:
+  with subprocess.Popen(cmd, cwd=cwd, env=env, encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, stdin=subprocess.DEVNULL) as process:
     try:
       stdout, stderr = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -410,9 +434,38 @@ def run_with_timeout(cmd, cwd, timeout, env=None):
         os.killpg(process.pid, signal.SIGKILL)
       except ProcessLookupError:
         pass
-      process.communicate()
+      try:
+        process.communicate(timeout=5)
+      except subprocess.TimeoutExpired:
+        pass  # what left its group (a build's daemon) keeps the pipes open: we close our side
       raise
   return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
+
+
+MAX_ENTRYPOINT_BYTES = 4 * 1024 * 1024
+
+
+def read_entrypoint(ci_commit, config: dict) -> Optional[str]:
+  """
+  The source of the entrypoint a commit's qaboard.yaml names, None if it's not a file of its artifacts we can read.
+  The commit's senders choose the path: not a device, nor any file the server reads (outside_artifacts).
+  """
+  entrypoint = (config.get('project') or {}).get('entrypoint')
+  if not entrypoint:
+    return None
+  try:
+    path = ci_commit.repo_artifacts_dir / str(entrypoint)
+    if outside_artifacts(path, ci_commit.repo_artifacts_dir) or not path.is_file() or path.stat().st_size > MAX_ENTRYPOINT_BYTES:
+      return None
+    return path.read_text(encoding='utf-8', errors='replace')
+  except (OSError, ValueError):
+    return None
+
+
+def with_envrcs(cwd: Path, cmd: str) -> str:
+  """The shell command, after the .envrc of the folder and its parents, like people's shells with direnv"""
+  envrcs = [f'source {quote(str(p / ".envrc"))}\n' for p in [*reversed(cwd.parents), cwd] if (p / '.envrc').exists()]
+  return '\n'.join([*envrcs, cmd])
 
 
 def mkdir_for_everyone(path):
@@ -476,15 +529,7 @@ def get_group():
     sent, sent_errors = sent_batches_files(data.get("batches_files"))
     if sent_errors:
         return jsonify({"error": " ".join(sent_errors)}), 400
-    if sent:
-        sent_dir = Path(tempfile.mkdtemp(prefix="qaboard-sent-batches-"))
-        @after_this_request
-        def remove_sent(response):
-            shutil.rmtree(sent_dir, ignore_errors=True)
-            return response
-        for idx, sent_file in enumerate(sent):
-            sent_file["location"] = sent_dir / f"{idx}.yaml"
-            sent_file["location"].write_text(sent_file.pop("content"), encoding="utf-8")
+    write_sent_batches_files(sent)
 
     warnings = []
     ci_commit = None
@@ -544,10 +589,9 @@ def get_group():
     entrypoint = (qatools_config.get('project') or {}).get('entrypoint')
     if ci_commit and entrypoint:
         # TODO: make it more robust in case of "from iters import *"
+        entrypoint_source = read_entrypoint(ci_commit, qatools_config)
         qatools_config['project']['entrypoint'] = ci_commit.repo_artifacts_dir / entrypoint
-        if qatools_config['project']['entrypoint'].exists():
-            with qatools_config['project']['entrypoint'].open() as f:
-                entrypoint_source = f.read()
+        if entrypoint_source is not None:
             has_custom_iter_inputs = re.search(r'^\s*(def iter_inputs\(|from .* import.* iter_inputs)', entrypoint_source, re.MULTILINE)
     if has_custom_iter_inputs and not runs_in_server(server_runner()):
         # Listing them runs the commit's code (its .envrc, iter_inputs) here: only for servers that opted in to run it.
@@ -565,8 +609,6 @@ def get_group():
             ci_commit.check_artifacts_dir()
         except UnsafePathError as e:
             return jsonify({"error": str(e)}), 400
-        parent_including_cwd = [*list(reversed(list(cwd.parents))), cwd]
-        envrcs = [f'source {quote(str(p / ".envrc"))}\n' for p in parent_including_cwd if (p / '.envrc').exists()]
         cmd = ' '.join([
             'qa',
             'batch',
@@ -574,7 +616,7 @@ def get_group():
             '--list',
             *('--batch=' + quote(n) for n in names),
         ])
-        cmd = '\n'.join([*envrcs, cmd])
+        cmd = with_envrcs(cwd, cmd)
         logger.debug("Listing the tests of %s %s %s: %s", project_id, commit_id, name, cmd)
         # `qa` has no token to ask us for the batches' `collections`: we resolve them first, as the user
         collections_file = write_resolved_collections(files_batches, project_id)
@@ -1043,6 +1085,20 @@ def sent_batches_files(value):
             continue
         files.append(batches_file)
     return files, errors
+
+
+def write_sent_batches_files(sent) -> None:
+    """The files of sent_batches_files, on disk until the request ends, for `qa` to read"""
+    if not sent:
+        return
+    sent_dir = Path(tempfile.mkdtemp(prefix="qaboard-sent-batches-"))
+    @after_this_request
+    def remove_sent(response):
+        shutil.rmtree(sent_dir, ignore_errors=True)
+        return response
+    for idx, sent_file in enumerate(sent):
+        sent_file["location"] = sent_dir / f"{idx}.yaml"
+        sent_file["location"].write_text(sent_file.pop("content"), encoding="utf-8")
 
 
 def is_utf8(text: str) -> bool:

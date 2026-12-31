@@ -42,7 +42,7 @@ def stdout_to_stderr() -> Generator[None, None, None]:
       os.close(saved_fd)
 
 
-def print_json(data: Any, stream: TextIO | None = None) -> None:
+def print_json(data: Any, stream: TextIO | None = None, indent: int | None = 2) -> None:
   stream = stream or sys.stdout
-  stream.write(json.dumps(data, indent=2, default=str) + "\n")
+  stream.write(json.dumps(data, indent=indent, default=str) + "\n")
   stream.flush()
