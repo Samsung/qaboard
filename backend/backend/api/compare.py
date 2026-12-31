@@ -86,8 +86,9 @@ def find_branch_commit(project_id: str, branch: str, label: str, commit):
   When `commit` is itself on that branch, the latest one before it.
   """
   labels = [label, 'default'] if is_ci_alias(label) else [label]
+  # only the ids: the commits' data can be big, and it's nearly always the first
   query = (db_session
-           .query(CiCommit)
+           .query(CiCommit.id)
            .join(Batch, Batch.ci_commit_id == CiCommit.id)
            .filter(
              CiCommit.project_id == project_id,
@@ -97,17 +98,19 @@ def find_branch_commit(project_id: str, branch: str, label: str, commit):
            ))
   if commit.authored_datetime and is_on_branch(db_session, commit, branch):
     query = query.filter(CiCommit.authored_datetime <= commit.authored_datetime)
-  for candidate in query.order_by(CiCommit.authored_datetime.desc()).limit(50):
-    batch = find_batch(candidate, label)
+  for (id,) in query.order_by(CiCommit.authored_datetime.desc()).limit(50).all():
+    candidate = db_session.get(CiCommit, id)
+    batch = find_batch(candidate, label) if candidate else None
     if batch and has_results(batch):
       return candidate
   return None
 
 
-def milestones_of(project_id: str):
-  """The project's shared milestones, the most recently saved first"""
+def shared_milestone(project_id: str, *where):
+  """The project's shared milestone like this, the most recently saved if there are several"""
   # not updated_at: editing an older milestone's notes must not change which one a label means
-  return Milestone.query.filter(Milestone.project_id == project_id, Milestone.shared == True).order_by(Milestone.created_at.desc()).all()
+  return (Milestone.query.filter(Milestone.project_id == project_id, Milestone.shared == True, *where)
+          .order_by(Milestone.created_at.desc()).limit(1).first())
 
 
 def find_milestone(project_id: str, reference: str):
@@ -119,9 +122,8 @@ def find_milestone(project_id: str, reference: str):
   by_id = re.fullmatch(r'#([0-9]{1,18}|[a-z2-7]{16})', reference)
   if by_id:
     return find_by_ref(by_id.group(1), project_id, query=Milestone.query.filter(Milestone.project_id == project_id))
-  milestones = milestones_of(project_id)
-  return (next((m for m in milestones if m.label == reference), None)
-          or next((m for m in milestones if (m.data or {}).get('legacy_key') == reference), None))
+  return (shared_milestone(project_id, Milestone.label == reference)
+          or shared_milestone(project_id, Milestone.data['legacy_key'].astext == reference))
 
 
 def commit_config(commit) -> dict:

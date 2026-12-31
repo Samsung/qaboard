@@ -124,6 +124,28 @@ def test_what_is_kept(sweep, world):
   assert 'milestone ("v1")' in answer['kept'][0]['error'] and "didn't end" in answer['kept'][1]['error']
 
 
+@pytest.mark.parametrize('commit, batch, named', [
+  ('a' * 40, '@alice| lr-sweep', True), ('a' * 7, '@alice| lr-sweep', True), ('a' * 12, '@alice| lr-sweep', True),
+  # too short to say which commit, another one, another batch
+  ('a' * 6, '@alice| lr-sweep', False), ('a' * 11 + 'b', '@alice| lr-sweep', False), ('a' * 40, 'default', False), ('a' * 40, '', False), ('A' * 40, '@alice| lr-sweep', False),
+])
+@pytest.mark.parametrize('elsewhere', [False, True])
+def test_the_preview_finds_the_milestones_deleting_does(sweep, world, commit, batch, named, elsewhere):
+  from backend.api.batch import milestone_names
+  from backend.models import Milestone, Output, Project
+  alice, runs = sweep
+  if elsewhere:
+    # listed in another project; and one of this project, about results of another
+    world.db.add(Project(id='proj/other', data={}))
+    world.db.flush()
+    world.db.add(Milestone(project_id=PROJECT, number=2, shared=True, label='of others', commit_hexsha='a' * 40, commit_project_id='proj/other', batch='@alice| lr-sweep', data={}))
+  world.db.add(Milestone(project_id='proj/other' if elsewhere else PROJECT, number=1, shared=True, label='v1', commit_hexsha=commit, commit_project_id=PROJECT if elsewhere else None, batch=batch, data={}))
+  world.commit()
+  said = preview(alice, ids=refs(runs['mine'], runs['bobs']))
+  assert said['milestones'] == ({'count': 1, 'names': ['"v1"']} if named else {'count': 0, 'names': []})
+  assert milestone_names(world.db.get(Output, runs['mine'].id).batch, None) == said['milestones']['names']
+
+
 def test_batches_with_commands_and_the_ci_s_stay(sweep, world):
   from backend.models import Batch
   alice, runs = sweep

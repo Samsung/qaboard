@@ -8,12 +8,14 @@ import os
 import re
 import sys
 import datetime
+from random import Random
 from types import SimpleNamespace
 
 import pytest
 
+from backend import run_counts, runs_list
 from backend.mine import Identity
-from backend.runs_list import MAX_OLDER, RunsFilter, count_older_sql, experiment_of, experiments_sql, experiment_rows, parse_sort, run_ids_sql, escape_like
+from backend.runs_list import MAX_OLDER, RunsFilter, count_older, experiment_of, experiments, order_sql, parse_sort, run_ids, escape_like
 
 
 NOW = datetime.datetime(2026, 11, 17, 12, 0)
@@ -51,11 +53,13 @@ def test_scope_needs_an_identity():
 
 
 @pytest.fixture
-def postgres():
+def postgres(monkeypatch):
   url = os.environ.get('QABOARD_TEST_DATABASE_URL')
   if not url:
     pytest.skip("QABOARD_TEST_DATABASE_URL is not set")
   psycopg2 = pytest.importorskip('psycopg2')
+  # sqlalchemy is a mock here (conftest.py): the queries go straight to psycopg2
+  monkeypatch.setattr(runs_list, '_execute', execute)
   connection = psycopg2.connect(url)
   try:
     cursor = connection.cursor()
@@ -72,7 +76,13 @@ def postgres():
         missed jsonb, metrics jsonb NOT NULL DEFAULT '{}', data json NOT NULL DEFAULT '{}'
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE projects (id text PRIMARY KEY, data jsonb NOT NULL DEFAULT '{}') ON COMMIT DROP;
+      CREATE TEMPORARY TABLE batch_run_counts (
+        id bigserial PRIMARY KEY, batch_id integer, runs integer, valid integer, pending integer, running integer, failed integer,
+        missed integer, deleted integer, fingerprint numeric, plain integer NOT NULL DEFAULT 0, first_started timestamp, last_started timestamp
+      ) ON COMMIT DROP;
     """)
+    # the real triggers: they say in batch_run_counts what the queries need
+    cursor.execute(re.sub('batch_run_counts_(sync|fill)', r'pg_temp.batch_run_counts_\1', run_counts.sync_sql()))
     yield cursor
   finally:
     connection.rollback()
@@ -81,8 +91,13 @@ def postgres():
 
 def execute(cursor, sql, params):
   """Runs SQL written for sqlalchemy.text (:name) with psycopg2 (%(name)s)"""
-  cursor.execute(re.sub(r'(?<![:\w]):(\w+)', r'%(\1)s', sql.replace('%', '%%')), params)
-  return cursor.fetchall()
+  execute_only(cursor, sql, params)
+  return Rows(cursor.fetchall() if cursor.description else [])
+
+
+class Rows(list):
+  def fetchone(self):
+    return self[0]
 
 
 class Data:
@@ -112,17 +127,17 @@ class Data:
 
 
 def tree(cursor, **kwargs):
-  rows, has_more = experiment_rows(execute(cursor, *experiments_sql(selection(**kwargs))))
+  rows, has_more = experiments(cursor, selection(**kwargs))
   assert not has_more
   return {row['experiment']: row for row in rows}
 
 
 def ids(cursor, limit=100, offset=0, sort=None, **kwargs):
-  return [row[0] for row in execute(cursor, *run_ids_sql(selection(**kwargs), limit, offset, parse_sort(sort)))]
+  return run_ids(cursor, selection(**kwargs), limit, offset, parse_sort(sort))
 
 
 def older(cursor, **kwargs):
-  return execute(cursor, *count_older_sql(selection(**kwargs)))[0][0]
+  return count_older(cursor, selection(**kwargs))
 
 
 def test_experiments_and_runs(postgres):
@@ -290,6 +305,91 @@ def test_sorted_by_a_metric_over_every_run(postgres):
   assert ids(postgres, sort='-duration')[:2] == [best, diverged]
   # a metric's name is data
   assert len(ids(postgres, sort="metrics.x' OR 1=1 --")) == 6
+
+
+def plainly(cursor, sort=None, **kwargs):
+  """The runs of a selection, read one by one: (id, label, batch, status)"""
+  wanted = selection(**kwargs)
+  where, params = wanted.batches_where()
+  order, order_params = order_sql(parse_sort(sort))
+  return execute(cursor, f"""
+    SELECT o.id, b.label, b.id, CASE WHEN o.is_pending THEN (CASE WHEN o.is_running THEN 'running' ELSE 'pending' END) WHEN o.is_failed THEN 'failed' WHEN o.missed IS NOT NULL THEN 'missed' END
+    FROM outputs o JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
+    WHERE {' AND '.join(where)} AND {wanted.runs_where()} ORDER BY {order}""", {**params, **order_params})
+
+
+SELECTIONS: list[dict] = [
+  {}, {'since': NOW - datetime.timedelta(days=2)}, {'since': NOW - datetime.timedelta(days=60)},
+  {'since': NOW - datetime.timedelta(days=9), 'until': NOW - datetime.timedelta(days=4), 'exact': True}, {'since': NOW - datetime.timedelta(days=5), 'exact': True},
+  *({'statuses': statuses} for statuses in (['running'], ['pending'], ['failed'], ['finished'], ['missed'], ['running', 'failed'], ['finished', 'missed'], ['pending', 'missed'])),
+  {'statuses': ['failed'], 'since': NOW - datetime.timedelta(days=9), 'until': NOW - datetime.timedelta(days=4), 'exact': True},
+  {'user': 'bob'}, {'origins': ['local']}, {'experiment': 'b'},
+]
+
+
+@pytest.mark.parametrize('seed', range(3))
+def test_the_counts_of_batches_change_no_answer(postgres, monkeypatch, seed):
+  """batch_run_counts saves reading most runs: we get what reading them all gives, whatever happened to the runs"""
+  random = Random(seed)
+  data = Data(postgres)
+  start = lambda width: NOW - datetime.timedelta(days=random.choice((0, 3, 6.9, 20)) + random.random() * width)  # noqa: E731
+  json = lambda **metrics: '{%s}' % ', '.join(f'"{key}": {value}' for key, value in metrics.items() if value is not None)  # noqa: E731
+  for i in range(30):
+    batch = data.batch(random.choice(('a', '@bob| a', 'b', 'b/c', '@alice| b//c')), commit=f'{i}', origin=random.choice(('ci', 'local')), user_name=random.choice(('alice', 'bob', None)),
+                       latest=NOW - datetime.timedelta(days=random.choice((0, 0, 5, 30))))
+    # most batches have usual runs only, within an hour
+    odd, day = random.random() < 0.4, start(0)
+    for _ in range(random.randrange(12)):
+      date = start(8) if odd else day - datetime.timedelta(minutes=random.randrange(60))
+      run = data.run(batch, started=date, status=random.choice(('finished', 'finished', 'failed', 'running', 'pending')), output_type='optim_iteration' if odd and random.random() < 0.2 else '')
+      postgres.execute("UPDATE outputs SET metrics = %s, data = %s, finished_at = started_at + %s * interval '1 minute', missed = %s WHERE id = %s", (
+        json(loss=random.choice((None, 1, 2, 3.5, '"text"', 'null'))), json(not_finite=random.choice((None, None, '{"loss": 3}'))), random.choice((None, 1, 5)), random.choice((None, '[]')), run))
+      if odd and random.random() < 0.5:
+        # flags of old clients, runs done again, without dates, deleted, in another batch
+        postgres.execute(f"UPDATE outputs SET {random.choice(('is_pending = NULL', 'is_failed = NULL', 'is_running = NULL', 'is_failed = true', 'started_at = NULL', 'started_at = NULL, created_date = NULL', 'batch_id = batch_id - 1'))} WHERE id = %s", (run,))
+        postgres.execute(random.choice(("UPDATE outputs SET started_at = %s WHERE id = %s", "UPDATE outputs SET queued_at = %s WHERE id = %s")), (start(3), run))
+      if odd and random.random() < 0.1:
+        postgres.execute("DELETE FROM outputs WHERE id = %s", (run,))
+    if random.random() < 0.2:
+      # from before we knew when runs started, or summed by a server of the previous version
+      postgres.execute("UPDATE batch_run_counts SET plain = 0, first_started = NULL, last_started = NULL WHERE batch_id = %s", (batch,))
+  sorts = (None, 'started', '-started', 'metrics.loss', '-metrics.loss', 'metrics.unknown', '-duration', 'duration')
+  # as if there were many runs, then with more that diverged than we expect
+  for many, spare in ((20_000, 100), (0, 100), (0, 0)):
+    monkeypatch.setattr(runs_list, 'MANY_RUNS', many)
+    monkeypatch.setattr(runs_list, 'SPARE', spare)
+    for kwargs in SELECTIONS if many else [{}, *random.sample(SELECTIONS, 3)]:
+      for sort in sorts if many == 0 or not kwargs else (None, 'started', '-started'):
+        expected = [row[0] for row in plainly(postgres, sort, **kwargs)]
+        for limit, offset in ((1000, 0), (1, 0), (7, 3), (20, 30)):
+          assert ids(postgres, limit, offset, sort, **kwargs) == expected[offset:offset + limit], (kwargs, sort, limit, offset)
+  for kwargs in SELECTIONS:
+    runs = plainly(postgres, **kwargs)
+    counts = lambda name: {status: sum(experiment_of(label) == name and s == status for _, label, _, s in runs) for status in ('running', 'pending', 'failed', 'missed')}  # noqa: E731, B023
+    assert {name: {'runs': row['runs'], 'batches': row['batches'], **{status: row[status] for status in ('running', 'pending', 'failed', 'missed')}} for name, row in tree(postgres, **kwargs).items()} == {
+      name: {'runs': sum(experiment_of(label) == name for _, label, _, _ in runs), 'batches': len({batch for _, label, batch, _ in runs if experiment_of(label) == name}), **counts(name)}
+      for name in {experiment_of(label) for _, label, _, _ in runs}}
+    # what is older: all there is before the window, but what runs now
+    before = plainly(postgres, **{**kwargs, 'since': datetime.datetime(1970, 1, 1), 'until': selection(**kwargs).since, 'exact': True})
+    assert older(postgres, **kwargs) == sum(kwargs.get('exact', False) or status != 'running' for *_, status in before), kwargs
+
+
+def test_only_the_batches_of_the_page_are_read(postgres):
+  """A project has thousands of batches in the window: we read the runs of the few with the latest ones"""
+  data = Data(postgres)
+  for hours in range(40):
+    batch = data.batch('default', commit=f'{hours}', origin='ci')
+    for minutes in range(5):
+      data.run(batch, started=NOW - datetime.timedelta(hours=hours, minutes=minutes), status='failed' if hours == 30 else 'finished')
+  def read(limit, offset=0, sort=None, **kwargs):
+    sql, params = runs_list.run_ids_by_date_sql(selection(**kwargs), limit, offset, parse_sort(sort))
+    plan = '\n'.join(row[0] for row in execute(postgres, f"EXPLAIN (ANALYZE, TIMING OFF) {sql}", params))
+    assert 'on outputs o ' in plan
+    return sum(round(float(rows) * int(loops)) for rows, loops in re.findall(r'on outputs o .*rows=([\d.]+) loops=(\d+)', plan))
+  postgres.execute("SET LOCAL enable_hashjoin = off; SET LOCAL enable_mergejoin = off; SET LOCAL enable_seqscan = off; CREATE INDEX ON outputs (batch_id)")
+  assert read(10) == 10 and read(11) == 15 and read(5, 20) == 25
+  assert read(5, sort='started') == 5 and read(5, sort='-started') == 5
+  assert read(10, statuses=['failed']) == 5 and read(10, statuses=['missed']) == 0
 
 
 @pytest.mark.parametrize('sort', ['user', 'metrics.', '-', 'o.id', 'started; DROP TABLE outputs'])

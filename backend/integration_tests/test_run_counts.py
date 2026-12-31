@@ -29,13 +29,26 @@ COUNTED = text(f"""
 """)
 
 
+# When its runs started, for the Runs page: how many the rows say it of, and the bounds
+STARTED = text(f"""
+  SELECT r.batch_id, count(*) FILTER (WHERE {run_counts.PLAIN}), {run_counts.FIRST}, {run_counts.LAST}, n.plain, n.first, n.last
+  FROM outputs r JOIN (
+    SELECT batch_id, sum(plain) AS plain, min(first_started) AS first, max(last_started) AS last FROM batch_run_counts GROUP BY batch_id
+  ) n ON n.batch_id = r.batch_id
+  GROUP BY r.batch_id, n.plain, n.first, n.last
+""")
+
+
 def check(session=None):
-  """The counts are the runs', and returns them: {batch_id: {...}}"""
+  """The counts are the runs', and they started between the bounds. Returns the counts: {batch_id: {...}}"""
   from backend.database import db_session
   session = session or db_session
   counted = {id: dict(zip(run_counts.COLUMNS, map(int, counts))) for id, *counts in session.execute(COUNTED)}
   ids = [id for id, in session.execute(text("SELECT id FROM batches UNION SELECT batch_id FROM batch_run_counts"))]
   assert run_counts.read(session, ids) == counted
+  for batch, plain, first, last, *known in session.execute(STARTED):
+    # they may have been wider: e.g. of a run that started again
+    assert known[0] == plain and known[1] <= first and known[2] >= last, batch
   if session is db_session:
     session.commit()
   return counted
@@ -125,6 +138,60 @@ def test_what_we_dont_count_adds_no_row(batches):
   check()
 
 
+def bounds(batch):
+  [(plain, first, last)] = sql("SELECT sum(plain), min(first_started)::text, max(last_started)::text FROM batch_run_counts WHERE batch_id = :batch", batch=batch)
+  return int(plain), first and first[:10], last and last[:10]
+
+
+def test_when_runs_started(batches):
+  from backend.database import db_session
+  a = batches[0]
+  run = insert(a, pending=True)
+  sql("UPDATE outputs SET created_date = '2026-01-10'")
+  insert(a)
+  sql("UPDATE outputs SET created_date = '2026-01-12' WHERE id <> :run", run=run)
+  check()
+  run_counts.compact(db_session)
+  first = bounds(a)
+  assert first[:2] == (2, '2026-01-10')
+  # nothing we count changes, but it started before the others
+  before = rows()
+  sql("UPDATE outputs SET started_at = '2026-01-05' WHERE id = :run", run=run)
+  assert rows() == before + 1 and bounds(a) == (2, '2026-01-05', first[2])
+  # it sends results: no row for nothing
+  sql("UPDATE outputs SET reported_at = now() WHERE id = :run", run=run)
+  assert rows() == before + 1
+  # later: the bounds may be wider than what the runs say, never narrower
+  sql("UPDATE outputs SET started_at = '2026-01-11' WHERE id = :run", run=run)
+  assert bounds(a) == (2, '2026-01-05', first[2])
+  check()
+  # without any date: it can be anywhere
+  sql("UPDATE outputs SET started_at = NULL, created_date = NULL WHERE id = :run", run=run)
+  assert bounds(a) == (2, '-infinity', 'infinity')
+  # the iterations of qa optimize, and runs that failed and are pending: the counts don't say enough
+  sql("UPDATE outputs SET output_type = 'optim_iteration' WHERE id = :run", run=run)
+  assert bounds(a)[0] == 1
+  sql("UPDATE outputs SET output_type = 'x', is_failed = true WHERE id = :run", run=run)
+  assert bounds(a)[0] == 1
+  check()
+
+
+def test_a_server_of_the_previous_version_sums_the_rows(batches):
+  """It doesn't know the columns, and loses them: we know that we don't know, until they're filled"""
+  a = batches[0]
+  insert(a)
+  sql("""WITH gone AS (DELETE FROM batch_run_counts RETURNING *)
+         INSERT INTO batch_run_counts (batch_id, runs, valid, pending, running, failed, missed, deleted, fingerprint)
+         SELECT batch_id, runs, valid, pending, running, failed, missed, deleted, fingerprint FROM gone""")
+  assert bounds(a) == (0, None, None)
+  insert(a)
+  assert bounds(a)[0] == 1
+  assert sql("SELECT batch_run_counts_fill(0, 100)") == [(1,)]
+  assert bounds(a)[0] == 2
+  check()
+  assert sql("SELECT batch_run_counts_fill(0, 100)") == [(0,)]
+
+
 def test_transactions(batches):
   """Runs that end at once don't wait for each other, and each transaction reads the counts of the runs it sees"""
   from backend.database import engine
@@ -140,6 +207,24 @@ def test_transactions(batches):
     assert check(two)[a]['runs'] == 2
     two.rollback()
   assert check()[a]['runs'] == 1
+
+
+def test_compact_keeps_the_bounds_when_another_worker_has_the_other_rows(batches):
+  from backend.database import db_session, engine
+  from sqlalchemy.orm import Session
+  run = insert(batches[0], pending=True)
+  bounds = lambda: sql("SELECT max(last_started) FROM batch_run_counts WHERE batch_id = :id", id=batches[0])[0][0]  # noqa: E731
+  with Session(engine) as other:
+    sql("SELECT id FROM batch_run_counts WHERE batch_id = :id FOR UPDATE", other, id=batches[0])
+    # it starts again: a row that counts nothing
+    sql("UPDATE outputs SET started_at = '2100-01-01' WHERE id = :id", id=run)
+    assert rows() == 2 and bounds().year == 2100
+    run_counts.compact(db_session)
+    assert rows() == 2 and bounds().year == 2100
+    other.rollback()
+  run_counts.compact(db_session)
+  assert rows() == 1 and bounds().year == 2100
+  check()
 
 
 def test_compact_while_runs_change(batches):
@@ -228,9 +313,9 @@ def test_the_worker_sums_the_rows(batches, monkeypatch):
 
 
 def test_the_migration_has_the_same_sql():
-  """Until it's merged: from then on, a change to run_counts.sync_sql() needs a new migration, with its copy here"""
-  path = Path(run_counts.__file__).parent / 'alembic/versions/c7e9a1b3d5f8_batch_run_counts.py'
+  """Until it's merged: from then on, a change to run_counts.functions_sql() needs a new migration, with its copy here"""
+  path = Path(run_counts.__file__).parent / 'alembic/versions/4b19e7d2a6c5_when_batches_runs_started.py'
   spec = importlib.util.spec_from_file_location('migration', path)
   migration = importlib.util.module_from_spec(spec)
   spec.loader.exec_module(migration)
-  assert migration.SYNC_SQL == run_counts.sync_sql()
+  assert migration.FUNCTIONS_SQL == run_counts.functions_sql()
