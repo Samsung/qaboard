@@ -74,6 +74,7 @@ const not_selected = { tools: null, values: null, analysis: null, icons };
 // at the sides of a page, --around, with the borders of two sheets
 const gap = 27;
 const names_height = 24;
+const difference_height = 30;
 // in the simulation, around the output alone: its sheet stays off the page's edges
 const alone_margin = 14;
 
@@ -98,7 +99,7 @@ const useRoom = () => {
 };
 
 // An image, or two when they're compared, on a page as wide as they are. A click selects it, but not on the arrows that resize it
-// `beside`: the image is at the height of the output's (simulation.css), under the room of its names. `onSize(width, height)`: of the images
+// `beside`: the image is at the height of the output's (simulation.css), under the room of its names and of the difference's settings. `onSize(width, height)`: of the images
 // `until`: up to which block the runs went, when they stopped before the end
 const Frame = ({ title, name, selected, onSelect, outside, sensor, after, beside, onSize, alone, until, tileColors, ...file }) => {
   const [room, height] = useRoom();
@@ -114,7 +115,7 @@ const Frame = ({ title, name, selected, onSelect, outside, sensor, after, beside
     <h3><strong>{title}</strong><StreamTab image={file.image}/>{until && <small className="qa-sim-until" title={until}>{until}</small>}{after}</h3>
     <div className="qa-sim-room">
       <ImageViewerOutside value={around}>
-        {height !== null && <StreamFile {...file} max_height={Math.max(100, height - (beside ? names_height : alone ? alone_margin : 0))}/>}
+        {height !== null && <StreamFile {...file} max_height={Math.max(100, height - (beside ? names_height + difference_height : alone ? alone_margin : 0))}/>}
       </ImageViewerOutside>
     </div>
   </section>;
@@ -187,7 +188,7 @@ const Images = ({ project, commit, output, original, label, images, original_ima
       {['large', 'small'].includes(size) && <Frame
         {...frame_of('Input', 'in', images.input)}
         sensor={sensor.input}
-        beside
+        beside={!!original && !withoutReference}
         card_props={{ ...card_props, output_ref: undefined, labels: { ...card_props.labels, new: 'Input' } }}
         after={<span className="qa-sim-folds">
           {size === 'large' ? resize('small', 'left', 'Make the input small') : <>
