@@ -4,7 +4,7 @@
  */
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
-import { BlockList, column_of, cut_middle } from '../BlockList';
+import { BlockList, column_of, cut_middle, thin_row } from '../BlockList';
 
 const at = (path, more) => ({ path, id: path.join('/'), name: path.at(-1), enabled: true, inputs: [{ name: 'main' }], outputs: [{ name: 'main' }], bypass: `${path.at(-1)}.bypass`, ...more });
 const blocks = [at(['sensor']), at(['FE', 'denoise']), at(['FE', 'sharpen']), at(['color'])];
@@ -108,11 +108,22 @@ describe('many streams', () => {
   });
 
   it('keeps one column when all the names are long', () => {
-    expect(column_of({ a: 60, b: 150 })).toEqual({ column: 60, line: 150 });
-    expect(column_of({ a: 130, b: 500 })).toEqual({ column: 500, line: 220 });
-    // whole names ask for all their room
-    expect(column_of({ a: 60, b: 500 }, true)).toEqual({ column: 60, line: 500 });
-    expect(column_of({})).toEqual({ column: 0, line: 0 });
+    expect(column_of({ a: 60, b: 150 })).toEqual({ column: 60, longest: 150 });
+    expect(column_of({ a: 130, b: 500 })).toEqual({ column: 500, longest: 500 });
+    expect(column_of({})).toEqual({ column: 0, longest: 0 });
+  });
+
+  it('has thin rows with the streams that fit, and says how many more', async () => {
+    const names = count => Array.from({ length: count }, (_, i) => ({ name: `s${i}` }));
+    const onSelect = vi.fn();
+    // a line of 400px, 60 for each
+    render(<BlockList blocks={[{ id: 'a', path: ['a'], name: 'a', enabled: true, inputs: names(2), outputs: names(10) }]} has_streams is_thin selected={-1} onSelect={onSelect} edited_blocks={new Set()}/>);
+    await act(async () => {});
+    expect(document.querySelectorAll('tbody [data-side="outputs"] .qa-sim-stream')).toHaveLength(7);
+    fireEvent.click(button('4 more: s6, s7, s8, s9'));
+    expect(onSelect).toHaveBeenCalledWith(0);
+    expect(thin_row(400, 60, 6)).toEqual({ shown: 6, has_more: false });
+    expect(thin_row(50, 60, 6)).toEqual({ shown: 1, has_more: true });
   });
 
   it('cuts names in their middle: their end tells them apart', () => {
@@ -120,5 +131,8 @@ describe('many streams', () => {
     expect(cut_middle('luma', 4, measure)).toBe('luma');
     expect(cut_middle('chroma_subsampled_level_1', 16, measure)).toBe('chroma_s…level_1');
     expect(cut_middle('chroma_u', 7, measure)).toBe('chro…_u');
+    // with little room, both ends give way
+    expect(cut_middle('chroma_subsampled_level_1', 7, measure)).toBe('chr…l_1');
+    expect(cut_middle('rgb', 1, measure)).toBe('r…b');
   });
 });

@@ -1040,9 +1040,10 @@ export const Arrow = ({ to }) => <svg width="9" height="7" viewBox="0 0 9 7" sha
   <path fill="currentColor" d="M0 3h9v1h-9zM5 0h1v1h-1zM6 1h1v1h-1zM7 2h1v1h-1zM7 4h1v1h-1zM6 5h1v1h-1zM5 6h1v1h-1z"/>
 </svg>;
 
-// To make columns as wide as what's in them, like the pointer between two columns of a spreadsheet
-export const Widen = () => <svg width="13" height="7" viewBox="0 0 13 7" shapeRendering="crispEdges" aria-hidden>
-  <path fill="currentColor" d="M0 0h1v7h-1zM12 0h1v7h-1zM2 3h9v1h-9zM3 2h1v3h-1zM4 1h1v1h-1zM4 5h1v1h-1zM9 2h1v3h-1zM8 1h1v1h-1zM8 5h1v1h-1z"/>
+// The rows of a list, like the cells of a spreadsheet: names go on to the next line, or stop at the cell's end
+const cells = { wrap: 'M2 1h6v1h-6zM8 2h1v3h-1zM4 4h4v1h-4zM5 3h1v3h-1zM3 4h1v1h-1z', clip: 'M1 3h6v1h-6z' };
+export const Cell = ({ name }) => <svg width="11" height="7" viewBox="0 0 11 7" shapeRendering="crispEdges" aria-hidden>
+  <path fill="currentColor" d={`M0 0h1v7h-1zM10 0h1v7h-1z${cells[name]}`}/>
 </svg>;
 
 const menu = 'html[data-sim-palette]:not(.bp6-dark) #qa-sider';

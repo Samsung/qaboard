@@ -376,14 +376,14 @@ describe('SimulationView', () => {
     expect(screen.getByRole('region', { name: 'Input of original' })).toBeInTheDocument();
   });
 
-  it('shows the whole names of the streams', async () => {
+  it('has thin rows, or shows everything', async () => {
     show(commit_with());
-    const names = await screen.findByRole('button', { name: 'Whole stream names' });
-    fireEvent.click(names);
-    expect(names).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('table', { name: 'Blocks' })).toHaveAttribute('data-full');
-    fireEvent.click(names);
-    expect(screen.getByRole('table', { name: 'Blocks' })).not.toHaveAttribute('data-full');
+    const table = await screen.findByRole('table', { name: 'Blocks' });
+    expect(table).not.toHaveAttribute('data-thin');
+    fireEvent.click(screen.getByRole('button', { name: 'Thin rows' }));
+    expect(table).toHaveAttribute('data-thin');
+    fireEvent.click(screen.getByRole('button', { name: 'Show everything' }));
+    expect(table).not.toHaveAttribute('data-thin');
   });
 
   it('keeps the output alone while the tools are the input\'s', async () => {

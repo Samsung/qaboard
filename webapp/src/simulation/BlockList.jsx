@@ -2,6 +2,7 @@
 // without a graph, from two marks (simulation.css):
 // - `data-link="from"`: the outputs that feed the block selected, always shown
 // - `data-pointed`: both ends of the stream under the pointer, in any row
+// Rows are thin, one line each with what fits in it, or show everything (`is_thin`), like the cells of a spreadsheet.
 // On the left, signs in columns: the block after which runs stop, like a breakpoint, those they bypass, and the + and - of
 // sub-chains. The rows of those that don't run are shaded.
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
@@ -27,6 +28,12 @@ const Stream = ({ stream, link, is_pointed, is_long, shown, onHover, onSelect })
 >
   {shown}
 </button>;
+
+// On a thin row, what stands for the streams that don't fit: marked like them
+const More = ({ streams, is_from, is_pointed, onSelect }) => {
+  const names = streams.map(name_of).join(', ');
+  return <button type="button" tabIndex={-1} className="qa-sim-stream qa-sim-more" data-link={is_from ? 'from' : undefined} data-pointed={is_pointed || undefined} title={names} aria-label={`${streams.length} more: ${names}`} onClick={onSelect}>+{streams.length}</button>;
+};
 
 // (over the button that covers the row, like Stream. With Tab, only those of the block selected)
 const Switch = ({ sign, on, label, title, is_selected, onClick }) => <button
@@ -57,21 +64,38 @@ const tight_frame = 8;
 // A name wider than this is on a line of its own: it doesn't make all the columns wide
 const widest_column = 110;
 
-/** The width of a side's columns, from its names' `widths` ({name: px}), and how wide a line it would like for its long names: all of it with `is_full` */
-export const column_of = (widths, is_full) => {
+// ("+8", on a thin row)
+const more_width = 30;
+// (on a thin row names are cut rather than left out: columns can be this narrow)
+const thin_column = 56;
+
+/** The width of a side's columns, from its names' `widths` ({name: px}), and of its longest name */
+export const column_of = widths => {
   const all = Object.values(widths);
   const short = all.filter(width => width <= widest_column);
   const longest = Math.max(0, ...all);
-  return { column: short.length ? Math.max(...short) : longest, line: is_full ? longest : Math.min(longest, 2 * widest_column) };
+  return { column: short.length ? Math.max(...short) : longest, longest };
+};
+
+/** Thin rows: how many streams each shows, at least one, when the longest has `most`, and if some need a "+8" */
+export const thin_row = (room, column, most) => {
+  const fit = Math.max(1, Math.floor(room / column) || 1);
+  return most <= fit ? { shown: fit, has_more: false } : { shown: Math.max(1, Math.floor((room - more_width) / column)), has_more: true };
 };
 
 /** A name cut in its middle to fit: names often differ by their end (level_0, level_1) */
 export const cut_middle = (name, width, measure) => {
   if (measure(name) <= width) return name;
-  const end = name.slice(-Math.min(7, Math.floor(name.length / 3)));
-  let start = name.length - end.length;
-  while (start > 1 && measure(`${name.slice(0, start)}…${end}`) > width) start -= 1;
-  return `${name.slice(0, start)}…${end}`;
+  let end = Math.min(7, Math.floor(name.length / 3));
+  let start = name.length - end;
+  const cut = () => `${name.slice(0, start)}…${name.slice(name.length - end)}`;
+  while (start + end > 2 && measure(cut()) > width) {
+    // (the start gives way first, but keeps as much as the end when there's little room)
+    if (start > Math.max(2, end)) start -= 1;
+    else if (end > 1) end -= 1;
+    else start -= 1;
+  }
+  return cut();
 };
 let context;
 const text_width = font => {
@@ -92,7 +116,7 @@ const Widths = ({ rows, signs, has_streams, measured }) => {
     {signs > 0 && <td className="qa-sim-gutter">{null}</td>}
     <td className="qa-sim-block" colSpan={2}>{rows.map(row => <div key={row.id ?? row.block.id} style={{ '--depth': row.depth }}>
       <span className="qa-sim-number">{row.number}</span>
-      <span>{row.group ?? row.block.name}</span>
+      <span className="qa-sim-name">{row.group ?? row.block.name}</span>
       <span className="qa-sim-star"/>
     </div>)}</td>
     {has_streams && <><td>{streams_of('inputs')}{room_of('inputs')}</td><td data-side="outputs">{streams_of('outputs')}{room_of('outputs')}</td></>}
@@ -100,8 +124,8 @@ const Widths = ({ rows, signs, has_streams, measured }) => {
 };
 
 /** `blocks`: from blocks_of_run(). `selected`: an index, -1 for none, `onSelect(index or null)`. `onStop(block or null)`, when runs can stop after a block. `onBypass(blocks, on)`.
- * `onNeed(px)`: how wide the list would like to be. `is_full`: the streams' names are never cut, on two lines if need be */
-export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_blocks, onStop, onBypass, onNeed, is_full }) => {
+ * `onNeed(px)`: how wide the list would like to be. `is_thin`: one line for each row, else all the names, whole, on two lines if need be */
+export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_blocks, onStop, onBypass, onNeed, is_thin }) => {
   const has_bypass = blocks.some(block => block.bypass);
   const rows = useMemo(() => rows_from(blocks), [blocks]);
   const has_chains = rows.some(row => row.group);
@@ -121,22 +145,46 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
     return undefined;
   };
   // (the streams of a sub-chain say which of its blocks reads or writes them)
-  const streams_of = (index, side, streams) => (streams ?? []).map(stream => {
-    const end = { index: stream.index ?? index, side, name: stream.name };
-    const name = name_of(stream);
+  const streams_of = (index, side, streams) => {
+    if (!streams?.length) return <div className="qa-sim-streams"/>;
     const part = side === 'in' ? 'inputs' : 'outputs';
-    const is_long = widths[part][name] > columns[part].column;
-    // (only the names wider than the whole line are cut: columns are as wide as the others)
-    const shown = !is_full && widths[part][name] > rooms[part] ? cut_middle(name, rooms[part] - gap - (is_tight ? tight_frame : frame), text_width(font)) : name;
-    return <Stream key={stream.name} {...{ stream, is_long, shown }} link={link_of(end)} is_pointed={!!hovered && (ends.has(end_key(end)) || end_key(end) === end_key(hovered))} onHover={on => setHovered(on ? end : null)} onSelect={() => onSelect(end.index)}/>;
-  });
+    const { column } = columns[part];
+    const ends_of = streams.map(stream => ({ index: stream.index ?? index, side, name: stream.name }));
+    const is_pointed = end => !!hovered && (ends.has(end_key(end)) || end_key(end) === end_key(hovered));
+    const row = is_thin ? thin_row(rooms[part], Math.min(column, thin_column), most_of(part)) : null;
+    // (one that has them all doesn't need the "+8")
+    const fits_all = row && streams.length <= Math.floor(rooms[part] / Math.min(column, thin_column));
+    const count = row ? (fits_all && streams.length > row.shown ? streams.length : row.shown) : streams.length;
+    const rest = streams.slice(count);
+    // (with room for one only, it has the line when nothing else needs it)
+    const for_more = row?.has_more && !(fits_all && count > row.shown) && (rest.length > 0 || count > 1) ? more_width : 0;
+    const room = row && (rooms[part] - for_more) / count - gap - (is_tight ? tight_frame : frame);
+    return <div className="qa-sim-streams" style={row ? { gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))${for_more ? ` ${more_width}px` : ''}` } : undefined}>
+      {streams.slice(0, count).map((stream, i) => {
+        const end = ends_of[i];
+        const name = name_of(stream);
+        return <Stream
+          key={stream.name}
+          stream={stream}
+          is_long={!row && widths[part][name] > column}
+          shown={row && Number.isFinite(room) ? cut_middle(name, room, text_width(font)) : name}
+          link={link_of(end)}
+          is_pointed={is_pointed(end)}
+          onHover={on => setHovered(on ? end : null)}
+          onSelect={() => onSelect(end.index)}
+        />;
+      })}
+      {rest.length > 0 && <More streams={rest} is_from={ends_of.slice(count).some(end => link_of(end) === 'from')} is_pointed={ends_of.slice(count).some(is_pointed)} onSelect={() => onSelect(ends_of[count].index)}/>}
+    </div>;
+  };
   const body = useRef(null);
   const table = useRef(null);
   // by side: the names' widths, and the room of a line
   const [widths, setWidths] = useState({ inputs: {}, outputs: {} });
   const [rooms, setRooms] = useState({ inputs: Infinity, outputs: Infinity });
   const [font, setFont] = useState('');
-  const columns = { inputs: column_of(widths.inputs, is_full), outputs: column_of(widths.outputs, is_full) };
+  const columns = { inputs: column_of(widths.inputs), outputs: column_of(widths.outputs) };
+  const most_of = side => Math.max(0, ...rows.map(row => streams_in(row, side).length));
   const is_tight = ['inputs', 'outputs'].some(side => columns[side].column > rooms[side]);
   const [observer] = useState(() => typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(entries => {
     for (const { target } of entries) {
@@ -154,7 +202,7 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
     observer.observe(element);
     return () => observer.unobserve(element);
   };
-  const need_of = side => around + Math.max(columns[side].line, wanted_columns(Math.max(...rows.map(row => streams_in(row, side).length))) * columns[side].column);
+  const need_of = side => around + Math.max(is_thin ? 0 : columns[side].longest, wanted_columns(most_of(side)) * columns[side].column);
   const [need_in, need_out] = has_streams ? [need_of('inputs'), need_of('outputs') + scrollbar] : [0, 0];
   const askRoom = useEffectEvent(() => {
     const first = table.current.querySelector('th:nth-last-child(2)');
@@ -192,13 +240,13 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
       <td className="qa-sim-block" colSpan={2} style={{ '--depth': depth }}><div>
         <span className="qa-sim-number">{number}</span>
         {/* it covers the row (simulation.css): a click anywhere selects the block, or opens and closes the sub-chain */}
-        <button type="button" className="qa-sim-name" title={off || undefined} onClick={on.onClick} onKeyDown={onKeyDown} {...on.button}>{name}</button>
+        <button type="button" className="qa-sim-name" title={off || (is_thin ? name : undefined)} onClick={on.onClick} onKeyDown={onKeyDown} {...on.button}>{name}</button>
         {/* (its room is always there: the columns don't move when people change something) */}
         <span className="qa-sim-star">{edited && <span role="img" aria-label="Changed" title="You changed its parameters"><Star/></span>}</span>
       </div></td>
       {has_streams && <>
-        <td><div className="qa-sim-streams">{streams_of(index, 'in', inputs)}</div></td>
-        <td data-side="outputs"><div className="qa-sim-streams">{streams_of(index, 'out', outputs)}</div></td>
+        <td>{streams_of(index, 'in', inputs)}</td>
+        <td data-side="outputs">{streams_of(index, 'out', outputs)}</td>
       </>}
     </tr>;
   };
@@ -233,7 +281,7 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
     });
   };
 
-  return <table className="qa-sim-blocks" aria-label="Blocks" data-tight={is_tight || undefined} data-full={is_full || undefined} ref={table} style={{ '--signs': signs, '--in': `${columns.inputs.column}px`, '--out': `${columns.outputs.column}px`, '--in-part': `${100 * need_in / (need_in + need_out || 1)}%` }}>
+  return <table className="qa-sim-blocks" aria-label="Blocks" data-tight={is_tight || undefined} data-thin={is_thin || undefined} ref={table} style={{ '--signs': signs, '--in': `${columns.inputs.column}px`, '--out': `${columns.outputs.column}px`, '--in-part': `${100 * need_in / (need_in + need_out || 1)}%` }}>
     <thead><tr>
       {signs > 0 && <th scope="col" className="qa-sim-gutter" aria-label="Stop, bypass, open or close"><div>
         {onStop && <span className="qa-sim-sign" data-sign="stop" title="Where the run stops"><PixelSign name="stop"/></span>}

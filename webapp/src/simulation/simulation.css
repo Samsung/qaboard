@@ -218,12 +218,15 @@ html[data-sim-palette] :is(.qa-sim, .bp6-popover, .qiv) .bp6-icon-tick > svg { w
 .qa-sim-blocks tbody td.qa-sim-block { height: 24px; }
 .qa-sim-block > div { display: flex; height: 100%; padding-right: 5px; }
 /* (on the line of the streams' names) */
-.qa-sim-block > div > :is(.qa-sim-name, .qa-sim-star) { height: 22px; line-height: 22px; margin-top: 1px; }
+.qa-sim-block > div > .qa-sim-star { height: 22px; margin-top: 1px; }
+/* (one long name takes no room from the streams) */
+.qa-sim-block > div > .qa-sim-name { align-self: flex-start; box-sizing: border-box; max-width: 100px; min-height: 22px; margin-top: 1px; padding: 3px 0; line-height: 16px; text-align: left; }
+.qa-sim-widths .qa-sim-name { overflow: hidden; }
 /* the blocks of a sub-chain step in by the width of a number */
 .qa-sim-block .qa-sim-number { flex: none; box-sizing: border-box; min-width: var(--number); margin: 0 5px -1px calc(var(--number) * var(--depth)); padding: 0 2px; line-height: 23px; text-align: center; font-variant-numeric: tabular-nums; border-right: 1px solid var(--sim-line); }
 tr:not([data-depth="0"]) > .qa-sim-block .qa-sim-number { border-left: 1px solid var(--sim-line); }
 .qa-sim-blocks tr[data-block] { position: relative; cursor: pointer; }
-.qa-sim-blocks button.qa-sim-name { padding: 0; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.qa-sim-blocks button.qa-sim-name { font-family: inherit; font-size: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 .qa-sim-blocks button.qa-sim-name::after { content: ""; position: absolute; inset: 0; }
 /* (the block with the focus is the one selected; a sub-chain isn't) */
 .qa-sim-blocks tr:not([data-selected]):has(.qa-sim-name:focus-visible) { background-color: var(--sim-tint); }
@@ -265,8 +268,10 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 [data-side="outputs"] > .qa-sim-streams { grid-template-columns: repeat(auto-fill, minmax(min(var(--out), 100%), 1fr)); }
 .qa-sim-streams > .qa-sim-stream { min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; }
 .qa-sim-blocks[data-tight] tbody .qa-sim-stream { padding: 0 3px; }
-/* with whole names, those longer than the window has room for go on */
-.qa-sim-blocks[data-full] tbody .qa-sim-stream { white-space: normal; overflow-wrap: anywhere; }
+/* names longer than the window has room for go on, but not on thin rows */
+.qa-sim-blocks:not([data-thin]) tbody :is(.qa-sim-stream, .qa-sim-name) { white-space: normal; overflow-wrap: anywhere; }
+.qa-sim-blocks[data-thin] tbody .qa-sim-name { overflow: hidden; text-overflow: ellipsis; }
+.qa-sim-blocks .qa-sim-more { padding: 0 !important; text-align: center; }
 /* a long name has the whole line */
 .qa-sim-streams > .qa-sim-stream[data-long] { grid-column: 1 / -1; }
 /* each stream has a light round frame, a shade of its row's text */
@@ -605,7 +610,10 @@ html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim .qiv-fields dd { border-right
 .qa-sim-take-out { display: flex; padding: 3px 6px; color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); cursor: pointer; }
 .qa-sim-take-out:hover { background: var(--sim-caption-end); }
 .qa-sim-take-out:active { box-shadow: var(--sim-sunken); }
-.qa-sim-take-out[aria-pressed="true"] { background: var(--sim-tint); box-shadow: var(--sim-sunken); }
+/* (a pair as high as the arrows) */
+.qa-sim-take-outs .qa-sim-pair { width: 50px; height: 15px; }
+.qa-sim-take-outs .qa-sim-pair::before { width: 26px; }
+.qa-sim-take-outs .qa-sim-pair:has(> :last-child[aria-pressed="true"])::before { left: 23px; }
 .qa-sim-images-out { flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; padding: 10px 6px; writing-mode: vertical-rl; font: var(--sim-size)/16px var(--sim-font); color: var(--sim-text); background: var(--sim-face); cursor: pointer; }
 /* a window closed to a strip: its caption, on its side */
 .qa-sim-panels > [hidden] { display: none; }
