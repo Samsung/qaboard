@@ -490,7 +490,9 @@ export const ImageViewer = ({
   // in full screen, only the viewer shows: its tools are around the images
   const out = fullscreen ? null : outside;
   const min_gap = out?.gap ?? GAP;
-  const can_fullscreen = typeof document !== 'undefined' && !!document.fullscreenEnabled;
+  // an app whose tools are elsewhere can put its own page in full screen, with them
+  const app_screen = outside?.fullScreen;
+  const can_fullscreen = !!app_screen || (typeof document !== 'undefined' && !!document.fullscreenEnabled);
   // On touch screens, one finger scrolls the page, two move the images; in full screen, one moves them
   const [touch_first] = useState(touchFirst);
   const cooperative = touch_first && !fullscreen;
@@ -912,7 +914,8 @@ export const ImageViewer = ({
   const levels_state = summarizeStates(['a', 'b'].filter(levels).map(name => levels_states[name]));
 
   const toggleFullscreen = () => {
-    if (document.fullscreenElement === root.current) document.exitFullscreen?.();
+    if (app_screen) app_screen.onChange(!app_screen.on)?.catch(error => notify(`Can't go full screen: ${error.message}`));
+    else if (document.fullscreenElement === root.current) document.exitFullscreen?.();
     else root.current?.requestFullscreen?.().catch(error => notify(`Can't go full screen: ${error.message}`));
   };
   // The values on the pixels: p hides them, and shows those shown before
@@ -1483,7 +1486,8 @@ export const ImageViewer = ({
   const fullscreen_button = <Button
         icon={fullscreen ? 'minimize' : 'fullscreen'}
         text={caption('Full screen')}
-        title={fullscreen ? 'Exit full screen (f or Esc)' : 'Full screen (f)'}
+        title={fullscreen || app_screen?.on ? 'Exit full screen (f or Esc)' : 'Full screen (f)'}
+        active={!!app_screen?.on}
         onClick={toggleFullscreen}
       />;
   // an app's element, with the viewer's styles

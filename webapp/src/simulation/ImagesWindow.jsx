@@ -31,13 +31,28 @@ export const ImagesWindow = ({ id, project, commit, config, palette, look }) => 
     return () => observer.disconnect();
   }, [title]);
 
-  return <ImagesPage {...{ view, project, commit, config, palette, look, onControlsChange }} testid="simulation-images-window">
+  const fullScreen = usePageFullScreen();
+
+  return <ImagesPage {...{ view, project, commit, config, palette, look, onControlsChange, fullScreen }} testid="simulation-images-window">
     <Button size="small" variant="minimal" icon="import" text="Put back" title="Close this window: the images go back in the simulation" onClick={() => window.close()}/>
   </ImagesPage>;
 };
 
-/** The images over the whole page: of their own window, or of the simulation (their full screen). `children`: the button that leaves them */
-export const ImagesPage = ({ view, project, commit, config, palette, look, onControlsChange, testid, children }) => {
+// The window as large as the screen, as it is: all its images with their tools
+const usePageFullScreen = () => {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const onScreenChange = () => setOn(document.fullscreenElement === document.documentElement);
+    document.addEventListener('fullscreenchange', onScreenChange);
+    return () => document.removeEventListener('fullscreenchange', onScreenChange);
+  }, []);
+  return useMemo(() => document.fullscreenEnabled ? {
+    on, onChange: shows => shows ? document.documentElement.requestFullscreen() : document.exitFullscreen(),
+  } : undefined, [on]);
+};
+
+/** The images over the whole page: of their own window, or of the simulation (their full screen). `children`: the button that leaves them. `fullScreen`: what the tools' button does, see the viewer's `outside` */
+export const ImagesPage = ({ view, project, commit, config, palette, look, onControlsChange, fullScreen, testid, children }) => {
   // the page behind is there for its data only
   useEffect(() => {
     const page = document.documentElement;
@@ -57,7 +72,7 @@ export const ImagesPage = ({ view, project, commit, config, palette, look, onCon
     {!view ? <div className="qa-sim-sheet qa-sim-note"><Spinner size={16} style={{ display: 'inline-flex', marginRight: 8 }}/>Waiting for the simulation…</div>
       : view.output.is_pending || !has_files(view)
         ? <div className="qa-sim-sheet"><StreamsOf {...{ view, project, commit, config, palette, onControlsChange }}/></div>
-        : <Images {...view} {...{ project, commit, palette, onControlsChange }}/>}
+        : <Images {...view} {...{ project, commit, palette, onControlsChange, fullScreen }}/>}
   </div>;
 };
 
@@ -147,7 +162,7 @@ const useOutputAlone = () => {
   return { withoutReference, onWithoutReferenceChange };
 };
 
-const Images = ({ project, commit, output, original, label, images, original_images, palette, controls, onControlsChange }) => {
+const Images = ({ project, commit, output, original, label, images, original_images, palette, controls, onControlsChange, fullScreen }) => {
   const card_props = useCardProps({ project, commit, output, original, label, palette, controls, onControlsChange });
   const saved_size = usePrefsStore(state => state.simulationInput);
   const setSize = usePrefsStore(state => state.setSimulationInput);
@@ -164,7 +179,7 @@ const Images = ({ project, commit, output, original, label, images, original_ima
   const onOutputSize = useMemo(() => (_, height) => setOutputHeight(height), []);
   // under the images: the regions of interest, or the analysis
   const [showRegions, onShowRegionsChange] = useState(false);
-  const outside = useMemo(() => ({ tools, values, analysis, icons, showAnalysis, onShowAnalysisChange, showRegions, onShowRegionsChange, withoutReference, onWithoutReferenceChange }), [tools, values, analysis, showAnalysis, onShowAnalysisChange, showRegions, withoutReference, onWithoutReferenceChange]);
+  const outside = useMemo(() => ({ tools, values, analysis, icons, showAnalysis, onShowAnalysisChange, showRegions, onShowRegionsChange, withoutReference, onWithoutReferenceChange, fullScreen }), [tools, values, analysis, showAnalysis, onShowAnalysisChange, showRegions, withoutReference, onWithoutReferenceChange, fullScreen]);
   const size = !images.input ? 'none' : ['small', 'closed'].includes(saved_size) ? saved_size : 'large';
   const selected = selection === 'in' && ['large', 'small'].includes(size) ? 'in' : 'out';
   const frame_of = (title, side, image) => ({ title, name: label, image, selected: selected === side, onSelect: () => setSelection(side), outside });
@@ -225,7 +240,7 @@ const Images = ({ project, commit, output, original, label, images, original_ima
  * The same in the simulation, where there is little room: the input is over the output and folds in its title, the tools are
  * in a window at the right of the simulation (`tools`: its element), and the analysis opens under the output, in the place of the input.
  */
-export const PanelImages = ({ tools, project, commit, output, original, label, images, original_images, palette, controls, onControlsChange }) => {
+export const PanelImages = ({ tools, project, commit, output, original, label, images, original_images, palette, controls, onControlsChange, fullScreen }) => {
   const card_props = useCardProps({ project, commit, output, original, label, palette, controls, onControlsChange });
   const shows_input = usePrefsStore(state => state.simulationPanelInput);
   const setShowsInput = usePrefsStore(state => state.setSimulationPanelInput);
@@ -250,9 +265,9 @@ export const PanelImages = ({ tools, project, commit, output, original, label, i
       tools, values, analysis, icons,
       showAnalysis, onShowAnalysisChange: shows => { setShowAnalysis(shows); opens(shows, showRegions); },
       showRegions, onShowRegionsChange: shows => { setShowRegions(shows); opens(shows, showAnalysis); },
-      withoutReference, onWithoutReferenceChange,
+      withoutReference, onWithoutReferenceChange, fullScreen,
     };
-  }, [tools, values, analysis, showAnalysis, showRegions, has_panel, selected, withoutReference, onWithoutReferenceChange]);
+  }, [tools, values, analysis, showAnalysis, showRegions, has_panel, selected, withoutReference, onWithoutReferenceChange, fullScreen]);
   const toggleInput = () => {
     setShowsInput(!input_open);
     setFolded(false);

@@ -449,9 +449,10 @@ export interface ImageViewerProps {
 
   /**
    * Elements of the app where the viewer puts its tools (in groups, with captions), the values under the pointer and the analysis
-   * panel, instead of around its images, e.g. one toolbar for the viewer selected. null: they don't show. Not in full screen
+   * panel, instead of around its images, e.g. one toolbar for the viewer selected. null: they don't show. Not in the viewer's own full
+   * screen: with `fullScreen`, the app's page goes full screen instead
    */
-  outside?: { tools: Element | null; values: Element | null; analysis: Element | null; icons?: Record<string, ReactNode>; gap?: number; evenly?: boolean; tileColors?: { color: string; textColor: string }[]; onStageSize?: (width: number, height: number) => void; showRegions?: false | 'presets' | 'differences'; onShowRegionsChange?: (show: false | 'presets' | 'differences') => void } | null;
+  outside?: { tools: Element | null; values: Element | null; analysis: Element | null; icons?: Record<string, ReactNode>; gap?: number; evenly?: boolean; tileColors?: { color: string; textColor: string }[]; onStageSize?: (width: number, height: number) => void; showRegions?: false | 'presets' | 'differences'; onShowRegionsChange?: (show: false | 'presets' | 'differences') => void; fullScreen?: { on: boolean; onChange: (on: boolean) => Promise<void> | void } } | null;
 
   /** Other images users can compare the image with instead of the reference, e.g. its ground truth: picked in the "vs" menu */
   compareWith?: CompareWithItem[];
