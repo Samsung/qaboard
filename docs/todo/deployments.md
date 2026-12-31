@@ -49,6 +49,12 @@ triggers on a site's project names, paths or files), but could become settings.
   shared storage (`storage.shared_folders` off), dropping the capabilities it doesn't use in compose and the chart.
   [M, behaviour]
 
+- **The backend's image has the tests' dependencies** (moto, cfn-lint, sympy, pytest...): 200 MB of its 1.8 GB, because CI runs the
+  tests in the image it ships. Without them (`uv sync --no-dev`), CI needs a `test` stage made from `production`: the tests then run in
+  another image than the one deployed, with the same layers below. [S]
+- **The chart asks for 4 GiB per backend replica** (`backend.resources.requests`): 8 processes and the jobs worker take 0.9 GB, before
+  they decode images. 2 GiB would do, except on servers where people look at many big images at once. [S, behaviour]
+
 ## To check
 
 ### Deployments

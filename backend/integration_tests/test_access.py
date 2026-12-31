@@ -412,6 +412,41 @@ def test_files_of_private_projects(team, client):
   assert client.get(f'/api/v1/files/authorize?path={path}', headers=bearer(token)).status_code == 403
 
 
+def test_folders_of_projects(app):
+  """The map of who reads which folder is made from a few values of the projects' data: the same as from whole projects"""
+  from backend.database import db_session
+  from backend.models import Project
+  from backend.api.files import invalidate_project_dirs, project_dirs, normalize, USER_PLACEHOLDER
+  configurations = {
+    'nothing': {},
+    'no-storage': {"qatools_config": {"project": {}}},
+    'text': {"qatools_config": {"storage": "/s1", "project": {}}},
+    'folders': {"git": {"path_with_namespace": "dirs/folders"}, "qatools_config": {"storage": {"outputs": "/s2/{user}", "artifacts": "/s3"}}},
+    'folders/sub': {"git": {"path_with_namespace": "dirs/folders"}, "qatools_config": {"storage": {"outputs": "/s2/{user}", "artifacts": "/s3"}}},
+    'old-name': {"qatools_config": {"storage": "/s4", "ci_root": "/s5"}},
+    'only-old-name': {"qatools_config": {"ci_root": "/s5"}},
+    'empty-old-name': {"qatools_config": {"storage": "/s4", "ci_root": None}},
+    'upload': {"git": None, "qatools_config": {"storage": "upload"}},
+    'relative': {"qatools_config": {"storage": "results"}},
+    'outside': {"git": {"path_with_namespace": "../secret"}, "qatools_config": {"storage": "/s6"}},
+  }
+  try:
+    db_session.add_all([Project(id=f"dirs/{name}", data=data) for name, data in configurations.items()])
+    db_session.commit()
+    expected = {}
+    for project in Project.query.all():
+      roots = project.storage_roots(user_name=USER_PLACEHOLDER)
+      for kind in ('outputs', 'artifacts'):
+        expected.setdefault(normalize(str(roots[kind])), set()).add(project.id)
+    invalidate_project_dirs()
+    assert project_dirs() == expected
+    assert expected['/s2/{user}/dirs/folders'] == {'dirs/folders', 'dirs/folders/sub'}
+  finally:
+    Project.query.filter(Project.id.startswith('dirs/')).delete(synchronize_session=False)
+    db_session.commit()
+    invalidate_project_dirs()
+
+
 def test_groups_from_sign_in_claims(team, make_client):
   root = team['root']
   group = root.post('/api/v1/admin/groups', json={"name": "camera-team", "description": "The camera algorithms team"}).get_json()

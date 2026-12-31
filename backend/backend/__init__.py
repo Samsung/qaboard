@@ -198,3 +198,9 @@ try:
 except ImportError:
   pass
 
+if _in_uwsgi_master:
+  # The workers share the memory of what the master imported, until they write to it. The garbage collector writes to
+  # each object it looks at: its first full collection gave each worker its own copy, 60 MB. Frozen objects are left alone.
+  import gc
+  gc.collect()
+  gc.freeze()

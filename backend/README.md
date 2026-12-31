@@ -102,6 +102,7 @@ alembic --help
 `backend/benchmarks/bench_api.py` fills a throwaway Postgres with realistic data (800 projects, a project with 5000 commits x 3 batches x 200 outputs...)
 and times the endpoints behind the projects list, the lists of commits and the branch filter, with the number of SQL queries and the response sizes.
 Run it with `--backend` pointing to another checkout to compare versions. See the script's docstring.
+`backend/benchmarks/bench_memory.py` measures the memory of the server's processes on this data, with the real *uwsgi.ini*.
 
 ### Custom database config
 `services/db/qaboard.conf` holds the PostgreSQL settings that differ from the defaults (sized for a host with 8 cores and 31 GB of RAM, shared with other services).
