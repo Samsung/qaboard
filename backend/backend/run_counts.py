@@ -12,8 +12,13 @@ thousands, all over the table since runs of many batches come at once.
   all the time (jobs/worker.py). If it's down, counts are still right, and reads get slower as rows add up.
 - `fingerprint` sums a hash of each run whose metrics are aggregated (its id and its metrics): the aggregates kept in
   Redis are for a fingerprint (Batch._cached). It depends on the runs only, not on how they got there.
+- When a batch's runs started, for the Runs page (backend/runs_list.py): `first_started` and `last_started` bound it. They're
+  the least and the greatest of the batch's rows, and what a row says of its runs stays when they're deleted or start
+  again: all its runs started between them, but maybe none at them. `plain` counts the runs whose start is in the bounds and
+  that the counts say everything of (PLAIN). When a batch's `plain` isn't its `runs`, the bounds and the counts aren't
+  enough: read its runs. So it is for rows from before these columns, and those a server of the previous version summed.
 - `batch_run_counts_fill(after, until)` compares the counts of the batches with after < id <= until to their runs, and
-  adds what's missing. The migration c7e9a1b3d5f8 calls it for the runs from before. It repairs too, e.g. after someone
+  adds what's missing. The migrations c7e9a1b3d5f8 and 4b19e7d2a6c5 call it for the runs from before. It repairs too, e.g. after someone
   changed runs with triggers disabled: SELECT batch_run_counts_fill(0, (SELECT max(id) FROM batches)). It can run at
   any time: each batch's runs and counts are read in the same snapshot.
 
@@ -39,6 +44,18 @@ FINGERPRINT = f"CASE WHEN {AGGREGATED} THEN hashtextextended(r.id::text || ':' |
 
 COLUMNS = (*COUNTS, "fingerprint")
 
+# When a run started, for the Runs page. Without any date: it can be anywhere
+STARTED = "coalesce(r.started_at, r.queued_at, r.created_date"
+FIRST, LAST = f"min({STARTED}, '-infinity'))", f"max({STARTED}, 'infinity'))"
+# Runs that are pending, running, failed or valid, and only one of them (running is pending too). Not the iterations of
+# `qa optimize`, that the Runs page leaves out
+PLAIN = """(r.output_type IS DISTINCT FROM 'optim_iteration' AND r.is_pending IS NOT NULL AND r.is_failed IS NOT NULL
+      AND NOT (r.is_pending AND r.is_failed) AND (r.is_running IS NOT TRUE OR r.is_pending))"""
+# {column: how rows add up}
+BOUNDS = {"first_started": "min", "last_started": "max"}
+SUMMED = (*COLUMNS, "plain")
+ALL = (*SUMMED, *BOUNDS)
+
 # pg_advisory_xact_lock key: two fills at once would both add what's missing
 FILL_LOCK = 802_518
 
@@ -48,19 +65,32 @@ def _sums(sign: str = "1") -> str:
   return ", ".join([
     *(f"coalesce(sum({sign}) FILTER (WHERE {condition}), 0) AS {name}" for name, condition in COUNTS.items()),
     f"coalesce(sum({sign} * ({FINGERPRINT})::numeric), 0) AS fingerprint",
+    f"coalesce(sum({sign}) FILTER (WHERE {PLAIN}), 0) AS plain",
+    f"{FIRST} AS first_started",
+    f"{LAST} AS last_started",
   ])
 
 
-def sync_sql() -> str:
-  """The functions and triggers (CREATE OR REPLACE: run it again to update them)"""
-  columns = ", ".join(COLUMNS)
-  changed = " OR ".join(f"c.{name} <> 0" for name in COLUMNS)
-  read = "id, batch_id, is_pending, is_running, is_failed, deleted, missed, metrics"
+# What the rows of a batch say together
+SUM_ROWS = ", ".join([*(f"sum({name}) AS {name}" for name in SUMMED), *(f"{how}({name}) AS {name}" for name, how in BOUNDS.items())])
+
+
+def functions_sql() -> str:
+  """The functions (CREATE OR REPLACE: run it again to update them)"""
+  columns = ", ".join(ALL)
+  values = ", ".join(f"c.{name}" for name in ALL)
+  changed = " OR ".join(f"c.{name} <> 0" for name in SUMMED)
+  read = "id, batch_id, output_type, is_pending, is_running, is_failed, deleted, missed, metrics, started_at, queued_at, created_date"
+  # Runs that start again: the bounds have to follow, even when nothing we count changes
+  now, before = "FILTER (WHERE r.sign = 1)", "FILTER (WHERE r.sign = -1)"
+  moved = f"coalesce({FIRST} {now} < {FIRST} {before} OR {LAST} {now} > {LAST} {before}, false)"
   def add(rows, sign="1"):
     return f"""
     INSERT INTO batch_run_counts (batch_id, {columns})
-    SELECT c.* FROM (SELECT r.batch_id, {_sums(sign)} FROM {rows} r WHERE r.batch_id IS NOT NULL GROUP BY r.batch_id) c
-    WHERE {changed};"""
+    SELECT c.batch_id, {values} FROM (
+      SELECT r.batch_id, {_sums(sign)}, {moved if sign == "r.sign" else "false"} AS moved
+      FROM {rows} r WHERE r.batch_id IS NOT NULL GROUP BY r.batch_id
+    ) c WHERE c.moved OR {changed};"""
   return f"""
 CREATE OR REPLACE FUNCTION batch_run_counts_sync() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -77,17 +107,23 @@ DECLARE
 BEGIN
   PERFORM pg_advisory_xact_lock({FILL_LOCK});
   INSERT INTO batch_run_counts (batch_id, {columns})
-  SELECT c.* FROM (
-    SELECT batch_id, {", ".join(f"sum({name}) AS {name}" for name in COLUMNS)} FROM (
-      SELECT r.batch_id, {_sums()} FROM outputs r WHERE r.batch_id > after AND r.batch_id <= until GROUP BY r.batch_id
+  SELECT c.batch_id, {values} FROM (
+    SELECT batch_id, {SUM_ROWS}, coalesce(min(first_started) < min(known_first) OR max(last_started) > max(known_last), false) AS moved FROM (
+      SELECT r.batch_id, {_sums()}, NULL::timestamp AS known_first, NULL::timestamp AS known_last
+      FROM outputs r WHERE r.batch_id > after AND r.batch_id <= until GROUP BY r.batch_id
       UNION ALL
-      SELECT batch_id, {", ".join(f"-{name}" for name in COLUMNS)} FROM batch_run_counts WHERE batch_id > after AND batch_id <= until
+      SELECT batch_id, {", ".join(f"-{name}" for name in SUMMED)}, NULL, NULL, first_started, last_started
+      FROM batch_run_counts WHERE batch_id > after AND batch_id <= until
     ) known GROUP BY batch_id
-  ) c WHERE {changed};
+  ) c WHERE c.moved OR {changed};
   GET DIAGNOSTICS added = ROW_COUNT;
   RETURN added;
 END $$;
+"""
 
+
+# The triggers that call them
+TRIGGERS_SQL = """
 DROP TRIGGER IF EXISTS outputs_counts_inserted ON outputs;
 CREATE TRIGGER outputs_counts_inserted AFTER INSERT ON outputs
   REFERENCING NEW TABLE AS new_runs FOR EACH STATEMENT EXECUTE FUNCTION batch_run_counts_sync();
@@ -98,6 +134,10 @@ DROP TRIGGER IF EXISTS outputs_counts_deleted ON outputs;
 CREATE TRIGGER outputs_counts_deleted AFTER DELETE ON outputs
   REFERENCING OLD TABLE AS old_runs FOR EACH STATEMENT EXECUTE FUNCTION batch_run_counts_sync();
 """
+
+
+def sync_sql() -> str:
+  return functions_sql() + TRIGGERS_SQL
 
 
 READ_SQL = text(f"""
@@ -123,9 +163,9 @@ COMPACT_SQL = text(f"""
   ), gone AS (
     DELETE FROM batch_run_counts WHERE id IN (SELECT id FROM picked) RETURNING *
   ), added AS (
-    INSERT INTO batch_run_counts (batch_id, {", ".join(COLUMNS)})
-    SELECT c.* FROM (SELECT batch_id, {", ".join(f"sum({name}) AS {name}" for name in COLUMNS)} FROM gone GROUP BY batch_id) c
-    WHERE {" OR ".join(f"c.{name} <> 0" for name in COLUMNS)}
+    INSERT INTO batch_run_counts (batch_id, {", ".join(ALL)})
+    SELECT c.* FROM (SELECT batch_id, {SUM_ROWS} FROM gone GROUP BY batch_id) c
+    WHERE {" OR ".join(f"c.{name} <> 0" for name in SUMMED)}
   )
   SELECT count(*) FROM gone
 """)

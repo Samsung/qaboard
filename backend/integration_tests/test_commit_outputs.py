@@ -64,6 +64,44 @@ def test_commit_outputs_are_those_of_the_orm(client, monkeypatch, tmp_path):
   assert 'outputs' not in response.get_json()['batches']['default']
 
 
+def test_the_runs_page_has_those_of_the_orm(client, monkeypatch, tmp_path):
+  """/api/v1/runs reads rows too, with a number of queries that doesn't depend on the runs, nor on their batches"""
+  from sqlalchemy import event
+  from backend.database import engine, db_session
+  from backend.models import Output
+  send_runs(client, monkeypatch, tmp_path)
+  def runs(**query):
+    statements = []
+    listen = lambda conn, cursor, statement, *args: statements.append(statement)  # noqa: E731
+    db_session.remove()
+    event.listen(engine, 'before_cursor_execute', listen)
+    try:
+      response = client.get('/api/v1/runs', query_string={"project": PROJECT, "since_days": 90, **query})
+    finally:
+      event.remove(engine, 'before_cursor_execute', listen)
+    assert response.status_code == 200, response.get_data(as_text=True)
+    return response.get_json(), len(statements)
+  def expected():
+    db_session.remove()
+    return {o.id: {**o.to_dict(), "batch": {"id": o.batch.id, "public_id": o.batch.public_id, "label": o.batch.label, "experiment": o.batch.label, "origin": o.batch.origin, "user_name": o.batch.user_name},
+                   "commit": {"id": SHA, "branch": o.batch.ci_commit.branch, "message": o.batch.ci_commit.message, "committer_name": o.batch.ci_commit.committer_name,
+                              "authored_datetime": o.batch.ci_commit.authored_datetime.isoformat()}} for o in Output.query.all()}
+  few, queries = runs()
+  assert {run["id"]: run for run in few} == expected() and len(few) == 3
+  # without folders of their own, theirs depends on their batch, its commit and its project
+  for i in range(4):
+    assert send(client, 'output', batch_label=f'other-{i}', rel_input_path=f'inputs/{i}.txt').status_code == 200
+  with engine.begin() as connection:
+    connection.exec_driver_sql("UPDATE outputs SET output_dir_override = NULL")
+    connection.exec_driver_sql("UPDATE batches SET batch_dir_override = NULL")
+  many, more_queries = runs()
+  assert {run["id"]: run for run in many} == expected() and len(many) == 7
+  # the batches and the project, once each
+  assert more_queries <= queries + 2
+  found, _ = runs(q='inputs/b.txt')
+  assert [run["test_input_path"] for run in found] == ['inputs/b.txt']
+
+
 def test_commits_without_outputs_have_none(client):
   assert send(client, 'batch').status_code == 200
   response = client.get(f'/api/v1/commit/{SHA}?project={PROJECT}')

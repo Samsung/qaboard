@@ -118,6 +118,7 @@ def pytest_configure():
         setattr(models_mod, name, MagicMock())
     models_mod.batches_stats = MagicMock()
     models_mod.outputs_of_batches = MagicMock()
+    models_mod.outputs_by_id = MagicMock()
     models_mod.load_data = MagicMock(return_value={})
     models_mod.BatchNotification = MagicMock()
     models_mod.UsageEvent = MagicMock()
@@ -140,6 +141,8 @@ def pytest_configure():
     sa_orm.defer = MagicMock()
     if not hasattr(sa_orm, 'object_session'):
         sa_orm.object_session = MagicMock(return_value=None)
+    if not hasattr(sa_mod, 'select'):
+        sa_mod.select = MagicMock()
     if not hasattr(sa_mod, 'or_'):
         sa_mod.or_ = MagicMock()
     if not hasattr(sa_mod, 'insert'):

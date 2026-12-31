@@ -180,6 +180,12 @@ SELECT u.id, p.id, now() - random() * interval '100 days', 1 + (random() * 50)::
 
 -- What the storage is used for. Batches started by people too, not only the CI
 UPDATE batches SET user_id = 1 + (id % 200), user_name = 'user' || lpad((1 + id % 200)::text, 4, '0') WHERE origin = 'local';
+-- and started from QA-Board: a tuning, and what it asked for
+UPDATE batches b SET data = b.data || jsonb_build_object('submissions', (
+  SELECT jsonb_object_agg('s' || i, jsonb_build_object('id', 's' || i, 'created_at', to_char(b.created_date, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'user', b.user_name, 'status', 'done', 'runner', 'local',
+    'command', 'qa --label ' || b.label || ' batch ci', 'log_dir', '/mnt/qaboard/logs/' || b.id, 'request', jsonb_build_object('batch_label', b.label, 'selected_group', '["ci"]'::jsonb,
+    'tuning_search', jsonb_build_object('search_type', 'grid', 'parameter_search', (SELECT jsonb_object_agg('param' || k, '[1, 2, 3]'::jsonb) FROM generate_series(1, 20) k)))))
+  FROM generate_series(1, 1 + b.id % 3) i)) WHERE b.origin = 'local';
 INSERT INTO storage_usage (batch_id, user_name, project_id, ci_commit_id, hexsha, branch, batch_label, nb_runs, bytes, folder, deleted_runs, deleted_bytes, last_run_at, updated_at)
 SELECT b.id, u.name, c.project_id, c.id, c.hexsha, c.branch, b.label, 20, (random() * 1e10)::bigint, c.commit_dir_override || '/output/' || b.label, 3, 1000000, b.created_date, now()
 FROM batches b JOIN ci_commits c ON c.id = b.ci_commit_id, LATERAL (SELECT DISTINCT 'user' || lpad((1 + (b.id * k) % 200)::text, 4, '0') AS name FROM generate_series(1, 4) k) u;
@@ -249,8 +255,12 @@ def ids():
   found = {
     'sha': one("SELECT hexsha FROM ci_commits c WHERE project_id = :project AND EXISTS (SELECT 1 FROM batches b WHERE b.ci_commit_id = c.id) ORDER BY authored_datetime DESC LIMIT 1"),
     'output': one("SELECT max(id) FROM outputs"),
+    'runs': [str(id) for id in db_session.execute(text("""
+      SELECT o.id FROM outputs o JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id WHERE c.project_id = :project ORDER BY o.id DESC LIMIT 200"""), {'project': BIG_PROJECT}).scalars()],
+    'small_project': one("SELECT project_id FROM ci_commits WHERE project_id <> :project GROUP BY project_id ORDER BY count(*) DESC, project_id LIMIT 1"),
     'batch_label': 'default',
     'milestone': one("SELECT max(id) FROM milestones"),
+    'milestone_label': one("SELECT label FROM milestones WHERE shared AND project_id = :project ORDER BY created_at LIMIT 1"),
     'annotation': one("SELECT max(id) FROM annotations"),
     'job': one("SELECT max(job_id) FROM job_errors"),
   }
@@ -265,16 +275,35 @@ def cases():
   month = {'since': (now - datetime.timedelta(days=30)).date().isoformat(), 'until': now.date().isoformat()}
   sha, output = known['sha'], known['output']
   admin, developer = 'admin', 'developer'
-  # (name, who asks, path, parameters)
+  small = {'project': known['small_project']}
+  # (name, who asks, path, parameters). "POST /path" sends the parameters as JSON
   return [
     # a run's page, exploring runs
     ('output', developer, f'/api/v1/output/{output}', {}),
     ('runs: latest', developer, '/api/v1/runs', project),
     ('runs: sorted by a metric', developer, '/api/v1/runs', {**project, 'sort': '-metrics.psnr'}),
+    ('runs: sorted by duration', developer, '/api/v1/runs', {**project, 'sort': '-duration'}),
+    ('runs: oldest first', developer, '/api/v1/runs', {**project, 'sort': 'started'}),
+    ('runs: far', developer, '/api/v1/runs', {**project, 'offset': 50000}),
+    ('runs: failed', developer, '/api/v1/runs', {**project, 'status': 'failed'}),
+    ('runs: running', developer, '/api/v1/runs', {**project, 'status': 'running'}),
+    ('runs: local, and how many older', developer, '/api/v1/runs', {**project, 'origin': 'local', 'since_days': 7}),
+    ('runs: of someone', developer, '/api/v1/runs', {**project, 'user': 'user0007'}),
+    ('runs: of an experiment', developer, '/api/v1/runs', {**project, 'experiment': 'tuning-hdr-1'}),
+    ('runs: text nothing has', developer, '/api/v1/runs', {**project, 'q': 'nothing_like_it'}),
+    ('runs: ids', developer, '/api/v1/runs', {**project, 'ids': ','.join(known['runs'])}),
+    ('runs: small project', developer, '/api/v1/runs', small),
+    ('runs: small project, metric', developer, '/api/v1/runs', {**small, 'sort': '-metrics.psnr'}),
+    ('runs: what deleting would do', developer, 'POST /api/v1/runs/delete', {**project, 'origin': 'local', 'since_days': 30, 'dry_run': True}),
     ('experiments', developer, '/api/v1/experiments', project),
+    ('experiments: failed', developer, '/api/v1/experiments', {**project, 'status': 'failed'}),
+    ('experiments: small project', developer, '/api/v1/experiments', small),
     ('commit-projects', developer, '/api/v1/commit-projects', {'commit': sha}),
+    ('compare', developer, f'/api/v1/commit/{sha}/compare', project),
+    ('compare: with a milestone', developer, f'/api/v1/commit/{sha}/compare', {**project, 'reference': known['milestone_label']}),
     ('point-of-view', developer, f'/api/v1/commit/{sha}/point-of-view', project),
     ('tuning history', developer, '/api/v1/tuning/history', {**project, 'scope': 'all'}),
+    ('tuning history: mine', developer, '/api/v1/tuning/history', project),
     # what people save
     ('milestones', developer, '/api/v1/milestones', project),
     ('milestones: one', developer, f"/api/v1/milestones/{known['milestone']}", {}),
@@ -400,12 +429,13 @@ def run(args):
   for name, who, url, params in cases():
     if args.only and not re.search(args.only, name):
       continue
-    full_url = f"{url}?{urlencode(params)}" if params else url
+    post = url.startswith('POST ')
+    full_url = f"{url}?{urlencode(params)}" if params and not post else url
     timings, first = [], []
     for i in range(args.repeat + 1):
       queries.clear()
       start = time.perf_counter()
-      response = client.get(full_url, headers=headers[who])
+      response = client.post(url.removeprefix('POST '), json=params, headers=headers[who]) if post else client.get(full_url, headers=headers[who])
       size = len(response.data)
       timings.append(1000 * (time.perf_counter() - start))
       first = first or list(queries)

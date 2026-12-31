@@ -239,3 +239,28 @@ def test_an_experiments_batches(client):
   # before one of them
   latest = client.get('/api/v1/batches', query_string={'project': PROJECT, 'experiment': 'loss/focal'}).get_json()[0]
   assert found(experiment='loss/focal', to=latest['latest_output_datetime']) == ['@bob| /loss//focal', '@alice| loss/focal']
+
+
+def test_what_people_started_from_qaboard(logged_in, client):
+  """/api/v1/tuning/history: of the project's commits, the latest first"""
+  from sqlalchemy.orm.attributes import flag_modified
+  from backend.database import db_session
+  alice = logged_in('alice')
+  def started(label, day, user, sha=SHA, **extra):
+    run(client, batch_label=label, commit_sha=sha, **extra)
+    saved = batch(label, sha)
+    submission = {"id": label, "created_at": f"2026-09-{day}T10:00:00Z", "user": user, "status": "done", "request": {"batch_label": label, "selected_group": ["ci"]}}
+    saved.data = {**(saved.data or {}), "submissions": {label: submission}}
+    flag_modified(saved, 'data')
+    db_session.commit()
+  started('first', 10, 'alice')
+  started('last', 12, 'bob', sha='b' * 40)
+  started('middle', 11, 'alice', sha='b' * 40)
+  started('elsewhere', 13, 'alice', sha='d' * 40, project='other/project')
+  run(client, batch_label='without')
+  history = lambda **query: alice.get('/api/v1/tuning/history', query_string={"project": PROJECT, **query}).get_json()['history']  # noqa: E731
+  assert [entry["id"] for entry in history(scope='all')] == ['last', 'middle', 'first']
+  assert [entry["id"] for entry in history()] == ['middle', 'first']
+  first = history()[-1]
+  assert (first["commit_id"], first["batch_label"], first["status"], first["request"]["selected_group"]) == (SHA, 'first', 'done', ['ci'])
+  assert first["branch"] and first["message"] is not None

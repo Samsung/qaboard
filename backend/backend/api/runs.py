@@ -10,13 +10,14 @@ import collections
 
 import ujson
 from flask import request, jsonify, make_response, g
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import selectinload
 
 from qaboard.filters import searched_text_of
 
 from backend.flask_app import app
 from backend.database import db_session
-from ..models import CiCommit, Output, Batch
+from ..models import CiCommit, Milestone, Output, Batch, outputs_by_id
 from ..mine import identity_of, parse_origins, BATCH_SCOPES
 from ..date_args import date_arg
 from ..runs_list import RunsFilter, STATUSES, count_older, experiments, parse_sort, run_ids, experiment_of
@@ -163,40 +164,39 @@ def get_experiments():
   return _json(rows, has_more)
 
 
-def serialize_run(output):
-  batch = output.batch
-  commit = batch.ci_commit
+def serialize_batch(row):
+  """What each run says of its batch and commit"""
   return {
-    **output.to_dict(),
     'batch': {
-      'id': batch.id,
+      'id': row.id,
       # api.hide_integer_ids puts it in `id` (backend/integer_ids.py)
-      'public_id': batch.public_id,
-      'label': batch.label,
-      'experiment': experiment_of(batch.label),
-      'origin': batch.origin,
-      'user_name': batch.user_name,
+      'public_id': row.public_id,
+      'label': row.label,
+      'experiment': experiment_of(row.label),
+      'origin': row.origin,
+      'user_name': row.user_name,
     },
     'commit': {
-      'id': commit.hexsha,
-      'branch': re.sub('^origin/', '', commit.branch) if commit.branch else '',
-      'message': commit.message,
-      'committer_name': commit.committer_name,
-      'authored_datetime': commit.authored_datetime.isoformat() if commit.authored_datetime else None,
+      'id': row.hexsha,
+      'branch': re.sub('^origin/', '', row.branch) if row.branch else '',
+      'message': row.message,
+      'committer_name': row.committer_name,
+      'authored_datetime': row.authored_datetime.isoformat() if row.authored_datetime else None,
     },
   }
 
 
 def _loaded(ids):
-  """(id, run) of runs by id, in the order of the ids, with their batch and commit"""
+  """(id, run) of runs by id, in the order of the ids, with their batch and commit. From rows: a text filter reads thousands of runs"""
   if not ids:
     return []
-  outputs = (db_session.query(Output)
-             .filter(Output.id.in_(ids))
-             .options(selectinload(Output.batch).selectinload(Batch.ci_commit))
-             .all())
-  by_id = {o.id: o for o in outputs}
-  return [(i, serialize_run(by_id[i])) for i in ids if i in by_id]
+  outputs = outputs_by_id(db_session, ids)
+  batches = {row.id: serialize_batch(row) for row in db_session.execute(
+    select(Batch.id, Batch.public_id, Batch.label, Batch.origin, Batch.user_name,
+           CiCommit.hexsha, CiCommit.branch, CiCommit.message, CiCommit.committer_name, CiCommit.authored_datetime)
+    .join(CiCommit, CiCommit.id == Batch.ci_commit_id)
+    .where(Batch.id.in_({batch_id for batch_id, _ in outputs.values()})))}
+  return [(i, {**outputs[i][1], **batches[outputs[i][0]]}) for i in ids if i in outputs and outputs[i][0] in batches]
 
 
 def _load(ids):
@@ -298,6 +298,21 @@ def _is_mine(user_id, user_name):
   return bool(user_name) and user_name == g.user.get('user_name')
 
 
+def _in_milestones(batches):
+  """The ids of the batches of a project that are milestones, read together. Like Project.milestones_on: they may use a short commit id"""
+  if not batches:
+    return set()
+  commits = collections.defaultdict(set)
+  project_ids = {batch.ci_commit.project_id for batch in batches}
+  for project_id, hexsha, label in (db_session.query(func.coalesce(Milestone.commit_project_id, Milestone.project_id), Milestone.commit_hexsha, Milestone.batch)
+                                    .filter(or_(Milestone.commit_project_id.in_(project_ids), and_(Milestone.commit_project_id == None, Milestone.project_id.in_(project_ids)))).distinct()):
+    commits[project_id, label or 'default'].add(hexsha)
+  def is_one(batch):
+    hexsha, named = batch.ci_commit.hexsha, commits.get((batch.ci_commit.project_id, batch.label), ())
+    return not hexsha or hexsha in named or any(hexsha[:length] in named for length in {len(name) for name in named} if length >= 7)
+  return {batch.id for batch in batches if is_one(batch)}
+
+
 def deletion_preview(ids, soft):
   """
   What deleting these runs would do: {total, ids (those that would be deleted), others: {count, users: {name: count}}, ci,
@@ -311,8 +326,10 @@ def deletion_preview(ids, soft):
            for row in db_session.query(*columns).filter(Output.id.in_(ids[start:start + SCAN_CHUNK]))}
   rows = [by_id[id] for id in ids if id in by_id]
   batches = {b.id: b for b in (db_session.query(Batch).filter(Batch.id.in_({row.batch_id for row in rows}))
-                               .options(selectinload(Batch.ci_commit), defer(Batch.data)))} if rows else {}
-  names_of = functools.cache(lambda batch_id: milestone_names(batches[batch_id], g.user.get('user_id')))
+                               .options(selectinload(Batch.ci_commit).defer(CiCommit.data), defer(Batch.data)))} if rows else {}
+  # few batches are milestones: we only look for the names of those
+  in_milestone = _in_milestones(batches.values()) if not soft else set()
+  names_of = functools.cache(lambda batch_id: milestone_names(batches[batch_id], g.user.get('user_id')) if batch_id in in_milestone else [])
   deleted, kept_for, running, in_milestones, already = [], {}, 0, 0, 0
   for row in rows:
     if row.is_pending:

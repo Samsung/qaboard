@@ -11,7 +11,7 @@ from typing import Any
 from backend import clock
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index, event, DDL
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, joinedload, mapped_column, relationship
 from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.orm.exc import NoResultFound, MultipleResultsFound
 from sqlalchemy import text, and_, select, any_, bindparam, Integer, String, Boolean, DateTime, JSON
@@ -115,22 +115,33 @@ def outputs_of_batches(session, batches):
   {batch.id: {output.id: output.to_dict()}}: the runs of those batches, as the API sends them.
   Thousands of runs are serialized much faster from rows than from ORM objects (the history page has 25k).
   """
-  from backend.models import TestInput
   by_id = {b.id: b for b in batches}
   result = {batch_id: {} for batch_id in by_id}
   if not by_id:
     return result
-  batch_dirs = {}
-  def batch_dir(batch_id):
-    # only for runs without output_dir_override: it needs the batch's commit
-    if batch_id not in batch_dirs:
-      batch_dirs[batch_id] = by_id[batch_id].batch_dir
-    return batch_dirs[batch_id]
+  batch_dirs = lambda batch_ids: {id: by_id[id].batch_dir for id in batch_ids}  # noqa: E731
+  for id, batch_id, output in _serialized(session, Output.__table__.c.batch_id, list(by_id), batch_dirs):
+    result[batch_id][id] = output
+  return result
+
+
+def outputs_by_id(session, ids):
+  """{output.id: (its batch's id, output.to_dict())}, for runs of any batch"""
+  from backend.models import Batch
+  def batch_dirs(batch_ids):
+    batches = session.query(Batch).options(joinedload(Batch.ci_commit)).filter(Batch.id.in_(batch_ids))
+    return {batch.id: batch.batch_dir for batch in batches}
+  return {id: (batch_id, output) for id, batch_id, output in _serialized(session, Output.__table__.c.id, list(ids), batch_dirs)}
+
+
+def _serialized(session, column, values, batch_dirs):
+  """(id, batch id, to_dict()) of the runs whose `column` is one of the `values`. `batch_dirs(batch_ids)`: the folders of these batches"""
+  from backend.models import TestInput
   outputs = Output.__table__
   names = (*READ_COLUMNS, 'batch_id')
   rows = session.execute(
     select(*[outputs.c[name] for name in names])
-    .where(outputs.c.batch_id == any_(bindparam('batch_ids', list(by_id), type_=ARRAY(Integer))))
+    .where(column == any_(bindparam('of', values, type_=ARRAY(Integer))))
   ).all()
   # runs of different batches share their inputs: we read each once
   test_inputs = TestInput.__table__
@@ -142,13 +153,14 @@ def outputs_of_batches(session, batches):
   ) if test_input_ids else ()):
     infos[id] = input_info(database, path, data)
     public_ids[id] = public_id
+  # only for runs without output_dir_override: it needs the batches' commits
+  batch_ids = {row.batch_id for row in rows if row.output_dir_override is None}
+  folders = batch_dirs(batch_ids) if batch_ids else {}
   for row in rows:
     columns = dict(zip(names, row))
     columns['test_input_public_id'] = public_ids.get(columns['test_input_id'])
-    batch_id = columns['batch_id']
     test_input = infos[columns['test_input_id']]
-    result[batch_id][columns['id']] = serialize_output(columns, test_input, None if columns['output_dir_override'] is not None else batch_dir(batch_id))
-  return result
+    yield columns['id'], row.batch_id, serialize_output(columns, test_input, None if columns['output_dir_override'] is not None else folders[row.batch_id])
 
 
 class Output(Base):

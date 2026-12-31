@@ -676,6 +676,29 @@ def test_runs_from_before_are_counted(alembic):
   assert counted() == {1: 2, 1000: 1, 1001: 2, 2500: 1}
 
 
+def test_when_runs_from_before_started(alembic):
+  """4b19e7d2a6c5: also the runs from before, and back"""
+  known = lambda: sql("SELECT sum(runs), sum(plain), min(first_started)::text, max(last_started)::text FROM batch_run_counts")  # noqa: E731
+  insert = lambda day: sql("INSERT INTO outputs (batch_id, created_date, data, configurations, extra_parameters, is_pending, is_running, is_failed, metrics) "  # noqa: E731
+                           "VALUES (1, CAST(:day AS timestamp), '{}', '[]', '{}', false, false, false, '{}')", day=day)
+  sql("INSERT INTO projects (id, data) VALUES ('p', '{}')")
+  sql("INSERT INTO ci_commits (hexsha, project_id, authored_datetime, committer_name, data) VALUES ('a', 'p', now(), 'Bob', '{}')")
+  sql("INSERT INTO batches (id, ci_commit_id, label, created_date, data) VALUES (1, (SELECT id FROM ci_commits), 'x', now(), '{}')")
+  alembic('downgrade', 'a9c1e3f5b7d8')
+  assert not sql("SELECT 1 FROM information_schema.columns WHERE table_name = 'batch_run_counts' AND column_name IN ('plain', 'first_started', 'last_started')")
+  # the triggers of before still count
+  insert('2026-01-10'), insert('2026-01-12')
+  assert sql("SELECT sum(runs) FROM batch_run_counts") == [(2,)]
+  alembic('upgrade', '4b19e7d2a6c5')
+  assert known() == [(2, 2, '2026-01-10 00:00:00', '2026-01-12 00:00:00')]
+  insert('2026-01-08')
+  assert known() == [(3, 3, '2026-01-08 00:00:00', '2026-01-12 00:00:00')]
+  # again, e.g. after it stopped
+  alembic('stamp', 'a9c1e3f5b7d8')
+  alembic('upgrade', '4b19e7d2a6c5')
+  assert known() == [(3, 3, '2026-01-08 00:00:00', '2026-01-12 00:00:00')]
+
+
 def test_names_of_sets_are_unique(alembic, make_user):
   """f6b8d0e2a4c7: sets that had the same name get another one, but the one most people see; and it can be undone"""
   from sqlalchemy.exc import IntegrityError

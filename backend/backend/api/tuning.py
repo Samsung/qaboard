@@ -820,12 +820,11 @@ HISTORY_LIMIT = 50
 
 def tuning_history_entries(batches, user=None, limit=HISTORY_LIMIT):
     """
-    The batches started from QA-Board, the most recent first, from [(batch, ci_commit)]: see history_entry().
+    The batches started from QA-Board, the most recent first, from rows (submissions, label, hexsha, branch, message): see history_entry().
     With `user`, only what they started.
     """
     entries = []
-    for batch, ci_commit in batches:
-        submissions = (batch.data or {}).get('submissions')
+    for submissions, label, hexsha, branch, message in batches:
         if not isinstance(submissions, dict):
             continue
         for submission in submissions.values():
@@ -833,10 +832,10 @@ def tuning_history_entries(batches, user=None, limit=HISTORY_LIMIT):
                 continue
             entry = history_entry(
                 submission,
-                batch_label=batch.label,
-                commit_id=ci_commit.hexsha,
-                branch=ci_commit.branch,
-                message=(ci_commit.message or '').split('\n')[0][:120],
+                batch_label=label,
+                commit_id=hexsha,
+                branch=branch,
+                message=(message or '').split('\n')[0][:120],
             )
             if entry:
                 entries.append(entry)
@@ -851,7 +850,7 @@ def tuning_history():
     What people started from QA-Board in a project, on any commit, to start from it again: {"history": [...]}.
     ?scope=mine (default): what the user started, ?scope=all: everyone's.
     """
-    from sqlalchemy import func
+    from sqlalchemy import func, select
     project_id = request.args["project"]
     if not is_authorized_user(None, project_id):
         return forbidden_project(project_id)
@@ -861,14 +860,24 @@ def tuning_history():
             user = safe_user_name(g.user['user_name'])
         except (ValueError, KeyError, TypeError):
             return jsonify({"history": []})
-    batches = (
-        db_session.query(Batch, CiCommit)
-        .join(CiCommit, Batch.ci_commit_id == CiCommit.id)
-        .filter(CiCommit.project_id == project_id, Batch.data.has_key('submissions'))  # noqa: W601
-        .order_by(func.coalesce(Batch.latest_output_datetime, Batch.created_date).desc())
+    # Which batches first, among the project's commits read once: the planner expects few batches with submissions, and would
+    # look for the commit of each, in every project. Then only what we show of them: the data of commits can be big.
+    commits = select(CiCommit.id).where(CiCommit.project_id == project_id).cte('commits').prefix_with('MATERIALIZED')
+    date = func.coalesce(Batch.latest_output_datetime, Batch.created_date).label('date')
+    recent = (
+        select(Batch.id, date)
+        .join(commits, commits.c.id == Batch.ci_commit_id)
+        .where(Batch.data.has_key('submissions'))  # noqa: W601
+        .order_by(date.desc())
         .limit(HISTORY_BATCHES)
-        .all()
+        .cte('recent')
     )
+    batches = db_session.execute(
+        select(Batch.data['submissions'], Batch.label, CiCommit.hexsha, CiCommit.branch, CiCommit.message)
+        .join(recent, recent.c.id == Batch.id)
+        .join(CiCommit, CiCommit.id == Batch.ci_commit_id)
+        .order_by(recent.c.date.desc())
+    ).all()
     return jsonify({"history": tuning_history_entries(batches, user=user)})
 
 

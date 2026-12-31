@@ -227,16 +227,15 @@ def test_tuning_history_lists_the_most_recent_first():
     from backend.api.tuning import tuning_history_entries
     request = {"batch_label": "x", "selected_group": ["ci"], "tuning_search": {"search_type": "grid", "parameter_search": {}}}
     def batch(label, submissions):
-        return SimpleNamespace(label=label, data={"submissions": {s["id"]: s for s in submissions}})
-    commit = SimpleNamespace(hexsha="abcdef", branch="feature/sharpen", message="Sharpen more\n\nDetails")
+        return ({s["id"]: s for s in submissions}, label, "abcdef", "feature/sharpen", "Sharpen more\n\nDetails")
     batches = [
-        (batch("old", [{"id": "s1", "created_at": "2026-11-01T09:00:00Z", "user": "alice", "request": request}]), commit),
-        (batch("new", [
+        batch("old", [{"id": "s1", "created_at": "2026-11-01T09:00:00Z", "user": "alice", "request": request}]),
+        batch("new", [
             {"id": "s2", "created_at": "2026-11-10T09:00:00Z", "user": "bob", "request": request},
             {"id": "s3", "created_at": "2026-11-12T09:00:00Z", "user": "alice", "request": request},
             {"id": "s4", "created_at": "2026-11-13T09:00:00Z", "user": "alice"},  # we can't tell what it asked
-        ]), commit),
-        (SimpleNamespace(label="none", data=None), commit),
+        ]),
+        (None, "none", "abcdef", None, None),
     ]
     entries = tuning_history_entries(batches)
     assert [e["id"] for e in entries] == ["s3", "s2", "s1"]
