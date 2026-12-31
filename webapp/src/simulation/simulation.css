@@ -204,24 +204,27 @@ html[data-sim-palette] :is(.qa-sim, .bp6-popover, .qiv) :is(.bp6-icon-tick, .qiv
 html[data-sim-palette] :is(.qa-sim, .bp6-popover, .qiv) .bp6-icon-tick > svg { width: 10px; height: 10px; }
 
 /* the list of blocks */
-.qa-sim-blocks { width: 100%; border-collapse: separate; border-spacing: 0; }
+/* (the streams have all the room that the other columns don't need: --in-part is the inputs') */
+.qa-sim-blocks { --sign: 19px; --number: 25px; width: 100%; border-collapse: separate; border-spacing: 0; }
 .qa-sim-blocks th { position: sticky; top: 0; z-index: 1; padding: 3px 7px; font-weight: 400; text-align: left; white-space: nowrap; background: var(--sim-field); }
 .qa-sim-blocks th::before { content: ""; position: absolute; inset: 1px; z-index: -1; background: var(--sim-face); border-radius: var(--sim-round-mark); box-shadow: var(--sim-raised), 0 0 0 1px var(--sim-shade); }
-.qa-sim-blocks td { height: 24px; padding: 0 6px; white-space: nowrap; border-bottom: 1px solid var(--sim-line); }
+.qa-sim-blocks td { height: 24px; padding: 0 3px 0 5px; white-space: nowrap; border-bottom: 1px solid var(--sim-line); }
 .qa-sim-blocks tbody tr:last-child td { border-bottom-color: transparent; }
 .qa-sim-blocks td + td { border-left: 1px solid var(--sim-line); }
 /* the signs and the numbers have their columns */
-.qa-sim-blocks .qa-sim-gutter { --width: calc(var(--signs) * 22px); width: var(--width); min-width: var(--width); max-width: var(--width); padding: 0; font-size: 0; }
-.qa-sim-gutter > div { display: grid; grid-template-columns: repeat(var(--signs), 22px); }
+.qa-sim-blocks .qa-sim-gutter { --width: calc(var(--signs) * var(--sign)); width: var(--width); min-width: var(--width); max-width: var(--width); padding: 0; font-size: 0; }
+.qa-sim-gutter > div { display: grid; grid-template-columns: repeat(var(--signs), var(--sign)); }
 /* (in the last of the columns, also on rows that can't stop or be skipped) */
 .qa-sim-gutter [data-sign="fold"] { grid-column: -2 / -1; }
-.qa-sim-blocks th.qa-sim-number { width: 28px; min-width: 28px; max-width: 28px; padding: 0; text-align: center; }
+.qa-sim-blocks th.qa-sim-number { width: var(--number); min-width: var(--number); max-width: var(--number); padding: 0; text-align: center; }
 .qa-sim-blocks td.qa-sim-block { padding: 0; }
-.qa-sim-block > div { display: flex; align-items: center; height: 24px; padding-right: 7px; }
+.qa-sim-blocks tbody td { vertical-align: top; }
+.qa-sim-blocks tbody td.qa-sim-block { height: 24px; }
+.qa-sim-block > div { display: flex; height: 100%; padding-right: 5px; }
 /* (on the line of the streams' names) */
-.qa-sim-blocks button.qa-sim-name { margin-top: 1px; }
+.qa-sim-block > div > :is(.qa-sim-name, .qa-sim-star) { height: 22px; line-height: 22px; margin-top: 1px; }
 /* the blocks of a sub-chain step in by the width of a number */
-.qa-sim-block .qa-sim-number { flex: none; box-sizing: border-box; min-width: 28px; height: 25px; margin: 0 6px 0 calc(28px * var(--depth)); padding: 0 3px; line-height: 26px; text-align: center; font-variant-numeric: tabular-nums; border-right: 1px solid var(--sim-line); }
+.qa-sim-block .qa-sim-number { flex: none; box-sizing: border-box; min-width: var(--number); margin: 0 5px -1px calc(var(--number) * var(--depth)); padding: 0 2px; line-height: 23px; text-align: center; font-variant-numeric: tabular-nums; border-right: 1px solid var(--sim-line); }
 tr:not([data-depth="0"]) > .qa-sim-block .qa-sim-number { border-left: 1px solid var(--sim-line); }
 .qa-sim-blocks tr[data-block] { position: relative; cursor: pointer; }
 .qa-sim-blocks button.qa-sim-name { padding: 0; font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
@@ -235,7 +238,7 @@ tr:not([data-depth="0"]) > .qa-sim-block .qa-sim-number { border-left: 1px solid
 /* a line under the last block that runs */
 .qa-sim-blocks tr[data-stop] td { border-bottom-color: var(--sim-select); }
 /* where runs stop, and the blocks they skip: signs under those of the title, faint on the row under the pointer until they're on */
-.qa-sim-switch, .qa-sim-sign { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 23px; padding: 0; vertical-align: top; color: var(--sim-text); background: none; border: 0; }
+.qa-sim-switch, .qa-sim-sign { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: var(--sign, 22px); height: 23px; padding: 0; vertical-align: top; color: var(--sim-text); background: none; border: 0; }
 .qa-sim-sign { height: 16px; }
 td .qa-sim-sign { z-index: 0; height: 23px; }
 .qa-sim-blocks tr[data-selected] .qa-sim-sign { --sign-fill: transparent; color: inherit; }
@@ -249,16 +252,22 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 .qa-sim-blocks tr[data-group] { position: relative; cursor: pointer; }
 /* (closed, their row is in the light color: there's more in it) */
 .qa-sim-blocks tr[data-group]:has([aria-expanded="false"]):not([data-selected]) { background-color: var(--sim-page-input); }
-/* (a row of no height that gives the columns their widths, and to the last one the room of the scrollbar, that comes and
-   goes. Not in a narrow panel: there the list is already as wide as its names) */
+/* (a row of no height that gives the columns their widths) */
 .qa-sim-blocks .qa-sim-widths td { height: 0; padding-block: 0; border-block: 0; line-height: 0; visibility: hidden; }
 .qa-sim-widths td > div { height: 0; overflow: hidden; }
-@container (min-width: 400px) { .qa-sim-blocks .qa-sim-widths td:last-child { padding-right: 28px; } }
+/* (as wide as the longest name) */
+.qa-sim-blocks .qa-sim-widths .qa-sim-longest { position: absolute; display: grid; width: max-content; }
 /* what people changed has a star: in the list, one under the other at the column's end */
-.qa-sim-star { flex: none; display: flex; width: 11px; color: var(--sim-edited); }
+.qa-sim-star { flex: none; display: flex; align-items: center; width: 11px; color: var(--sim-edited); }
 .qa-sim-star > span { display: flex; }
 .qa-sim-block .qa-sim-star { margin-left: auto; padding-left: 7px; box-sizing: content-box; }
 .qa-sim-blocks tr[data-selected] .qa-sim-star { color: inherit; }
+.qa-sim-blocks .qa-sim-in { width: var(--in-part); }
+.qa-sim-blocks .qa-sim-out { width: calc(100% - var(--in-part)); }
+/* the streams of a cell, in columns that line up from row to row, without lines */
+.qa-sim-streams { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--in), 100%), 1fr)); justify-items: start; row-gap: 1px; padding: 3px 0; }
+[data-side="outputs"] > .qa-sim-streams { grid-template-columns: repeat(auto-fill, minmax(min(var(--out), 100%), 1fr)); }
+.qa-sim-streams > .qa-sim-stream { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .qa-sim-stream { display: inline-block; padding: 0 3px; margin-right: 3px; font: var(--sim-size)/15px var(--sim-font); color: inherit; border: 1px solid transparent; }
 .qa-sim-blocks .qa-sim-stream { position: relative; background: none; border-radius: var(--sim-round-mark); cursor: pointer; }
 /* The block selected: outputs are full, inputs framed, in the palette's color, or white on its row. "from": where its

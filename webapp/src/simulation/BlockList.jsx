@@ -5,10 +5,12 @@
 // - "hover": both ends of a stream of another block, while the pointer is on it
 // On the left, signs in columns: the block after which runs stop, like a breakpoint, those they bypass, and the + and - of
 // sub-chains. The rows of those that don't run are shaded.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { PixelSign, Star } from "./PixelIcons";
 import { connections, end_key, rows_from, stream_ends } from "./chain";
+
+const name_of = ({ name, type }) => type ? `${name} (${type})` : name;
 
 // (a button, over the one that covers the row: it takes the pointer, and a click selects the block too)
 const Stream = ({ stream, link, onHover, onSelect }) => <button
@@ -16,12 +18,12 @@ const Stream = ({ stream, link, onHover, onSelect }) => <button
   tabIndex={-1}
   className="qa-sim-stream"
   data-link={link}
-  title={link === 'missing' ? 'No block before this one writes it' : undefined}
+  title={link === 'missing' ? 'No block before this one writes it' : name_of(stream)}
   onClick={onSelect}
   onPointerEnter={() => onHover(true)}
   onPointerLeave={() => onHover(false)}
 >
-  {stream.name}{stream.type && ` (${stream.type})`}
+  {name_of(stream)}
 </button>;
 
 // (over the button that covers the row, like Stream. With Tab, only those of the block selected)
@@ -38,15 +40,24 @@ const Switch = ({ sign, on, label, title, is_selected, onClick }) => <button
 
 const why_shaded = block => !block.enabled ? 'This block is off' : block.bypassed ? "Runs skip this block: what it reads goes through it" : block.after_stop ? 'Runs stop before this block' : undefined;
 
+const streams_in = (row, side) => (row.group ? row : row.block)[side] ?? [];
+
+// The streams of a cell are in columns, like a matrix, the same in all the rows. How many columns to have room for: one
+// line for up to 3 streams, then lines of 3, or of 4 when there are many
+const wanted_columns = most => most <= 3 ? Math.max(1, most) : most <= 12 ? 3 : 4;
+// (around the streams of a cell, and at the end of the last one, for the scrollbar)
+const around = 12;
+const scrollbar = 23;
+
 // What makes the columns as wide as they need to be with all the sub-chains open, and closed, in a row that doesn't show:
-// they don't move when people open or close one
-const Widths = ({ rows, signs, has_streams }) => {
-  const streams_of = side => rows.map(row => <div key={row.id}>
-    {((row.group ? row : row.block)[side] ?? []).map(stream => <span key={stream.name} className="qa-sim-stream">{stream.name}{stream.type && ` (${stream.type})`}</span>)}
-  </div>);
+// they don't move when people open or close one. It also measures the longest name of each side (`measured`)
+const Widths = ({ rows, signs, has_streams, measured }) => {
+  const streams_of = side => <div className="qa-sim-longest" data-side={side} ref={measured}>
+    {[...new Set(rows.flatMap(row => streams_in(row, side).map(name_of)))].map(name => <span key={name} className="qa-sim-stream">{name}</span>)}
+  </div>;
   return <tfoot className="qa-sim-widths" aria-hidden><tr>
     {signs > 0 && <td className="qa-sim-gutter">{null}</td>}
-    <td className="qa-sim-block" colSpan={2}>{rows.map(row => <div key={row.id} style={{ '--depth': row.depth }}>
+    <td className="qa-sim-block" colSpan={2}>{rows.map(row => <div key={row.id ?? row.block.id} style={{ '--depth': row.depth }}>
       <span className="qa-sim-number">{row.number}</span>
       <span>{row.group ?? row.block.name}</span>
       <span className="qa-sim-star"/>
@@ -55,8 +66,9 @@ const Widths = ({ rows, signs, has_streams }) => {
   </tr></tfoot>;
 };
 
-/** `blocks`: from blocks_of_run(). `selected`: an index, -1 for none, `onSelect(index or null)`. `onStop(block or null)`, when runs can stop after a block. `onBypass(blocks, on)` */
-export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_blocks, onStop, onBypass }) => {
+/** `blocks`: from blocks_of_run(). `selected`: an index, -1 for none, `onSelect(index or null)`. `onStop(block or null)`, when runs can stop after a block. `onBypass(blocks, on)`.
+ * `onNeed(px)`: how wide the list would like to be */
+export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_blocks, onStop, onBypass, onNeed }) => {
   const has_bypass = blocks.some(block => block.bypass);
   const rows = useMemo(() => rows_from(blocks), [blocks]);
   const has_chains = rows.some(row => row.group);
@@ -83,6 +95,24 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
     return <Stream key={stream.name} stream={stream} link={link_of(end)} onHover={on => setHovered(on ? end : null)} onSelect={() => onSelect(end.index)}/>;
   });
   const body = useRef(null);
+  const table = useRef(null);
+  const [longest, setLongest] = useState({ inputs: 0, outputs: 0 });
+  const [observer] = useState(() => typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(entries => {
+    const sizes = Object.fromEntries(entries.map(({ target }) => [target.dataset.side, target.offsetWidth]));
+    setLongest(longest => ({ ...longest, ...sizes }));
+  }));
+  const measured = element => {
+    if (!element || !observer) return undefined;
+    observer.observe(element);
+    return () => observer.unobserve(element);
+  };
+  const need_of = side => wanted_columns(Math.max(...rows.map(row => streams_in(row, side).length))) * longest[side] + around;
+  const [need_in, need_out] = has_streams ? [need_of('inputs'), need_of('outputs') + scrollbar] : [0, 0];
+  const askRoom = useEffectEvent(() => {
+    const first = table.current.querySelector('th:nth-last-child(2)');
+    if (has_streams && longest.inputs + longest.outputs > 0) onNeed?.(Math.ceil(first.offsetLeft + need_in + need_out));
+  });
+  useEffect(() => askRoom(), [need_in, need_out, rows]);
   useEffect(() => {
     const button = body.current?.querySelector('.qa-sim-name[aria-pressed="true"]');
     button?.closest('tr').scrollIntoView?.({ block: 'nearest' });
@@ -119,8 +149,8 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
         <span className="qa-sim-star">{edited && <span role="img" aria-label="Changed" title="You changed its parameters"><Star/></span>}</span>
       </div></td>
       {has_streams && <>
-        <td>{streams_of(index, 'in', inputs)}</td>
-        <td>{streams_of(index, 'out', outputs)}</td>
+        <td><div className="qa-sim-streams">{streams_of(index, 'in', inputs)}</div></td>
+        <td data-side="outputs"><div className="qa-sim-streams">{streams_of(index, 'out', outputs)}</div></td>
       </>}
     </tr>;
   };
@@ -155,7 +185,7 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
     });
   };
 
-  return <table className="qa-sim-blocks" aria-label="Blocks" style={{ '--signs': signs }}>
+  return <table className="qa-sim-blocks" aria-label="Blocks" ref={table} style={{ '--signs': signs, '--in': `${longest.inputs}px`, '--out': `${longest.outputs}px`, '--in-part': `${100 * need_in / (need_in + need_out || 1)}%` }}>
     <thead><tr>
       {signs > 0 && <th scope="col" className="qa-sim-gutter" aria-label="Stop, bypass, open or close"><div>
         {onStop && <span className="qa-sim-sign" data-sign="stop" title="Where the run stops"><PixelSign name="stop"/></span>}
@@ -164,9 +194,9 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
       </div></th>}
       <th scope="col" className="qa-sim-number">#</th>
       <th scope="col">Block</th>
-      {has_streams && <><th scope="col" title="The streams it reads">In</th><th scope="col" title="The streams it writes">Out</th></>}
+      {has_streams && <><th scope="col" className="qa-sim-in" title="The streams it reads">In</th><th scope="col" className="qa-sim-out" title="The streams it writes">Out</th></>}
     </tr></thead>
     <tbody ref={body}>{shown.map((row, i) => (row.group ? group_row : block_row)({ ...row, is_last: row.depth > 0 && !(shown[i + 1]?.depth >= row.depth) }))}</tbody>
-    {has_chains && <Widths {...{ rows, signs, has_streams }}/>}
+    <Widths {...{ rows, signs, has_streams, measured }}/>
   </table>;
 };
