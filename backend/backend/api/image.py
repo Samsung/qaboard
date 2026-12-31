@@ -10,7 +10,7 @@ import numpy as np
 from flask import request, jsonify, Response
 
 from backend.flask_app import app
-from .image_diff import METHODS, difference_map, find_regions
+from .image_diff import METHODS, difference_map, find_regions, grid_factor
 from .. import decode_slots
 from ..images import is_big, read_image
 from ..sensor import sensor_info
@@ -518,7 +518,8 @@ def get_rois():
       return jsonify({"error": f"The {label} run has no {path.name}"}), 404
 
   stats = [path_new.stat(), path_ref.stat()]
-  key = json.dumps([REGIONS_VERSION, str(path_new), str(path_ref), [(s.st_size, s.st_mtime_ns) for s in stats], method, count, min_size, max_size])
+  images_key = [REGIONS_VERSION, str(path_new), str(path_ref), [(s.st_size, s.st_mtime_ns) for s in stats], method]
+  key = json.dumps([*images_key, count, min_size, max_size])
   cached = regions_cache_dir / f"{hashlib.sha1(key.encode()).hexdigest()}.json"
   try:
     return Response(cached.read_bytes(), mimetype='application/json', headers={'X-Regions-Cache': 'hit'})
@@ -537,7 +538,9 @@ def get_rois():
     (h1, w1), (h2, w2) = image_new.shape[:2], image_ref.shape[:2]
     return jsonify({"error": f"The images have different sizes: {w1}x{h1} and {w2}x{h2}"}), 400
   decoded = time.time()
-  delta, factor = difference_map(image_new, image_ref, method)
+  # the difference is kept (4 MB at most), for other sizes or numbers of regions
+  factor = grid_factor(image_new.shape)
+  delta = cached_array(['difference', *images_key], lambda: difference_map(image_new, image_ref, method)[0])
   body = json.dumps(find_regions(delta, factor, image_new.shape, count, min_size, max_size)).encode()
   tmp = cached.with_name(f"{cached.name}.{os.getpid()}.{threading.get_ident()}.tmp")
   tmp.write_bytes(body)

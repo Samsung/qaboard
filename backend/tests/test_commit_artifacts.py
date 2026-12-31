@@ -150,6 +150,30 @@ def test_listed_files_are_hashed_when_the_manifest_doesnt_say(api, dummy_app, up
 
 
 
+def test_listing_asks_for_each_file_once(api, dummy_app, upload_root, commit, monkeypatch):
+  """On network filesystems each stat is a round trip. Links aren't the commit's files, wherever they lead"""
+  files = {f'sub/file{i}.txt': b'data' for i in range(50)}
+  send_artifacts(api, dummy_app, files)
+  root = commit.repo_artifacts_dir
+  (root / 'sub/file0.txt').unlink()
+  (root / 'sub/file0.txt').symlink_to(root / 'sub/file1.txt')
+  (root / 'sub/file2.txt').unlink()
+  stats = []
+  for name in ('stat', 'lstat'):
+    call = getattr(os, name)
+    monkeypatch.setattr(os, name, lambda *args, call=call, **kwargs: stats.append(str(args[0])) or call(*args, **kwargs))
+  listed = api.uploaded_files(commit)
+  assert set(files) - set(listed) == {'sub/file0.txt', 'sub/file2.txt'}
+  assert max(stats.count(str(root / path)) for path in files) == 1
+
+
+def test_the_server_keeps_what_it_reads(api, commit):
+  commit.data = {'qatools_config': {'project': {'entrypoint': './run.py'}, 'inputs': {'batches': ['ci/batches.yaml', 'ci/*/more.yaml']}}}
+  keeps = api.server_keeps(commit)
+  assert all(map(keeps, ['qaboard.yaml', 'sub/qaboard.yaml', 'sub/manifests/code.json', 'run.py', 'ci/batches.yaml', 'ci/a/more.yaml']))
+  assert not any(map(keeps, ['main.py', 'sub/run.py', 'ci/a/b/more.yaml', 'manifests/data.bin', 'code.json']))
+
+
 def test_files_sent_again_without_their_manifest_are_hashed_again(api, dummy_app, commit):
   # a save that failed before its manifest, or a file of another group sent again: the listing must not be stale,
   # else every fetch fails on the SHA-256

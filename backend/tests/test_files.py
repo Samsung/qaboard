@@ -14,7 +14,7 @@ import pytest
 import requests # before the auth fixture stubs simplejson, that requests would use
 
 from backend import files
-from backend.files import normalize, path_from_url, path_from_nginx, image_server_path, longest_prefix, folder_for, list_directory, is_readable
+from backend.files import normalize, path_from_url, path_from_nginx, image_server_path, longest_prefix, FolderIndex, list_directory, is_readable
 
 
 @pytest.mark.parametrize("path, expected", [
@@ -95,17 +95,54 @@ def test_longest_prefix():
 
 
 @pytest.mark.parametrize("pattern, path, expected", [
-  ("/algo/group/repo", "/elsewhere", "/algo/group/repo"), # no {user}: longest_prefix checks the path
+  ("/algo/group/repo", "/elsewhere", None),
+  ("/algo/group/repo", "/algo/group/repo", "/algo/group/repo"),
+  ("/algo/group/repo", "/algo/group/repo/run", "/algo/group/repo"),
+  ("/algo/group/repo", "/algo/group/repository", None),
   ("/algo/outputs/{user}/group/repo", "/algo/outputs/alice/group/repo/commit/run/log.txt", "/algo/outputs/alice/group/repo"),
   ("/algo/outputs/{user}/group/repo", "/algo/outputs/alice/group/repo", "/algo/outputs/alice/group/repo"),
   ("/algo/outputs/{user}/group/repo", "/algo/outputs/alice/group/repository", None),
   ("/algo/outputs/{user}/group/repo", "/algo/outputs/alice/other/repo", None),
   ("/algo/outputs/{user}/group/repo", "/algo/outputs/alice", None),
   ("/algo/outputs/{user}/group/repo", "/algo/outputs/a/b/group/repo", None), # {user} is 1 folder
+  ("/algo/outputs/{user}/group/repo", "/algo/outputs//group/repo", None),
   ("/algo/{user}_outputs/repo", "/algo/bob_outputs/repo/x", "/algo/bob_outputs/repo"),
+  ("/algo/{user}_outputs/repo", "/algo/_outputs/repo/x", None),
+  ("/algo/a+b/{user}.out", "/algo/a+b/xout", None), # not a regular expression
+  ("/", "/algo", "/"),
 ])
-def test_folder_for(pattern, path, expected):
-  assert folder_for(pattern, path) == expected
+def test_folder_index(pattern, path, expected):
+  found = FolderIndex({pattern: "it"}).find(path)
+  assert found == ((expected, "it") if expected else None)
+
+
+@pytest.mark.parametrize('folder', ['/', '/a', '/a/b', '/a/bc', '/ab'])
+@pytest.mark.parametrize('path', ['/', '/a', '/a/b', '/a/b/c', '/a/bc', '/abc'])
+def test_is_inside(path, folder):
+  assert files.is_inside(path, folder) == Path(path).is_relative_to(folder)
+
+
+def test_folder_index_takes_the_most_specific_folder():
+  """Like going through every folder: the deepest one, and the first one given for the same folder"""
+  import itertools
+  import random
+  import re
+  segments = ['a', 'b', '{user}', 'x{user}']
+  patterns = ['/', *('/' + '/'.join(p) for n in (1, 2, 3) for p in itertools.product(segments, repeat=n))]
+  paths = ['/', *('/' + '/'.join(p) for n in (1, 2, 3, 4) for p in itertools.product(['a', 'b', 'xa', 'x'], repeat=n))]
+  def through_all(folders, path):
+    rules = {}
+    for pattern, value in folders.items():
+      match = re.match('(' + re.escape(pattern.rstrip('/')).replace(re.escape('{user}'), '[^/]+') + ')(?:/|$)', path)
+      if match:
+        rules.setdefault(match.group(1) or '/', value)
+    return max(rules.items(), key=lambda item: len(item[0]), default=None)
+  rng = random.Random(0)
+  for _ in range(60):
+    folders = {pattern: index for index, pattern in enumerate(rng.sample(patterns, 8))}
+    index = FolderIndex(folders)
+    for path in paths:
+      assert index.find(path) == through_all(folders, path), (folders, path)
 
 
 def test_list_directory(tmp_path):
@@ -602,7 +639,7 @@ def test_project_dirs(api_files, monkeypatch):
   expected = {"/algo/outputs/group/repo": group, "/algo/artifacts/group/repo": group,
               "/algo/outputs/other/repo": {"other/repo"}, "/algo/artifacts/other/repo": {"other/repo"}}
   assert module.project_dirs() == expected
-  # Folders per user stay patterns, see test_folder_for
+  # Folders per user stay patterns, see test_folder_index
   projects[0].storage_roots.assert_called_with(user_name="{user}")
   # cached
   module.Project.query.all.return_value = []

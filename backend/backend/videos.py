@@ -7,11 +7,14 @@ skip frames. Here we decode the frames ourselves (FFmpeg, through PyAV): the val
 and Cr in 10 bits), and frames are numbered in presentation order, like `ffmpeg -i video -vsync passthrough %d.png`.
 """
 import math
+import os
 import queue
 import struct
 import threading
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from typing import Any, Optional
 
 import numpy as np
@@ -270,8 +273,8 @@ class FrameReader:
   def count(self):
     return len(self._index_pts())
 
-  def frame(self, index):
-    """The decoded frame `index`"""
+  def frame(self, index, passed: Optional[deque] = None):
+    """The decoded frame `index`. `passed`: gets (index, frame) of those decoded on the way, before it"""
     timestamps = self._index_pts()
     if not 0 <= index < len(timestamps):
       raise IndexError(f"The video has {len(timestamps)} frames, there's no frame {index}")
@@ -288,7 +291,11 @@ class FrameReader:
         return frame
       if frame.pts > target:
         break
+      if passed is not None:
+        passed.append((self.position, frame))
     # timestamps that don't match the packets' (rare): from the start, by count
+    if passed is not None:
+      passed.clear()
     self._rewind()
     for i, frame in enumerate(self.frames):
       self.position = i
@@ -303,12 +310,17 @@ class FrameReader:
 class Readers:
   """Open videos, the last used kept: users step through frames, and the viewer asks for tiles of the same frame"""
 
-  def __init__(self, size=4, frames=6):
+  def __init__(self, size=4, frames=6, max_bytes=100_000_000):
     self.readers = OrderedDict()
     self.decoded = OrderedDict()
     self.size = size
     self.frames = frames
+    # frames of 8K videos in 10 bits take 100 MB each: one is enough
+    self.max_bytes = max_bytes
     self.lock = threading.Lock()
+
+  def _bytes(self):
+    return sum(plane.nbytes for planes, _, _ in self.decoded.values() for plane in planes)
 
   def planes(self, path, index):
     """(planes, channel names, bits) of a frame"""
@@ -326,12 +338,16 @@ class Readers:
             old.close()
       self.readers.move_to_end(key)
     with reader.lock:
-      frame = reader.frame(index)
-      planes, names, bits = frame_planes(frame)
-      decoded = (planes, names, bits)
+      # going back decodes again from the previous keyframe: the frames just before are the next ones asked
+      passed: deque = deque(maxlen=self.frames // 2)
+      frame = reader.frame(index, passed if index <= reader.position else None)
+      before = [(i, frame_planes(f)) for i, f in passed]
+      decoded = frame_planes(frame)
     with self.lock:
-      self.decoded[(key, index)] = decoded
-      while len(self.decoded) > self.frames:
+      for i, planes in [*before, (index, decoded)]:
+        self.decoded[(key, i)] = planes
+        self.decoded.move_to_end((key, i))
+      while len(self.decoded) > self.frames or (len(self.decoded) > 1 and self._bytes() > self.max_bytes):
         self.decoded.popitem(last=False)
     return decoded
 
@@ -349,7 +365,8 @@ REGIONS_PER_FRAME = 3
 
 def _decoded(path, stop):
   """(time from the first frame, planes, bits, picture type, timestamp) of a video's frames, in presentation order, decoded in another thread"""
-  frames = queue.Queue(maxsize=8)
+  # decoded frames are large (a 4K frame in 10 bits: 25 MB): only what keeps the decoder busy
+  frames = queue.Queue(maxsize=3)
   done = object()
 
   def put(item):
@@ -423,7 +440,8 @@ def frame_difference(planes_1, planes_2, factor, top):
     if i == 0:
       values = d.ravel().astype(np.float32)
       mse = float(values @ values) / d.size
-      mad = float(values.sum(dtype=np.float64)) / d.size
+      # by rows, in 32 bits: exact, 4 times faster than as floats
+      mad = float(d.sum(axis=1, dtype=np.uint32).sum(dtype=np.uint64)) / d.size
     if d.shape == (height, width):
       full = d if full is None else np.maximum(full, d, out=full)
     else:
@@ -445,6 +463,22 @@ def frame_difference(planes_1, planes_2, factor, top):
     'max': peak,
     'changed': round(np.count_nonzero(full) / full.size, 6),
   }
+
+
+# Frames compared at once: numpy releases the GIL. One pool for the process, whatever the number of requests
+COMPARED_AT_ONCE = min(3, os.cpu_count() or 1)
+
+
+@lru_cache(maxsize=1)
+def _pool():
+  # at the first use: threads don't survive uWSGI's fork
+  return ThreadPoolExecutor(COMPARED_AT_ONCE, thread_name_prefix='video-diff')
+
+
+def _compare_frames(planes, ref_planes, factor, top):
+  """A frame's difference: its cells, its stats and its regions"""
+  cells, stats = frame_difference(planes, ref_planes, factor, top)
+  return cells, stats, find_regions(cells, factor, planes[0].shape, REGIONS_PER_FRAME) if stats['max'] > 0 else []
 
 
 def compare(path_new, path_ref, count=20, max_frames=20000, time_budget=120):
@@ -471,6 +505,22 @@ def compare(path_new, path_ref, count=20, max_frames=20000, time_budget=120):
   shape = None
   factor = 1
   top = None
+  comparing: deque = deque()  # (what we know of the frame, its comparison in the pool), in order
+
+  def add_next():
+    """Adds the first of the frames being compared to the results. Returns why we stop there, or None"""
+    nonlocal projection
+    frame, comparison = comparing.popleft()
+    cells, stats, regions = comparison.result()
+    frames.append({**frame, **stats, 'value': round(stats['max'] / top, 6), 'regions': regions})
+    projection = cells if projection is None else np.maximum(projection, cells)
+    coarse.append(block_max(cells, COARSE).astype(np.float16))
+    if len(frames) >= max_frames:
+      return f'Compared the first {max_frames} frames'
+    if time.time() - start > time_budget:
+      return f'Compared the first {len(frames)} frames, in {time_budget} s'
+    return None
+
   try:
     ref_index = -1
     ref_frame = None
@@ -494,26 +544,16 @@ def compare(path_new, path_ref, count=20, max_frames=20000, time_budget=120):
       if ref_frame[1][0].shape != shape:
         (h1, w1), (h2, w2) = shape, ref_frame[1][0].shape
         raise ValueError(f"The videos have different sizes: {w1}x{h1} and {w2}x{h2}")
-      cells, stats = frame_difference(planes, ref_frame[1], factor, top)
-      frames.append({
-        'time': round(timestamp, 6),
-        'ref': ref_index,
-        'type': picture,
-        'ref_type': ref_frame[3],
-        **stats,
-        'value': round(stats['max'] / top, 6),
-        'regions': find_regions(cells, factor, shape, REGIONS_PER_FRAME) if stats['max'] > 0 else [],
-      })
-      projection = cells if projection is None else np.maximum(projection, cells)
-      coarse.append(block_max(cells, COARSE).astype(np.float16))
-      if len(frames) >= max_frames:
-        reason = f'Compared the first {max_frames} frames'
+      frame = {'time': round(timestamp, 6), 'ref': ref_index, 'type': picture, 'ref_type': ref_frame[3]}
+      comparing.append((frame, _pool().submit(_compare_frames, planes, ref_frame[1], factor, top)))
+      if len(comparing) > COMPARED_AT_ONCE and (reason := add_next()):
         break
-      if time.time() - start > time_budget:
-        reason = f'Compared the first {len(frames)} frames, in {time_budget} s'
-        break
+    while comparing and not reason:
+      reason = add_next()
   finally:
     stop.set()
+    for _, comparison in comparing:
+      comparison.cancel()
     # unblock the decoders
     for generator in (new, ref):
       generator.close()
