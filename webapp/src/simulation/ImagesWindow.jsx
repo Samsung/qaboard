@@ -88,13 +88,16 @@ const not_selected = { tools: null, values: null, analysis: null, icons };
 // between the images compared. In the simulation, with little room, as much as at the sides of a page: --around (simulation.css)
 const wide_gap = 27;
 const small_gap = 12;
+// between the input and the output, one over the other (simulation.css)
+const stacked_gap = 4;
 const names_height = 24;
 const difference_height = 30;
 // in the simulation, over the output alone: what the viewer says about the run
 const alone_margin = 14;
 
 // The room there is for the images in a frame: what its tabs and its page's edges leave. Its content doesn't change it
-const useRoom = () => {
+// `share`: when frames are one over the other, each as high as its images: the second has up to "half", the first the "rest"
+const useRoom = share => {
   const [element, setElement] = useState(null);
   const [height, setHeight] = useState(null);
   useEffect(() => {
@@ -102,22 +105,25 @@ const useRoom = () => {
     const measure = () => {
       const [tabs, page] = element.children;
       const { paddingTop, paddingBottom } = getComputedStyle(page);
-      setHeight(element.clientHeight - tabs.offsetHeight - (parseFloat(paddingTop) || 0) - (parseFloat(paddingBottom) || 0));
+      const all = element.parentElement;
+      const free = share ? all.clientHeight - parseFloat(getComputedStyle(all).paddingBottom || 0) - stacked_gap : 0;
+      const its_height = share === 'half' ? free / 2 : share === 'rest' ? free - all.lastElementChild.offsetHeight : element.clientHeight;
+      setHeight(its_height - tabs.offsetHeight - (parseFloat(paddingTop) || 0) - (parseFloat(paddingBottom) || 0));
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
-    observer.observe(element);
+    for (const measured of share ? [element.parentElement, element.parentElement.lastElementChild] : [element]) observer.observe(measured);
     return () => observer.disconnect();
-  }, [element]);
+  }, [element, share]);
   return [setElement, height];
 };
 
 // An image, or two when they're compared, on a page as wide as they are. A click selects it, but not on the arrows that resize it
 // `beside`: the image is at the height of the output's (simulation.css), under the room of its names and of the difference's settings. `onSize(width, height)`: of the images
 // `until`: up to which block the runs went, when they stopped before the end
-const Frame = ({ title, name, selected, onSelect, outside, sensor, after, beside, onSize, gap = wide_gap, alone, until, tileColors, ...file }) => {
-  const [room, height] = useRoom();
+const Frame = ({ title, name, selected, onSelect, outside, sensor, after, beside, onSize, gap = wide_gap, share, alone, until, tileColors, ...file }) => {
+  const [room, height] = useRoom(share);
   const [width, setWidth] = useState(null);
   const onStageSize = useMemo(() => (width, height) => {
     setWidth(width);
@@ -285,6 +291,7 @@ export const PanelImages = ({ tools, project, commit, output, original, label, i
         <div className="qa-sim-frames" data-stacked>
           {images.input && (input_open ? <Frame
             {...input}
+            share="rest"
             sensor={sensor.input}
             card_props={{ ...card_props, output_ref: undefined, labels: { ...card_props.labels, new: 'Input' } }}
             after={<span className="qa-sim-folds">{fold}</span>}
@@ -293,6 +300,7 @@ export const PanelImages = ({ tools, project, commit, output, original, label, i
             {...frame_of('Output', 'out', images.output)}
             sensor={sensor.output}
             gap={small_gap}
+            share={images.input && input_open ? 'half' : undefined}
             alone={!original || withoutReference}
             file_ref={original ? original_images.output?.file : undefined}
             until={until_label({ label, original: withoutReference ? null : original, images, original_images })}

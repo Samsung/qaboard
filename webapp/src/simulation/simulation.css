@@ -672,12 +672,15 @@ html[data-sim-palette] .qa-sim.qa-sim-side .qiv-sensor-tool > .qiv-button { widt
   .qa-sim.qa-sim-side .qiv-tool-group[aria-label="View"] .qiv-popover { top: auto; bottom: anchor(bottom); max-height: 70%; }
   .qa-sim.qa-sim-side .qiv-tool-group .qiv-popover:has(.qiv-shortcuts) { top: 30px; bottom: auto; max-height: calc(100% - 40px); }
 }
-.qa-sim .qa-sim-frames[data-stacked] { grid-template: none / minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); gap: 4px; padding: 0 6px 5px; }
-.qa-sim .qa-sim-frames[data-stacked]:has(> .qa-sim-folded) { grid-template-rows: auto minmax(0, 1fr); }
+/* (each is as high as its images: what's left is under them) */
+.qa-sim .qa-sim-frames[data-stacked] { grid-template: none / minmax(0, 1fr); grid-auto-rows: auto; align-content: start; gap: 4px; padding: 0 6px 5px; }
+.qa-sim .qa-sim-frames[data-stacked]:has(> .qa-sim-folded) { grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
+.qa-sim .qa-sim-frames[data-stacked]:not(:has(> :nth-child(2))) { grid-template-rows: minmax(0, 1fr); align-content: stretch; }
 /* the same pages as in the images' window, with less around the images: they end under them */
 .qa-sim .qa-sim-docked .qa-sim-frame { --around: 12px; }
-.qa-sim .qa-sim-docked .qa-sim-room { flex: none; align-content: start; padding: var(--around); overflow: visible; }
-/* (on two lines when the panel is narrow) */
+.qa-sim .qa-sim-docked .qa-sim-room { flex: none; align-content: start; padding: var(--around); overflow: visible; container: sim-room / inline-size; }
+/* (on one line in a narrow panel: the first button is its sign alone) */
+@container sim-room (max-width: 400px) { .qa-sim .qa-sim-docked .qiv-diff-tools > .qiv-button:first-child > span { display: none; } }
 .qa-sim .qa-sim-docked .qiv-diff-tools { flex-wrap: wrap; gap: 6px; height: auto; min-width: 0; padding-bottom: 6px; }
 /* what the viewer says is over the image, not on it. The output says what's about the run */
 .qa-sim .qa-sim-docked .qa-sim-frame:not(:has(.qa-sim-sign-fold)) > .qa-sim-room:has(.qiv-notice .bp6-tag):not(:has(.qiv-names)) { padding-top: 26px; }
@@ -685,23 +688,34 @@ html[data-sim-palette] .qa-sim.qa-sim-side .qiv-sensor-tool > .qiv-button { widt
 .qa-sim-folded { display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 10px; font: var(--sim-size)/18px var(--sim-font); color: var(--sim-muted); border: 1px dashed var(--sim-edge); border-radius: var(--sim-round); }
 .qa-sim .qa-sim-docked .qa-sim-sign-fold { display: grid; place-items: center; width: 21px; height: 21px; margin: 0 0 0 auto; padding: 0; color: var(--sim-text); background: none; border: 0; cursor: pointer; }
 .qa-sim-sign-fold:hover { --sign-fill: var(--sim-tint); }
-.qa-sim .qa-sim-docked .qa-sim-analysis { height: 274px; }
+.qa-sim .qa-sim-docked .qa-sim-analysis { height: 274px; container: sim-analysis / inline-size; }
+/* (a narrow panel: the tabs have no icons, so that the last one isn't under the arrow) */
+@container sim-analysis (max-width: 420px) {
+  html[data-sim-palette] .qa-sim .qa-sim-docked .qiv.qiv-outside-analysis :is(.qiv-analysis-pickers, .qiv-regions-page) > .qiv-analysis-views:first-child .qiv-button { padding: 0 8px; }
+  .qa-sim .qa-sim-docked .qiv-outside-analysis .qiv-analysis-views:first-child .qiv-button svg { display: none; }
+}
 .qa-sim-values { flex: none; padding: 3px 6px 6px; }
 .qa-sim-values:empty { display: none; }
 .qa-sim-values { container-type: inline-size; }
-/* always one line: the text gets smaller with the panel, then x and y do without their title */
-.qa-sim .qa-sim-docked .qiv-fields { --values-size: clamp(8.5px, 2.1cqi, 10px); flex-wrap: nowrap; justify-content: space-between; gap: 4px; min-width: 0; padding: 0 2px; overflow: auto hidden; scrollbar-width: thin; font-size: var(--values-size); }
-.qa-sim .qa-sim-docked .qiv-fields > div { gap: 3px; }
-.qa-sim .qa-sim-docked .qiv-fields dd { min-width: 0; padding: 0 3px; font-size: var(--values-size); line-height: 17px; }
-.qa-sim .qa-sim-docked .qiv-fields > div:first-child dd { min-width: 0; }
-@container (max-width: 420px) { .qa-sim .qa-sim-docked .qiv-fields > div:first-child dt { display: none; } }
-/* (three numbers a value. In the narrowest panels they scroll) */
-@container (max-width: 580px) {
-  .qa-sim .qa-sim-docked .qiv-fields[data-color] { --values-size: 8.5px; }
-  .qa-sim .qa-sim-docked .qiv-fields[data-color] > div:first-child dt { display: none; }
+/* always one line, of the values under the pointer: plain text, with marks for names (the lines over the images, a delta).
+   The size shows until there's a pointer */
+.qa-sim .qa-sim-docked .qiv-readout-row { min-height: 21px; }
+.qa-sim .qa-sim-docked .qiv-fields { --values-size: 11px; flex-wrap: nowrap; justify-content: space-between; align-items: center; gap: 8px; min-width: 0; padding: 0 4px; overflow: auto hidden; scrollbar-width: none; font-size: var(--values-size); }
+.qa-sim .qa-sim-docked .qiv-fields > div { gap: 5px; }
+.qa-sim .qa-sim-docked .qiv-fields :is(dd, > div:first-child dd) { min-width: 0; padding: 0; font-size: var(--values-size); line-height: 19px; background: none; border: 0; box-shadow: none; }
+.qa-sim .qa-sim-docked .qiv-fields :is([data-field="pixel"], [data-field="size"]) dt { display: none; }
+.qa-sim .qa-sim-docked .qiv-fields :is([data-field="pixel"], [data-field="size"]) dd { color: var(--sim-muted); }
+.qa-sim .qa-sim-docked .qiv-fields[data-pointed] > [data-field="size"], .qa-sim .qa-sim-docked .qiv-fields:not([data-pointed]) > [data-field]:not([data-field="size"]) { display: none; }
+.qa-sim .qa-sim-docked .qiv-fields :is([data-field="a"], [data-field="b"], [data-field="change"]) dt { display: flex; align-items: center; font-size: 0; }
+.qa-sim .qa-sim-docked .qiv-fields :is([data-field="a"], [data-field="b"]) dt::before { content: ""; width: 14px; border-top: 2px solid; }
+.qa-sim .qa-sim-docked .qiv-fields [data-field="b"] dt::before { border-top-style: dashed; }
+.qa-sim .qa-sim-docked .qiv-fields [data-field="change"] dt::before { content: "Δ"; font-size: var(--values-size); }
+/* (three numbers a value: the crosses over the images say where) */
+@container (max-width: 420px) {
+  .qa-sim .qa-sim-docked .qiv-fields[data-color] { --values-size: 9.5px; gap: 5px; }
+  .qa-sim .qa-sim-docked .qiv-fields[data-color] > div { gap: 3px; }
+  .qa-sim .qa-sim-docked .qiv-fields[data-color] > [data-field="pixel"] { display: none; }
 }
-/* 160×120 says what it is */
-.qa-sim .qa-sim-docked .qiv-fields > div:last-child:not(:first-child) dt { display: none; }
 
 /* narrow windows: one panel under the other, the page scrolls */
 @media (max-width: 1100px) {

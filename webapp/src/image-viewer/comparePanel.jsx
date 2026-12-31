@@ -111,10 +111,10 @@ export const CompareLine = ({ entries, main, tiles, base, size }) => {
   const pixel = point ? main.imagePixel('a', point) : null;
   return <div className="qiv-readout-row">
     {pointer?.pinned && <PinnedTag onUnpin={() => main.unpin()} />}
-    <dl className="qiv-fields">
-      <div><dt>Pixel</dt><dd>{pixel ? `x ${pixel.x}, y ${pixel.y}` : '–'}</dd></div>
+    <dl className="qiv-fields" data-pointed={!!pixel || undefined}>
+      <div data-field="pixel"><dt>Pixel</dt><dd>{pixel ? `x ${pixel.x}, y ${pixel.y}` : '–'}</dd></div>
       {entries.map((entry, i) => <ValueField key={entry.index} entry={entry} number={i + 1} point={point} tiles={tiles} base={base} />)}
-      <div><dt>Size</dt><dd>{size}</dd></div>
+      <div data-field="size"><dt>Size</dt><dd>{size}</dd></div>
     </dl>
   </div>;
 };

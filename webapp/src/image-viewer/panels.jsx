@@ -132,12 +132,13 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
   if (fields !== null) {
     const text = (values, signed) => values ? <Values values={gray(values)} base={base} signed={signed} /> : '–';
     const of_image = name => value[name]?.value;
-    const field = (label, content, title) => <div key={label} title={title}><dt>{label}</dt><dd>{content}</dd></div>;
+    // (`data-field`: for apps with little room, that show marks instead of names)
+    const field = (label, content, title, id = label.toLowerCase()) => <div key={label} title={title} data-field={id}><dt>{label}</dt><dd>{content}</dd></div>;
     return <div className={`qiv-readout-row ${pinned ? 'qiv-pinned' : ''}`}>
       {pinned && <PinnedTag onUnpin={() => controller.unpin()} />}
-      <dl className="qiv-fields" data-color={shown.some(name => gray(of_image(name) ?? display[name]?.slice(0, 3) ?? []).length > 1) || undefined}>
+      <dl className="qiv-fields" data-pointed={!!coordinates || undefined} data-color={shown.some(name => gray(of_image(name) ?? display[name]?.slice(0, 3) ?? []).length > 1) || undefined}>
         {field('Pixel', coordinates ? `x ${coordinates.x}, y ${coordinates.y}` : '–', `The pixel under the pointer: ${pinHint}`)}
-        {shown.map(name => field(names[name] ?? name, text(of_image(name) ?? display[name]?.slice(0, 3)), of_image(name) ? IMAGE_VALUES : DISPLAY_VALUES))}
+        {shown.map(name => field(names[name] ?? name, text(of_image(name) ?? display[name]?.slice(0, 3)), `${names[name] ?? name}: ${of_image(name) ? IMAGE_VALUES : DISPLAY_VALUES}`, name))}
         {comparing && field('Change', text(image_delta ?? delta?.delta, true), `${names[first]} − ${names[second]}`)}
         {field('Size', fields, 'The size of the image, in pixels')}
       </dl>
