@@ -53,6 +53,10 @@ need to its own module, or import inside the function. Migrations are the except
   everyone's queries on it. Jobs call `end_transaction(db_session)` (`database.py`) before they work on files.
 - `uv.lock` changes with `pyproject.toml`, the root's too: `uv lock --directory backend`.
 
+## Memory
+uWSGI's workers share what the master imported, until they write to it. What a request loads stays with its worker, times 8: select
+the values you need of `Project.data` (configurations, metrics), never `Project.query.all()`. `benchmarks/bench_memory.py` measures it.
+
 ## Access
 - **Admin powers**: `@admin_required` for admin endpoints; elsewhere, what admins do beyond a project owner (others'
   runs, server-wide buckets, quotas) checks `g.actor.acts_as_admin`: a session, or a token with the `admin` scope.

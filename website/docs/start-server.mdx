@@ -512,7 +512,7 @@ set, it wins, and the page shows it read-only.
 | `CANTALOUPE_MEM_START` | 1g      | Starting memory for the image server (set in `services.cantaloupe.environment`) |
 | `CANTALOUPE_MEM_MAX`   | 2g      | Max memory for the image server (set in `services.cantaloupe.environment`) |
 | `QABOARD_BACKEND_REPLICAS` | 1 (2 in `deployments/production.env`) | Backend replicas, see [Deployments](/docs/backend-admin/deployment#settings) |
-| `QABOARD_UWSGI_PROCESSES`  | 16 (8 in `deployments/production.env`) | uwsgi processes per backend replica, in production   |
+| `QABOARD_UWSGI_PROCESSES`  | 8       | The most uwsgi processes per backend replica, in production. Each takes 60 to 70 MB, more while it decodes images |
 | `SENTRY_DSN`           | _none_  | Report errors and performance data to Sentry, e.g. `https://xxxxxxxxxxx@sentry.io/000`. See [Sentry](/docs/backend-admin/monitoring#sentry) for the other settings |
 | `QABOARD_METRICS`      | off     | `1` serves metrics for Prometheus at `/metrics` on the backend's own port, see [Prometheus metrics](/docs/backend-admin/monitoring#prometheus-metrics) |
 | `SENTRY_TRACES_SAMPLE_RATE` | 0.2  | Share of the requests that are traced (formerly `SENTRY_SAMPLE_RATE`) |

@@ -51,6 +51,19 @@ def invalidate_project_dirs():
   _project_dirs["expires"] = 0.0
 
 
+def storage_settings():
+  """
+  (project id, what Project.storage_roots reads of its data), for every project. Not whole projects: with their
+  configurations and metrics, 800 took each server process 85 MB, that it kept.
+  """
+  config = Project.data['qatools_config']
+  rows = db_session.query(Project.id, Project.data['git']['path_with_namespace'], config['storage'], config['ci_root'], config.has_key('ci_root'))
+  for project_id, repository, storage, ci_root, has_ci_root in rows:
+    # `ci_root:` without a value isn't read like no ci_root
+    settings = {"storage": storage, **({"ci_root": ci_root} if has_ci_root else {})}
+    yield project_id, {"git": {"path_with_namespace": repository}, "qatools_config": settings}
+
+
 def project_dirs() -> dict:
   """
   {folder: {project ids}} for the outputs and artifacts of every project.
@@ -64,15 +77,15 @@ def project_dirs() -> dict:
   if now < _project_dirs["expires"]:
     return _project_dirs["dirs"]
   dirs = {}
-  for project in Project.query.all():
+  for project_id, data in storage_settings():
     try:
-      roots = project.storage_roots(user_name=USER_PLACEHOLDER)
+      roots = Project(id=project_id, data=data).storage_roots(user_name=USER_PLACEHOLDER)
     except Exception as e:
-      logger.warning("Could not get the storage of %s: %s", project.id, e)
+      logger.warning("Could not get the storage of %s: %s", project_id, e)
       continue
     for kind in ('outputs', 'artifacts'):
       if roots[kind].is_absolute():
-        dirs.setdefault(normalize(str(roots[kind])), set()).add(project.id)
+        dirs.setdefault(normalize(str(roots[kind])), set()).add(project_id)
   _project_dirs.update(expires=now + PROJECT_DIRS_TTL, dirs=dirs)
   return dirs
 
