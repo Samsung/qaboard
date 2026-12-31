@@ -550,7 +550,8 @@ def plan_run(input: 'str | CollectionInput | None' = None, *, configs: Sequence[
     assert base is not None
     # `qa run`'s inputs are files, and their folder is named without their extension. Ours are names, often with
     # dots: "v1.2" and "v1.3" are two runs, in two folders
-    named_input = input_path.with_name(f"{input_path.name}.name")
+    # (input=".", the database itself, has no name: conventions.DATABASE_INPUT_DIR)
+    named_input = input_path.with_name(f"{input_path.name}.name") if input_path.name else input_path
     run_dir = base / run_dir_in_commit(batch_label, platform, configurations, _region_parameter(about), named_input, database_path, setup.config)
     if in_storage and attempts.reruns_mode(setup.config) != attempts.IN_PLACE:
       # like `qa run`: a run done again gets its own directory, and the previous attempt's log is kept

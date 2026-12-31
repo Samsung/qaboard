@@ -2093,6 +2093,12 @@ class TestPlan(ActiveRunTestCase):
     self.assertEqual(answer['plan'][:3], ['kitefin/planner', 'c' * 40, 'default'])
     self.assertTrue(answer['plan'][9])
 
+  def test_the_database_as_input(self):
+    self.env = {}
+    answer = self.plan_and_start(input='.', label='nightly', share=False)
+    self.assertAgree(answer)
+    self.assertEqual((answer['run'][3], Path(answer['run'][7]).name), ('.', '_database'))
+
   def test_plans_write_and_send_nothing(self):
     server = self.server()
     self.env = {}

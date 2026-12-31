@@ -423,6 +423,23 @@ class TestListing(QaBatchTestCase):
     dirs = [run['output_dir'] for run in self.batch('--list', *self.tuning).runs()]
     self.assertEqual(self.batch('--list-output-dirs', *self.tuning).stdout.splitlines(), dirs[::2])
 
+  def test_the_database_as_input(self):
+    # `use_parent_folder` with a file directly in the database, or the input "."
+    Path('in-the-database.marker').write_text('')
+    self.addCleanup(Path('in-the-database.marker').unlink)
+    for name, batch in {'parent': {'globs': ['*.marker'], 'use_parent_folder': True, 'inputs': ['*']}, 'dot': {'globs': [], 'inputs': ['.', INPUTS[0]]}}.items():
+      with self.subTest(batch=name), tempfile.TemporaryDirectory() as tmp:
+        batches_file = Path(tmp) / 'batches.yaml'
+        batches_file.write_text(yaml.dump({name: batch}))
+        outcome = self.qa('batch', '--batches-file', str(batches_file), '--list', name)
+        self.assertEqual(outcome.exit_code, 0, outcome.stderr)
+        run, *others = outcome.runs()
+        self.assertEqual(run['rel_input_path'], '.')
+        self.assertEqual(Path(run['output_dir']).name, '_database')
+        # next to the other inputs' runs, never the folder they're in
+        for other in others:
+          self.assertEqual(Path(other['output_dir']).parent, Path(run['output_dir']).parent)
+
   def test_list(self):
     outcome = self.batch('--list', *self.tuning)
     runs = outcome.runs()

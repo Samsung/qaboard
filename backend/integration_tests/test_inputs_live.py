@@ -81,3 +81,13 @@ def test_a_rollback_keeps_the_list(client, logged_in, monkeypatch):
   db_session.commit()
   assert changes == []
   assert listed(alice) == ['inputs/a.txt']
+
+
+def test_a_run_on_the_database_itself(client):
+  """`qa run --input .`: its folder is named like `qa` does, it isn't its configuration's, that has the runs on the other inputs"""
+  from pathlib import Path
+  from qaboard.conventions import output_dirs_for_input_part
+  run_on(client, '.')
+  run, = runs_of('.')
+  assert Path(run.output_folder).name == '_database' == str(output_dirs_for_input_part(Path('.'), Path('/data'), {}))
+  assert '.' in listed(client)

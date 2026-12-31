@@ -80,6 +80,24 @@ if __name__ == '__main__':
   unittest.main()
 
 
+class TestInputsFolders(unittest.TestCase):
+  def test_the_database_itself(self):
+    """The input "." has its own folder: not its configuration's, which has the runs on all the other inputs"""
+    from qaboard.conventions import output_dirs_for_input_part
+    in_database = {'outputs': {'output_dir_uses_database': True}}
+    for path in ('.', './', ''):
+      with self.subTest(path=path):
+        self.assertEqual(output_dirs_for_input_part(Path(path), Path('/data/x'), {}), Path('_database'))
+        self.assertEqual(output_dirs_for_input_part(Path(path), Path('/data/x'), in_database), Path('data/x/_database'))
+    # inputs with the same name have another folder
+    self.assertNotEqual(output_dirs_for_input_part(Path('_database'), Path('/data/x'), {}), Path('_database'))
+
+  def test_others_didnt_move(self):
+    from qaboard.conventions import output_dirs_for_input_part
+    self.assertEqual(output_dirs_for_input_part(Path('Night/a.b.jpg'), Path('/data/x'), {}), Path('night-a.b'))
+    self.assertEqual(output_dirs_for_input_part(Path('.hidden'), Path('/data/x'), {}), Path('.hidden'))
+
+
 class TestProjectRefusals(unittest.TestCase):
   """backend/backend/projects.py refusals: qa shows the server's hint"""
   def test_server_hint(self):
