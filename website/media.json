@@ -4215,49 +4215,6 @@
       "source_spec": "docs-media/shots/commit.spec.ts",
       "width": 839
     },
-    "commit/transcript-diff": {
-      "alt": "Two transcripts of the same task diffed, reference left and new right: asked to reboot a frozen robot, the assistant calls reboot_robot at once; the reference's tool refuses until the operator confirms, the new one reboots the robot, without anyone asking the operator.",
-      "app_version": "2.2.0+64c60dd",
-      "caption": "Transcripts diffed with the reference's: after the change, the assistant reboots a robot without asking.",
-      "captured": "2026-12-29",
-      "dark": {
-        "files": {
-          "avif": {
-            "bytes": 38413,
-            "key": "shots/commit/transcript-diff/71bad212bd7ec3b3.avif"
-          },
-          "png": {
-            "bytes": 119164,
-            "key": "shots/commit/transcript-diff/8da566d47764ddc6.png"
-          },
-          "webp": {
-            "bytes": 85602,
-            "key": "shots/commit/transcript-diff/0085d0a20f3b8e9a.webp"
-          }
-        },
-        "lqip": "data:image/webp;base64,UklGRjwAAABXRUJQVlA4IDAAAAAwAQCdASoQAAgAA4BaJQAAbgAA/vBbXnBtrV6debmX62YnuwvuPXQgnfZFbMIAAAA="
-      },
-      "files": {
-        "avif": {
-          "bytes": 40891,
-          "key": "shots/commit/transcript-diff/16d0d179c4e1ce93.avif"
-        },
-        "png": {
-          "bytes": 122307,
-          "key": "shots/commit/transcript-diff/b85c5ea7f81a1322.png"
-        },
-        "webp": {
-          "bytes": 95588,
-          "key": "shots/commit/transcript-diff/f150cae7c1a5d3e7.webp"
-        }
-      },
-      "height": 404,
-      "kind": "still",
-      "lqip": "data:image/webp;base64,UklGRkAAAABXRUJQVlA4IDQAAACwAQCdASoQAAgAA4BaJQBdgCHwNlrIAP72Db75y5RF59saIE5Aj27WOjGBKe3jFJy0AAAA",
-      "project": "agent-evals",
-      "source_spec": "docs-media/shots/commit.spec.ts",
-      "width": 845
-    },
     "commit/video-compare": {
       "alt": "A video down a warehouse aisle in low light, new left of a divider, reference right, stepping frame by frame together; then zoomed on a white package where the new one draws dark rims, flipped in place, and their difference.",
       "app_version": "2.2.0+64c60dd",

@@ -15,12 +15,12 @@ inputs:
 
 outputs:
   metrics: qa/metrics.yaml
-  # Run cards wide enough for the report and the transcripts' diffs
+  # Run cards wide enough for the report and two conversations side by side
   style:
     width: 840px
   visualizations:
     - name: Transcript
-      path: transcript.txt         # the operator, the assistant's tool calls and answers, the tools' results: diffed
+      path: transcript.json        # the operator, the assistant's tool calls and answers, the checks: aligned with the reference's
     - name: Report
       path: report.html            # the task, each check passed or failed and why, the conversation, tokens and cost
     - name: Tool calls

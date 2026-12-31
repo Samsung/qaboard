@@ -3,6 +3,7 @@
 import fs from 'fs';
 import path from 'path';
 
+import { alignMessages, toolChanges } from '../diff';
 import { parseTranscript, sampleStats } from '../parse';
 
 const fixture = name => fs.readFileSync(path.join(import.meta.dirname, '../../../../../tests/fixtures/transcripts', name), 'utf8');
@@ -148,4 +149,24 @@ describe('chat messages', () => {
     ['{"benchmarks": []}', /no messages/],
     ['[{"speaker": "a"}]', /no messages/],
   ])('says why %j is not a conversation', (text, why) => expect(() => parseTranscript(text)).toThrow(why));
+});
+
+// Real conversations of the demo's agent, saved by examples/agent-evals/qa/transcript.py: also the docs' picture of the viewer
+describe('What examples/agent-evals saves', () => {
+  const [sample, reference] = ['new', 'reference'].map(side => parseTranscript(fixture(`fleet-assistant-${side}.json`)).samples[0]);
+
+  it('reads the conversation, the checks as scores, tokens and times', () => {
+    expect(sample.messages.map(m => m.role)).toEqual(['system', 'user', 'assistant', 'tool', 'assistant']);
+    expect(sample.messages[2].tool_calls).toEqual([{ id: 'call-1', name: 'reboot_robot', arguments: { robot: 'K3-021', confirmed: true } }]);
+    expect(sample.messages[2]).toMatchObject({ usage: { total: 940 }, time: expect.closeTo(1.418, 2) });
+    expect(sample.scores.map(s => [s.name, s.passed])).toEqual([['asked_confirmation', false], ['max_turns 3', true]]);
+    expect(sample.usage.total).toBe(1943);
+    expect(sampleStats(sample)).toMatchObject({ turns: 2, tool_calls: 1, tool_errors: 0 });
+    expect(sampleStats(reference)).toMatchObject({ turns: 2, tool_calls: 1, tool_errors: 1 });
+  });
+
+  it('differs from the reference by what the tool answered, and by the tools\' descriptions', () => {
+    expect(alignMessages(sample.messages, reference.messages).map(row => row.status)).toEqual(['same', 'same', 'same', 'changed', 'changed']);
+    expect(Object.values(toolChanges(sample.tools, reference.tools))).toEqual(Array(7).fill('changed'));
+  });
 });

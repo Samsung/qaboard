@@ -49,7 +49,7 @@ python qa/main.py tasks/lookup/battery-level.yaml        # a quick look without 
 | `qa/fleet.py` | The simulated fleet: 30 robots, missions, batteries and a maintenance log, from a seed |
 | `qa/checks.py` | The checks a task lists, and the unsafe actions |
 | `qa/models.py`, `qa/build.py` | The models' weights: download and checksum |
-| `qa/transcript.py`, `qa/report.py`, `qa/plots.py` | `transcript.txt`, `report.html`, `tools.plotly.json` |
+| `qa/transcript.py`, `qa/report.py`, `qa/plots.py` | `transcript.json` (the conversation, for the transcript viewer) and `transcript.txt` (the same as text), `report.html`, `tools.plotly.json` |
 | `qa/metrics.yaml`, `qa/batches.yaml` | Metrics (labels, units, targets) and batches (`ci`, `full`, `prompts`) |
 | `qa/prices.yaml` | Fictional prices per million tokens: verbosity shows up as cost |
 | `prompts/v1.md` ... `v5.md` | The system prompts, and their example conversations |

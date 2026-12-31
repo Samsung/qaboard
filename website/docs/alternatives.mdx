@@ -244,8 +244,8 @@ Langfuse, LangSmith, Braintrust, Arize Phoenix and W&B Weave are built for LLM a
 - monitoring of production traffic, and eval datasets built from it;
 - libraries of LLM-as-judge scorers, annotation queues for human review, prompt playgrounds.
 
-QA-Board treats your eval suite like any other test set: each task against the reference, transcripts diffed, the
-report your code writes, pass rates and cost per commit, and a gate that fails CI on an unsafe action, whoever wrote
+QA-Board treats your eval suite like any other test set: each task against the reference, conversations aligned
+turn by turn, the report your code writes, pass rates and cost per commit, and a gate that fails CI on an unsafe action, whoever wrote
 the change (see [LLM agent evals](/docs/use-cases/agent-evals)). Eval runners like promptfoo or Inspect fit inside
 your `run()`, and `qa upload` takes [promptfoo's results](/docs/upload-results#promptfoo) as they are: QA-Board tracks what they
 score, commit after commit. Use an observability platform for production,

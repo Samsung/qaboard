@@ -11,18 +11,17 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
   in a dark gray. Change the color, and reseed. [S]
 - **`commit/events`** is a stand-in, on a made-up mission (`docs-media/standins/make.py`). `examples/robotics-3d` writes events, but only
   its loop closures: a real shot needs missions with a collision, a planner's error or a timeout, and a reseed. [M]
-- **A shot of the transcript viewer** (`commit/transcript`), for `user-guide/other-viewers#transcripts`,
-  `docs/viewers#transcripts` and the agent use case: needs `examples/agent-evals` to write *transcript.json*
-  (`docs/evals-and-reviews-plan.md`, step 1) and a reseed of the snapshot (the Docs media workflow with
-  `reseed`: over an hour for the five stories). Until then the playground shows it: `/transcript-viewer.html`.
+- **`commit/transcript`** is a stand-in, on the demo's own conversations (`docs-media/standins/make.py`), without the run's card.
+  `examples/agent-evals` now writes *transcript.json*, and the capture is written: it waits for a reseed of the snapshot (the Docs
+  media workflow with `reseed`: over an hour for the five stories), and was never run. Then delete the stand-in. [M]
 - **Clips are 1x**: the CDP screencast of headless Chromium sends frames at CSS size (1440x900), not at the device
   scale (2x), so clips are softer than stills, most visibly the landing tiles (crops of 585-720 px). `meta.json`'s
   `scale` is now the frames' (`lib/record.ts`), so crops are right either way. Getting 2x frames (headed Chromium, or a
   device metrics override for the screencast) would need the clip budgets checked again.
 
 ### Docs
-- **Release notes**: November's note was published as a preview with 1.2.0 (November 14) and got bullets since: at the
-  start of December, curate it again (`description`, `highlights`, `date`: "Publishing" in `website/CLAUDE.md`).
+- **Release notes**: the drafts run to 2027-09, for features that are on master and mostly released already. The site and
+  the landing page show the newest published note, so readers don't see them: publish them, or merge them in fewer notes.
 
 ## To decide
 

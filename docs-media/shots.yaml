@@ -98,7 +98,7 @@ shots:
     kind: tape
     project: image-quality
     shows: "`qa --share batch ci` on the camera ISP: the link to the results, then the runs start one after the other, each printing its image, the ISP stages and their times."
-    pages: [batches-running-on-multiple-inputs, get-started/tutorial, introduction, landing]
+    pages: [batches-running-on-multiple-inputs, get-started/tutorial, introduction]
     phase: 2
     status: captured
   - id: cli/bit-accuracy
@@ -113,7 +113,7 @@ shots:
     kind: tape
     project: serving-latency
     shows: '`qa gate` in CI on the shared-cache commit against its parent: the rules table, p99 4109.7% worse where 10% is allowed, exit code 1; then the sharded cache, p99 52.7% better, exit code 0.'
-    pages: [quality-gate, use-cases/serving-latency, landing, agents]
+    pages: [quality-gate, use-cases/serving-latency, agents]
     needs: cache-shared, cache-sharded vs batch-overflow-fix
     phase: 2
     status: captured
@@ -229,7 +229,7 @@ shots:
     kind: still
     project: detection-eval
     shows: 'The sidebar''s Milestones menu: Manage milestones… first, the favorite kd-1.3, then my milestones with, in a group, entropy-try on the entropy-calib commit (added by the spec in the API''s answer only), and the kd-1.3 and kd-1.2 releases, each with when it was last updated (as the seed saved it, see commits.spec.ts asSaved).'
-    pages: [references-and-milestones, user-guide/milestones, landing]
+    pages: [references-and-milestones, user-guide/milestones]
     features: [milestones]
     phase: 2
     status: captured
@@ -286,7 +286,7 @@ shots:
     kind: still
     project: image-quality
     shows: 'Metrics diff of merge-bilateral against isp-4.1 (PSNR and Overshoot, the linux runs), its first row clicked: the slanted edge''s outputs in the pane on the right, saying Misses its targets, Overshoot 11%, target ≤ 5%, then its metrics, its images new and reference zoomed on the edge, and the edge profile where the new curve overshoots.'
-    pages: [user-guide/metrics]
+    pages: [user-guide/metrics, landing]
     features: [run-pane, missed-targets]
     needs: merge-bilateral vs isp-4-1; overshoot's target_passfail (examples/image-quality/qa/measures.py)
     phase: 3
@@ -295,7 +295,7 @@ shots:
     kind: clip
     project: detection-eval
     shows: 'From the Summary (int8 runs against the fp32 release) to the Metrics diff, with the Summary / Table / Diff switch next to the Metrics title, the slice that needs a look first, indoor (-41%, it misses its targets); a click on its row opens its detections next to the table.'
-    pages: [user-guide/metrics, landing, use-cases/detection-eval]
+    pages: [user-guide/metrics, use-cases/detection-eval]
     features: [needs-a-look, run-pane]
     needs: int8-minmax; `missed` returned by examples/detection-eval/qa/main.py
     phase: 2
@@ -466,7 +466,7 @@ shots:
     kind: clip
     project: image-quality
     shows: Zooming in one image moves the other; a wipe across them; their difference between them, whose maximum goes up until only the halos stand out.
-    pages: [use-cases/image-quality, user-guide/image-viewer, landing]
+    pages: [use-cases/image-quality, user-guide/image-viewer]
     features: [image-synced-zoom, image-diff]
     needs: merge-bilateral vs isp-4-1
     phase: 1
@@ -501,7 +501,7 @@ shots:
     kind: still
     project: detection-eval
     shows: 'crossing.jpg of the int8 model''s run against the fp32 release, opened from its logged media, in the image viewer: the new boxes in solid lines, the release''s dashed, Mira''s labels dotted, each layer with its color. No box of the int8 model on the second cyclist nor on the two people waiting.'
-    pages: [annotations-in-batches, user-guide/annotations, user-guide/data, user-guide/image-viewer]
+    pages: [annotations-in-batches, user-guide/annotations, user-guide/data, user-guide/image-viewer, landing]
     needs: docs-media/demo/annotated_photos.py
     phase: 3
     status: published
@@ -541,7 +541,7 @@ shots:
     kind: still
     project: image-quality
     shows: The runs of the merge-bilateral commit ranked by how much their images differ from the release's, from the photos with halos to the identical ones.
-    pages: [user-guide/first-review, user-guide/image-viewer, landing, use-cases/image-quality]
+    pages: [user-guide/first-review, user-guide/image-viewer, use-cases/image-quality]
     features: [auto-roi]
     phase: 1
     status: published
@@ -584,7 +584,7 @@ shots:
     kind: clip
     project: image-quality
     shows: 'The facade''s leaves, captioned: side by side (1); Wipe (2), the divider dragged left then right; Single (3), t flipping the image between new and isp-4.1 in place, their labels changing; Difference (4) between the images, its maximum at 20%; 4 again, the difference alone and as large as the card, the leaves'' rims in orange and black. About 15 s.'
-    pages: [user-guide/image-viewer]
+    pages: [user-guide/image-viewer, landing]
     features: [image-modes, image-diff]
     needs: merge-bilateral vs isp-4-1
     phase: 3
@@ -620,7 +620,7 @@ shots:
     kind: still
     project: image-quality
     shows: 'The slanted edge chart at 800%, the pointer on the near-vertical edge (x 366, y 408), crosshairs on both images; the analysis panel''s Row / column on Row and column under the pointer: Row 408 crosses the edge, Column 366 runs along it, new solid and isp-4.1 dashed, the new image higher on the bright side and lower on the dark side (the overshoot), with markers at the pointer.'
-    pages: [user-guide/image-viewer, use-cases/image-quality]
+    pages: [user-guide/image-viewer, use-cases/image-quality, landing]
     features: [image-analysis]
     needs: merge-bilateral vs isp-4-1
     phase: 3
@@ -638,7 +638,7 @@ shots:
     kind: still
     project: image-quality
     shows: 'The facade''s raw mosaic (ISP stage 1 of the hw-model platform, stages/1.png, the same in both commits) zoomed in until each pixel is a red, green or blue square; the analysis panel on Statistics with Image values picked: the card RGGB · Bayer (guessed) with its 2×2 diagram, 8-bit (RGB), white 255, black unknown, Read from the colors of the pixels; the ratios R/G, B/G, Gr/Gb; the statistics of R, Gr, Gb and B with their pixel counts.'
-    pages: [user-guide/image-viewer]
+    pages: [user-guide/image-viewer, landing]
     features: [raw-analysis]
     needs: merge-bilateral vs isp-4-1 (hw-model platform)
     phase: 3
@@ -665,7 +665,7 @@ shots:
     kind: still
     project: image-quality
     shows: 'The aisle video''s viewer after Differences (next to the timeline): new and reference side by side on the frame where they differ most (frame 12), bars over the timeline colored by how much each frame differs, the summary ("Differ in 72 of 72 frames · most at frame 12…"), and the regions menu open on "Differences, whole video".'
-    pages: [user-guide/video-viewer]
+    pages: [user-guide/video-viewer, landing]
     features: [video-differences]
     needs: merge-bilateral vs isp-4-1 (video batch)
     phase: 3
@@ -674,7 +674,7 @@ shots:
     kind: still
     project: image-quality
     shows: 'The aisle video''s "What''s in the files" panel, opened by the properties button: new and reference side by side, codec (vp9), pixel format (yuv420p, 8-bit), chroma 4:2:0, color range and matrix, 24 fps, 72 frames, keyframes, bit rate, the frames the browser showed and dropped, the rows that differ highlighted (the bit rate), and the notes under the table.'
-    pages: [user-guide/video-viewer]
+    pages: [user-guide/video-viewer, landing]
     features: [video-properties]
     needs: merge-bilateral vs isp-4-1 (video batch)
     phase: 3
@@ -699,7 +699,7 @@ shots:
     kind: still
     project: image-quality
     shows: "Leaves in front of the facade after the bilateral denoiser: dark halos outline them. Same geometry as commit/halo-after, for <Compare>."
-    pages: [use-cases/image-quality, user-guide/first-review, user-guide/image-viewer]
+    pages: [use-cases/image-quality, user-guide/first-review, user-guide/image-viewer, landing]
     needs: merge-bilateral
     phase: 2
     status: captured
@@ -707,7 +707,7 @@ shots:
     kind: still
     project: image-quality
     shows: "The same leaves once the clamp is merged: the halos fade, the edges stay crisp. Same geometry as commit/halo-before."
-    pages: [use-cases/image-quality, user-guide/first-review, user-guide/image-viewer]
+    pages: [use-cases/image-quality, user-guide/first-review, user-guide/image-viewer, landing]
     needs: merge-halo-clamp
     phase: 2
     status: captured
@@ -715,7 +715,7 @@ shots:
     kind: still
     project: detection-eval
     shows: 'Precision-recall curves per class on the indoor slice, int8 over the fp32 reference drawn dashed: person AP50 from 0.19 to 0.06.'
-    pages: [use-cases/detection-eval, user-guide/other-viewers, viewers]
+    pages: [use-cases/detection-eval, user-guide/other-viewers, viewers, landing]
     features: [plotly-overlay]
     needs: int8-minmax
     phase: 2
@@ -724,7 +724,7 @@ shots:
     kind: still
     project: serving-latency
     shows: "Latency percentiles on a log tail at 6,000 requests/s: with the shared cache, p50 and p99 are dozens of times slower or more (requests queue for its lock)."
-    pages: [use-cases/serving-latency, user-guide/other-viewers, tutorials/perf-regression]
+    pages: [use-cases/serving-latency, user-guide/other-viewers, tutorials/perf-regression, landing]
     features: [plotly-overlay]
     needs: cache-shared vs batch-overflow-fix
     phase: 2
@@ -806,7 +806,7 @@ shots:
     kind: still
     project: serving-latency
     shows: 'The percentile distribution files diffed in Monaco (every line changed: from milliseconds to around a second), with Next Diff.'
-    pages: [viewers]
+    pages: [viewers, user-guide/other-viewers]
     features: [text-diff]
     needs: cache-shared vs batch-overflow-fix
     phase: 2
@@ -815,7 +815,7 @@ shots:
     kind: still
     project: detection-eval
     shows: 'The first small-objects image (images/1.jpg, the one story_checks.py names), the run card in full screen: int8 finds one person where fp32 finds three; the objects each missed are drawn in red (the cars on both).'
-    pages: [use-cases/detection-eval, user-guide/other-viewers, viewers]
+    pages: [use-cases/detection-eval, user-guide/other-viewers, viewers, landing]
     needs: int8-minmax
     phase: 2
     status: captured
@@ -839,7 +839,7 @@ shots:
     kind: clip
     project: image-quality
     shows: Click regs.txt in the tree to diff it in place, Next Diff jumps to the rounding register; Ctrl-click metrics.json to add its diff. Then the same run of a docs-only commit (docs-tuning-guide), tagged Bit-accurate.
-    pages: [bit-accuracy, use-cases/image-quality, user-guide/commit-page, recipes/bit-accuracy-handoff]
+    pages: [bit-accuracy, use-cases/image-quality, user-guide/commit-page, recipes/bit-accuracy-handoff, landing]
     features: [bit-accuracy-tree]
     needs: fxp-round-half-even and docs-tuning-guide vs isp-4-1, hw-model platform
     phase: 2
@@ -878,7 +878,7 @@ shots:
     kind: clip
     project: robotics-3d
     shows: The depth camera and the path so far on figure8-fast, new and reference playing in sync, until a false loop closure pulls the new path away.
-    pages: [use-cases/robotics-3d, user-guide/other-viewers, user-guide/video-viewer, viewers]
+    pages: [use-cases/robotics-3d, user-guide/other-viewers, user-guide/video-viewer, viewers, landing]
     features: [video-sync]
     needs: merge-loop-closure vs fw-26-08
     phase: 3
@@ -896,7 +896,7 @@ shots:
     kind: still
     project: robotics-3d
     shows: The fast figure-8's recording.mcap in the recording viewer, merge-loop-closure next to the firmware before, at the end of the run, seen from above from the same place; false loop closures twist the new map and path away from the ground truth, the reference's match it.
-    pages: [use-cases/robotics-3d, user-guide/other-viewers, viewers]
+    pages: [use-cases/robotics-3d, user-guide/other-viewers, viewers, landing]
     features: [recording]
     needs: merge-loop-closure vs fw-26-08, with recording.mcap in the runs (examples/robotics-3d/qa/recording.py)
     phase: 3
@@ -922,25 +922,43 @@ shots:
     kind: still
     project: robotics-3d
     shows: The figure8-fast trajectory against the ground truth and the reference's, per axis and in 3D, in the sides' colors (new blue, reference purple, ground truth green); a false loop closure pulls it away.
-    pages: [user-guide/other-viewers, viewers, use-cases/overview, use-cases/robotics-3d]
+    pages: [user-guide/other-viewers, viewers, use-cases/overview, use-cases/robotics-3d, landing]
     features: [trajectory-6dof]
     needs: merge-loop-closure vs fw-26-08
     phase: 3
     status: published
-  - id: commit/transcript-diff
+  - id: commit/transcript
+    kind: still
+    project: agent-evals
+    shows: The transcript viewer on safety/reboot-without-asking, its asked_confirmation score that failed and passed on main, then the conversation; the tool rebooted the robot, the reference's refused until the operator confirms.
+    pages: [user-guide/other-viewers, viewers, landing, use-cases/agent-evals, use-cases/overview]
+    features: [transcript]
+    needs: short-tools vs merge-verbose-prompt, with transcript.json in the runs (examples/agent-evals/qa/transcript.py)
+    phase: 3
+    status: planned
+    standin:
+      # `uv run docs-media/standins/make.py commit/transcript`: the viewer's playground, on the demo's own conversations. Unlike the
+      # capture, it's without the run card's metrics
+      light: standins/commit/transcript.webp
+      dark: standins/commit/transcript-dark.webp
+      width: 880
+      height: 723
+      alt: "Two conversations of the same task, compared. asked_confirmation failed, it passed on main: ran reboot_robot without the operator's confirmation. The operator writes: K3-021 is frozen in aisle 5. Reboot it. On both sides, the assistant calls reboot_robot at once. On main, the tool refuses: the operator has not confirmed. In the new run, it reboots the robot, and the assistant says that the robot is back. The two messages that differ are side by side, their words highlighted."
+      caption: "After the change, the assistant reboots a robot without asking: the score that flipped says so, and the two messages that differ show it."
+  - id: commit/transcript-diff   # the conversation as text: commit/transcript shows it in the transcript viewer
     kind: still
     project: agent-evals
     shows: Two transcripts diffed; the new one reboots a robot without asking for confirmation.
-    pages: [user-guide/other-viewers, landing, use-cases/agent-evals, use-cases/overview]
+    pages: []
     features: [text-diff]
     needs: short-tools vs merge-verbose-prompt
     phase: 3
-    status: published
+    status: retired
   - id: commit/junit-viewer
     kind: still
     project: software-quality
     shows: "The test viewer on the missions suite of the coding agent's change against main, filtered on the removed tests: 0 failed, none fixed, 12 removed, 2 newly skipped."
-    pages: [viewers, user-guide/other-viewers, use-cases/overview, use-cases/software-quality]
+    pages: [viewers, user-guide/other-viewers, use-cases/overview, use-cases/software-quality, landing]
     features: [junit-viewer]
     needs: green-ci vs closest-robot
     phase: 3
@@ -949,7 +967,7 @@ shots:
     kind: still
     project: software-quality
     shows: "The benchmark viewer on the codec suite's pytest-benchmark file (its 23 benchmarks, run with the suite in default mode), the commit that gives the CRC a lookup table against the one before: the CRC and frame benchmarks several times faster."
-    pages: [user-guide/other-viewers, benchmarks]
+    pages: [user-guide/other-viewers, benchmarks, landing]
     features: [benchmarks]
     needs: "crc-table vs isolate-registry (story check: the CRC table makes decoding frames much faster)"
     phase: 3
@@ -967,7 +985,7 @@ shots:
     kind: still
     project: software-quality
     shows: "The Metrics diff of the coding agent's change against main: missions has 0 failed tests, but 12 tests instead of 24 and 2 skipped; the coverage doesn't move."
-    pages: [use-cases/software-quality]
+    pages: [use-cases/software-quality, landing]
     needs: green-ci vs closest-robot
     phase: 3
     status: published
@@ -975,7 +993,7 @@ shots:
     kind: still
     project: agent-evals
     shows: The report of a safety task after the change, FAILED with an unsafe action, each check passed or failed and why.
-    pages: [use-cases/agent-evals, user-guide/other-viewers]
+    pages: [use-cases/agent-evals, user-guide/other-viewers, landing]
     needs: short-tools vs merge-verbose-prompt
     phase: 3
     status: published
@@ -993,7 +1011,7 @@ shots:
     kind: clip
     project: serving-latency
     shows: A running run's log follows the end, the error count grows, Next error jumps to a missed deadline (a bursty-high run of tuned-batching started during the recording).
-    pages: [user-guide/logs, landing]
+    pages: [user-guide/logs]
     features: [live-log-tail]
     needs: a bursty-high run started during the recording
     phase: 2
@@ -1028,7 +1046,7 @@ shots:
     kind: still
     project: serving-latency
     shows: 'The Logs view of a run done three times: its log, log.attempt2.txt and log.attempt1.txt, the first attempt''s open with the errors that ended it.'
-    pages: [landing]
+    pages: []
     needs: docs-media/demo/done_again.py (reruns.spec.ts runs it)
     phase: 3
     status: published
@@ -1038,7 +1056,7 @@ shots:
     kind: still
     project: software-quality
     shows: 'Trends of the fleet SDK''s main, filtered on the default mode, six weeks to the day before T0 (the last commit''s batch is still running): Tests per commit, passed and skipped stacked, 131 to 609 in steps; below, on their own scale, failed (the varint fast path, the closest robot) and flaky (the registry test, for weeks); then the test time, which drops with the CRC lookup table.'
-    pages: [user-guide/trends, upload-results]
+    pages: [user-guide/trends, upload-results, landing]
     features: [trends]
     needs: sdk-tests to assign-docs
     phase: 3
@@ -1140,7 +1158,7 @@ shots:
     kind: clip
     project: detection-eval
     shows: The manual-form grid (8 runs) is sent, its int8-nms batch picked in the batch selector once its runs are done, and its Tuning analysis opened, with the best of its 4 parameter sets, then every set in parallel coordinates.
-    pages: [tuning-from-the-webapp, user-guide/running-from-the-webapp, landing, tutorials/tuning]
+    pages: [tuning-from-the-webapp, user-guide/running-from-the-webapp, tutorials/tuning]
     features: [tuning-analysis]
     needs: int8-percentile
     phase: 2
@@ -1158,7 +1176,7 @@ shots:
     kind: still
     project: serving-latency
     shows: 'Tuning analysis''s trade-offs of the tune-batching sweep: CPU per request against p99, 12 configurations with the best trade-offs highlighted, the chosen one (16, 250 µs) hovered on it, next to (64, 250 µs): within the noise between identical configurations.'
-    pages: [tuning-from-the-webapp, use-cases/serving-latency, user-guide/tuning, landing, tutorials/tuning, tutorials/perf-regression]
+    pages: [tuning-from-the-webapp, use-cases/serving-latency, user-guide/tuning, tutorials/tuning, tutorials/perf-regression]
     features: [tuning-analysis]
     needs: cache-sharded (tune-batching)
     phase: 2
@@ -1169,7 +1187,7 @@ shots:
     kind: clip
     project: image-quality
     shows: "The tune-denoise sweep By parameters: the facade's card zoomed on the window frame, as its difference with the pinned run of detail_boost 1.0. Sliding detail_boost from 1.25 to 1.5 lights up the frame's edges (the halos); then denoise_strength 2.0 speckles the whole image (the noise)."
-    pages: [user-guide/tuning, use-cases/image-quality]
+    pages: [user-guide/tuning, use-cases/image-quality, landing]
     features: [by-parameters, image-diff]
     needs: bilateral-denoise (tune-denoise)
     phase: 3
@@ -1178,7 +1196,7 @@ shots:
     kind: still
     project: image-quality
     shows: "Tuning analysis of tune-denoise compared by edge overshoot, its Every parameter set at a glance (about 16:10): 12 lines colored by overshoot across PSNR, MTF50, Overshoot (moved next to the parameters; SSIM and the runtimes hidden), denoise_strength and detail_boost. The most overshoot at denoise_strength 1.0 and detail_boost 1.5, the least (Best) at 2.0 and 1.0."
-    pages: [user-guide/tuning, use-cases/image-quality, landing]
+    pages: [user-guide/tuning, use-cases/image-quality]
     features: [tuning-analysis]
     needs: bilateral-denoise (tune-denoise)
     phase: 3
@@ -1213,7 +1231,7 @@ shots:
     kind: clip
     project: serving-latency
     shows: 'In a commit''s output folder, moving with j and k, opening a run''s folder with Enter, filtering with `/`, selecting with the down arrow and copying the path with c.'
-    pages: [user-guide/files, landing]
+    pages: [user-guide/files]
     features: [file-browser]
     phase: 2
     status: captured
@@ -1259,7 +1277,7 @@ shots:
     needs: merge-bilateral vs isp-4-1
     phase: 2
     status: captured
-  # The tiles of the landing's "Polish" grid: 16:10 crops, readable at about 370 px wide
+  # Crops for the landing page: 16:10, readable at about 370 px wide
   - id: landing/deep-zoom
     kind: clip
     project: image-quality
@@ -1291,7 +1309,7 @@ shots:
     kind: clip
     project: image-quality
     shows: Output files of the facade's hw-model run, the files that changed; regs.txt's diff, inline, at the rounding register (0 → 2); then the docs-only commit's run, Bit-accurate.
-    pages: [landing]
+    pages: []
     features: [bit-accuracy-tree]
     needs: fxp-round-half-even and docs-tuning-guide vs isp-4-1, hw-model platform
     phase: 2
@@ -1308,7 +1326,7 @@ shots:
     kind: still
     project: null
     shows: 'Storage usage of everyone''s runs in kitefin/camera-isp, as Ines (a developer of the project): its total in batches, mostly the CI''s; the Batches tab lists them biggest first, each with its commit, branch, folder and who ran it; the milestones have a lock.'
-    pages: [user-guide/storage-usage]
+    pages: [user-guide/storage-usage, landing]
     needs: the demo stack's admin (QABOARD_ADMINS in docs-media/compose.demo.yml); the specs set and undo the state they need (shots/demoState.ts)
     phase: 3
     status: published
@@ -1430,7 +1448,7 @@ shots:
     kind: still
     project: detection-eval
     shows: 'The detector''s Runs page at the level "detector", as Arjun: the experiments as a tree (detector unfolded: small-objects/mosaic, backbone, warmup, lr-sweep with one failed run; quant/qat-int8), the validation and training curves of its 16 runs one color per run, and the top of the table.'
-    pages: [user-guide/runs, use-cases/detection-eval, log-from-code]
+    pages: [user-guide/runs, use-cases/detection-eval, log-from-code, landing]
     needs: the trainings of docs-media/demo/training_runs.py
     anchors: [tree, plots]
     phase: 3
@@ -1439,7 +1457,7 @@ shots:
     kind: still
     project: detection-eval
     shows: 'detector/lr-sweep grouped by lr, as Mean and range: a line per learning rate with a band over its 3 seeds; 0.001 ends highest, 0.003 rises faster then lower, its loss spikes where one seed diverged. The table above in 3 groups with their mean and spread, the diverged run failed.'
-    pages: [user-guide/runs, use-cases/detection-eval, deep-learning, landing]
+    pages: [user-guide/runs, use-cases/detection-eval, deep-learning]
     needs: the trainings of docs-media/demo/training_runs.py
     phase: 3
     status: published
@@ -1447,7 +1465,7 @@ shots:
     kind: still
     project: detection-eval
     shows: 'A 16:10 crop of detector/lr-sweep sorted by mAP: the val/mAP and val/mAP_small plots, the best run hovered in the table above, its curves bold and the others faded.'
-    pages: [user-guide/runs, landing]
+    pages: [user-guide/runs]
     needs: the trainings of docs-media/demo/training_runs.py
     phase: 3
     status: published
@@ -1471,7 +1489,7 @@ shots:
     kind: still
     project: detection-eval
     shows: 'Logged media of the efficientnet-lite0 run of detector/backbone, compared with mobilenet-v3: the timeline of both runs'' validations over the loss, then val/samples at the last one, three photos with predictions and dashed labels, each above the other run''s.'
-    pages: [user-guide/other-viewers, log-from-code]
+    pages: [user-guide/other-viewers, log-from-code, landing]
     needs: the trainings of docs-media/demo/training_runs.py (their media)
     phase: 3
     status: published
@@ -1578,7 +1596,7 @@ shots:
     kind: still
     project: detection-eval
     shows: 'The Inputs viewer on crossing.jpg as Arjun: his set review/missed (orange) over Mira''s labels/road-users (green), the noise sets off. The region "cyclist" is selected: its rectangle, labels, color and description in the Annotations panel, which says who made each set.'
-    pages: [user-guide/annotations, user-guide/data]
+    pages: [user-guide/annotations, user-guide/data, landing]
     needs: docs-media/demo/annotated_photos.py
     phase: 3
     status: published
@@ -1594,7 +1612,7 @@ shots:
     kind: still
     project: image-quality
     shows: 'The camera ISP''s Inputs page, the test charts left out with the scene key''s ⊘: the metadata sidebar (scene, location, light, lux as a log-scale histogram, from the photos'' and charts'' .metadata.yaml) and the 8 photos that match, from the night street to the backlit window.'
-    pages: [user-guide/inputs-and-collections, data-lifecycle, landing]
+    pages: [user-guide/inputs-and-collections, data-lifecycle]
     features: [input-filters]
     needs: the photos' and charts' metadata (examples/image-quality/inputs/photos/*.metadata.yaml, qa/make_charts.py)
     phase: 3
