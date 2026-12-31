@@ -339,7 +339,7 @@ const OutputTags = ({ output, mismatch, output_ref, style }) => {
 }
 
 // What people do with a run card's run, grouped at the right of its header: open its output directory, copy its path
-// (its link where people don't open the server's folders), (WebCDE), then its menu: what we know about it and its
+// (its link where people don't open the server's folders), (WebCDE), its simulation, then its menu: what we know about it and its
 // actions. Each says what it does on hover.
 // The menus open on click: their buttons only act directly when there is nothing to choose from.
 const OutputActions = ({ output, output_ref, manifests, project, commit, type, style }) => {
@@ -355,9 +355,6 @@ const OutputActions = ({ output, output_ref, manifests, project, commit, type, s
   const open_folder = output_ref ? "Open the output directory in the browser: this run's or the reference's" : "Open the output directory in the browser"
   const copy_folder = `Copy the ${shared_paths ? 'path of' : 'link to'} the output directory${output_ref ? ": this run's or the reference's" : ''}`
   return <span className="output-actions" style={style}>
-    {output_type !== 'optim_iteration' && !output.is_pending && !deleted && !started_from_code(output) && <Tooltip content="Open its blocks, parameters and images, and run it again with other values" hoverOpenDelay={300} placement="top">
-      <Button size="small" variant="minimal" icon="wrench" text="Tweak" onClick={() => open_simulation(output)}/>
-    </Tooltip>}
     {cde_shs.map(cde_sh => {
       const cde_dir = cde_sh.replace(/\/?cde.sh$/, '')
       return <Tooltip key={cde_sh} content="Open in WebCDE">
@@ -387,6 +384,10 @@ const OutputActions = ({ output, output_ref, manifests, project, commit, type, s
       />
       </Tooltip>}
     )}
+    {/* after WebCDE, which only shows once the files are known: the button doesn't move under the pointer */}
+    {output_type !== 'optim_iteration' && !output.is_pending && !deleted && !started_from_code(output) && <Tooltip content="Open its blocks, parameters and images here, and run it again with other values" hoverOpenDelay={300} placement="top">
+      <Button outlined={true} size="small" style={{marginRight: "5px"}} icon="wrench" text="Simulation" onClick={() => open_simulation(output)}/>
+    </Tooltip>}
 
     {output_ref ? <PopoverNext placement="bottom" content={
       <Menu>

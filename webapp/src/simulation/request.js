@@ -6,7 +6,7 @@ import { run_ref } from '../utils/runFilters';
 
 // The page's keys in the URL: the run, and which of its simulations is open
 export const url_defaults = { simulation: undefined, simulated: undefined };
-/** Opens the simulation of a run: its card's Tweak button */
+/** Opens the simulation of a run: its card's Simulation button */
 export const open_simulation = output => updateSelected({ selected_views: 'simulation', simulation: String(run_ref(output)), simulated: undefined });
 
 /** Back to the runs it was opened from */

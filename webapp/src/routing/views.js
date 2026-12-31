@@ -59,7 +59,7 @@ export const VIEWS = {
     label: 'Run tests / tuning', heading: 'Run tests on this commit', icon: 'play', reference_bar: false, destination: true,
     hint: 'Run this commit on more tests, or with other parameters, from the web app.',
   },
-  // one run (?simulation=): opened from its card's Tweak button, not from the sidebar
+  // one run (?simulation=): opened from its card's Simulation button, not from the sidebar
   'simulation': {
     label: 'Simulation', icon: 'wrench', results: true, options: false, reference_bar: false, destination: true,
     hint: "One run's blocks in order, their parameters and images: change values and run it again.",

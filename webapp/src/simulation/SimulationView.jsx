@@ -1,4 +1,4 @@
-// The simulation of one run, opened by the Tweak button of its card: its blocks in order, the parameters of the one
+// The simulation of one run, opened by the Simulation button of its card: its blocks in order, the parameters of the one
 // selected and its images. "Run chain" runs it again with the values changed, as a batch of the commit (request.js).
 // ?simulation=<run> says which run, &simulated=<run> which of its simulations is open.
 import { useEffect, useMemo, useState } from "react";
@@ -56,7 +56,7 @@ export const SimulationView = ({ project, commit, config, metrics, controls, onC
   if (!run) return <><PixelIcons palette={palette} look={look}/>{commit?.is_loaded ? <NonIdealState
     icon="search"
     title={query.simulation ? 'This run is not on this commit' : 'Choose a run'}
-    description="Choose one in the bar at the top, or with the Tweak button of its card."
+    description="Choose one in the bar at the top, or with the Simulation button of its card."
     action={<Button icon="media" text="Visualizations" onClick={() => updateSelected({ selected_views: 'visualizations' })}/>}
   /> : <Spinner/>}</>;
   // another run: nothing is kept from the previous one

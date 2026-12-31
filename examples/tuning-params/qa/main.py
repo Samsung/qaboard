@@ -3,7 +3,7 @@ A toy image pipeline (sensor, denoise, sharpen, color) whose parameters come fro
 
 run(context) computes made-up quality metrics from the parameters. params(context) describes the parameters to
 QA-Board's tuning form, in the contract of qaboard/params_contract.py: names, types, current values, ranges, where each value comes from.
-It also lists the blocks in the order they run, with their streams: the simulation of a run (its Tweak button) shows them.
+It also lists the blocks in the order they run, with their streams: the simulation of a run (its Simulation button) shows them.
 Everything about the project's settings (files, block versions, defaults) stays here: QA-Board only reads the answer.
 """
 import json
