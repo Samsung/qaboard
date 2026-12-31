@@ -475,17 +475,19 @@ html.bp6-dark[data-sim-palette] { --sim-page: var(--night-black); --sim-page-inp
 .qa-sim-room .qiv-names-together span:not([data-shown]) > .qiv-label:hover { color: var(--sim-text); }
 .qa-sim-room .qiv-image-note { bottom: 1px; }
 html[data-sim-palette] .qa-sim .qa-sim-room :is(.qiv-image-note, .qiv-notes) .bp6-tag.bp6-minimal { background: none; border-color: transparent; box-shadow: none; }
-/* the input is at the height of the output's images: as much over it as over them (--over), and as much room under it */
+/* in the images' window, pages end under their images, as far from them as at the sides. The input and the output are as high,
+   and their images start at the same height (--over: what's over the output's) */
+.qa-sim-frames[data-input] > .qa-sim-frame > .qa-sim-room { flex: none; align-content: start; padding: var(--around); }
 .qa-sim-frames:has(> .qa-sim-frame:last-child .qiv-names) { --over: 24px; }
 .qa-sim-frames:has(> .qa-sim-frame:last-child .qiv-diff-tools) { --over: 54px; }
-.qa-sim-frames[data-input] > .qa-sim-frame:not(:last-child) > .qa-sim-room > * { box-sizing: border-box; min-height: calc(var(--over, 0px) + var(--output-height, 0px)); padding-top: var(--over, 0px); }
+.qa-sim-frames[data-input] > .qa-sim-frame > .qa-sim-room > * { box-sizing: border-box; min-height: calc(var(--over, 0px) + max(var(--output-height, 0px), var(--input-height, 0px))); }
+.qa-sim-frames[data-input] > .qa-sim-frame:not(:last-child) > .qa-sim-room > * { padding-top: var(--over, 0px); }
+.qa-sim-frames > .qa-sim-strip { align-self: start; height: calc(var(--over, 0px) + var(--output-height, 0px) + 60px); }
 /* without names, what the viewer says is over the image, not on it */
 .qa-sim-frames > .qa-sim-frame .qiv-header:not(:has(.qiv-names)) .qiv-notes { top: calc(2px - var(--names)); }
 .qa-sim-room .qiv-notes { right: calc((100% - var(--images, 100%)) / 2); }
-/* the difference's settings: at the top left of the page, like the simulation's other buttons. They take 30px over the
-   images' names, and go up by the room left over that, to 8px from the page's edge (--lift: what's more in its padding) */
-.qa-sim-room:has(.qiv-diff-tools) { container-type: size; --lift: 13px; }
-.qa-sim-room .qiv-diff-tools { justify-content: flex-start; align-items: flex-start; flex-wrap: nowrap; gap: 8px; height: 30px; min-width: max-content; margin: 0 auto; transform: translateY(calc(max(0px, 100cqh - 30px - var(--names) - var(--qiv-stage-height)) / -2 - var(--lift))); }
+/* the difference's settings: at the top left of the images, like the simulation's other buttons, 30px high with the room under them */
+.qa-sim-room .qiv-diff-tools { justify-content: flex-start; align-items: flex-start; flex-wrap: nowrap; gap: 8px; height: 30px; min-width: max-content; margin: 0 auto; }
 .qa-sim-room .qiv-diff-tools .qiv-group { display: contents; }
 .qa-sim .qiv-diff-tools :is(.qiv-button, .qiv-select select) { height: 24px; font: var(--sim-size)/20px var(--sim-font); color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); }
 .qa-sim .qiv-diff-tools .qiv-button { padding: 0 10px; }
@@ -639,7 +641,9 @@ html[data-sim-palette] .qa-sim.qa-sim-side .qiv-sensor-tool > .qiv-button { widt
 .qa-sim-docked .qa-sim-room .qiv-stage { overflow: visible; }
 .qa-sim-docked .qa-sim-room :is(.qiv-pane, .qiv-tile) { box-shadow: 0 0 0 8px var(--mat), 0 0 0 9px var(--sim-edge); }
 .qa-sim-docked .qa-sim-room .qiv-names { z-index: 1; }
-.qa-sim-docked .qa-sim-room:has(.qiv-diff-tools) { --lift: 0px; }
+/* (at the top of the page: up by half of the room left over the images, but as far from its edge as from its side) */
+.qa-sim-docked .qa-sim-room:has(.qiv-diff-tools) { container-type: size; }
+.qa-sim-docked .qa-sim-room .qiv-diff-tools { transform: translateY(calc(max(0px, 100cqh - 30px - var(--names) - var(--qiv-stage-height)) / -2 + 4px)); }
 .qa-sim-docked .qa-sim-room .qiv-names .qiv-label { height: 25px; bottom: 8px; margin-left: -9px; padding: 0 14px 0 10px; background: var(--mat); border: 1px solid var(--sim-edge); border-bottom: 0; border-radius: var(--sim-round) var(--sim-round) 0 0; }
 .qa-sim-docked .qa-sim-room .qiv-image-note { bottom: 11px; }
 .qa-sim-docked .qa-sim-room .qiv-names-together span + span > .qiv-label { margin-left: -1px; }

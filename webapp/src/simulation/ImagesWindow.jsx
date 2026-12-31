@@ -159,6 +159,8 @@ const Images = ({ project, commit, output, original, label, images, original_ima
   const [values, setValues] = useState(null);
   const [analysis, setAnalysis] = useState(null);
   const [output_height, setOutputHeight] = useState(0);
+  const [input_height, setInputHeight] = useState(0);
+  const onInputSize = useMemo(() => (_, height) => setInputHeight(height), []);
   const onOutputSize = useMemo(() => (_, height) => setOutputHeight(height), []);
   // under the images: the regions of interest, or the analysis
   const [showRegions, onShowRegionsChange] = useState(false);
@@ -183,12 +185,13 @@ const Images = ({ project, commit, output, original, label, images, original_ima
   return <OnlyTheseRuns labels={card_props.labels}>
     <div className="qa-sim-tools" ref={setTools}/>
     {sensor.button}
-    <div className="qa-sim-frames" data-input={size} data-compared={(!!original && !withoutReference) || undefined} style={{ '--output-height': `${output_height}px` }}>
+    <div className="qa-sim-frames" data-input={size} data-compared={(!!original && !withoutReference) || undefined} style={{ '--output-height': `${output_height}px`, '--input-height': `${['large', 'small'].includes(size) ? input_height : 0}px` }}>
       {/* the same run's: what it's compared with is picked in its tools */}
       {['large', 'small'].includes(size) && <Frame
         {...frame_of('Input', 'in', images.input)}
         sensor={sensor.input}
         beside={!!original && !withoutReference}
+        onSize={onInputSize}
         card_props={{ ...card_props, output_ref: undefined, labels: { ...card_props.labels, new: 'Input' } }}
         after={<span className="qa-sim-folds">
           {size === 'large' ? resize('small', 'left', 'Make the input small') : <>
