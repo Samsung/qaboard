@@ -43,6 +43,8 @@ const batch_snippet = (name, inputs) => [
   '  annotations:',
   `    # to keep those of a day: ${name}@${yesterday()}`,
   `    sets: ${name}`,
+  '  # for a run per annotation, instead of a run per input:',
+  '  # one_run_per: annotation',
 ].join('\n');
 
 const find_snippet = (project, name) => [

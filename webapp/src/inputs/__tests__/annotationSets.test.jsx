@@ -75,7 +75,7 @@ test('a set opens on its labels, that filter the inputs, and how to use it', asy
   renderPage();
   fireEvent.click(await screen.findByRole('button', { name: 'labels/road-users' }));
   expect(await screen.findByRole('link', { name: /^car 900/ })).toHaveAttribute('href', '/p/inputs?annotation_set=1&label=car');
-  expect(screen.getByText(code(/annotations:\n {4}# to keep those of a day: labels\/road-users@\d{4}-\d\d-\d\d\n {4}sets: labels\/road-users/))).toBeInTheDocument();
+  expect(screen.getByText(code(/annotations:\n {4}# to keep those of a day: labels\/road-users@\d{4}-\d\d-\d\d\n {4}sets: labels\/road-users\n.*\n {2}# one_run_per: annotation$/))).toBeInTheDocument();
   expect(screen.getByText(code(/annotations\.find\(\n {4}"labels\/road-users"/))).toBeInTheDocument();
 });
 
