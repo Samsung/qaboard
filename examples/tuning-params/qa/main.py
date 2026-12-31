@@ -64,7 +64,7 @@ def params(context):
       described.append({"key": key, "type": "Categorical", "value": values[key][0],
                         "categories": ['Custom', *spec['versions']], "structural": True,
                         "description": f"Version of the {block} block: it decides which parameters exist",
-                        "path": [block], "source": values[key][1]})
+                        "group": [block], "source": values[key][1]})
     version = str(values.get(f'{block}.__Version__', ('1.1.0',))[0])
     params_ = {**spec['params'], **((spec.get('version_params') or {}).get(version) or {})}
     for name, p in params_.items():
@@ -73,7 +73,7 @@ def params(context):
       described.append({
         "key": key, "type": p['type'], "value": value,
         **{k: p[k] for k in ('min', 'max', 'categories', 'shape', 'default', 'description', 'readonly') if k in p},
-        "path": [block], "source": source,
+        "group": [block], "source": source,
       })
   return {"version": 1, "params": described}
 

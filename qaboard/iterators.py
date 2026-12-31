@@ -1108,7 +1108,7 @@ def _int_or_none(value) -> int | None:
   return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def parameter_values(parameter_search: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
+def _parameter_values(parameter_search: dict[str, Any]) -> tuple[list[str], list[list[Any]]]:
   keys = sorted(parameter_search)
   values = []
   for key in keys:
@@ -1127,7 +1127,7 @@ def parameter_grid(parameter_search: dict[str, Any]) -> Iterator[dict[str, Any]]
   All the combinations of {parameter: [values...]}, keys sorted, the last one changing first
   (the order of scikit-learn's ParameterGrid, which we used before).
   """
-  keys, values = parameter_values(parameter_search)
+  keys, values = _parameter_values(parameter_search)
   for combination in product(*values):
     yield dict(zip(keys, combination))
 
@@ -1138,7 +1138,7 @@ def parameter_sampler(parameter_search: dict[str, Any], n_iter: int | None = Non
   (all of them, shuffled, without `n_iter`, when it's negative or larger than the grid).
   """
   import random
-  keys, values = parameter_values(parameter_search)
+  keys, values = _parameter_values(parameter_search)
   size = 1
   for value in values:
     size *= len(value)

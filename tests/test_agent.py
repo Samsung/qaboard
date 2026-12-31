@@ -354,7 +354,7 @@ class TestWhatItRuns(AgentTestCase):
 
 
 class TestParameters(AgentTestCase):
-  """The tuning form's questions: what a commit's params(context) describes, with `qa batch --params`"""
+  """The tuning form's questions: what a commit's params(context) describes, with `qa batch --list-params`"""
   answer = {"version": 1, "available": True, "warnings": [], "configurations": [
     {"configs": ["base"], "tests": 2, "params": [{"key": "A.gain", "type": "Real", "value": 1.0}]}]}
 
@@ -374,7 +374,7 @@ class TestParameters(AgentTestCase):
     status, api = self.ask(self.commit(config="project: {name: acme/app/sub, entrypoint: main.py}\nagent:\n  setup: echo built > built.txt\n"))
     self.assertEqual(status, 'done', api.reports)
     (call,) = self.calls()
-    self.assertEqual(call["argv"], ['batch', '--batch=images', '--params', '--list-inputs', '--params-changes={"A.__Version__": "2; touch x"}'])
+    self.assertEqual(call["argv"], ['--tuning={"A.__Version__": "2; touch x"}', 'batch', '--batch=images', '--list-params', '--list-inputs'])
     self.assertIn('built.txt', call["files"])
     self.assertEqual(call["env"]["QABOARD_TOKEN"], "qab_batch_of-the-requester")
     self.assertEqual({k: api.reports[-1][k] for k in ('status', 'answer')}, {"status": "done", "answer": self.answer})
@@ -405,6 +405,27 @@ class TestParameters(AgentTestCase):
     self.assertEqual((status, self.calls()), ('failed', []))
     status, api = self.ask(self.commit(), batches=[])
     self.assertIn("names no batch", api.reports[-1]["message"])
+
+  def test_asked_again_while_the_first_claim_waits_for_a_build(self):
+    settings = self.settings()
+    first, second = ({"id": "same", "claim_id": claim, "kind": "params"} for claim in ("one", "two"))
+    self.assertNotEqual(agent.request_name(first), agent.request_name(second))
+    build, api = settings.workdir / 'builds' / 'x', FakeApi()
+    with mock.patch.object(agent, 'REPORT_EVERY', 0.01), agent.build_lock(build):
+      waiting = threading.Thread(target=lambda: self.enter(build, api, first))
+      waiting.start()
+      deadline = time.time() + 5
+      while not api.reports and time.time() < deadline:
+        time.sleep(0.01)
+    waiting.join(5)
+    self.assertEqual(api.reports[0]["status"], 'running')
+    self.assertFalse(agent.build_lock(build).locked())
+    with mock.patch.object(agent, 'REPORT_EVERY', 0.01), agent.build_lock(build), self.assertRaises(agent.Stopped):
+      self.enter(build, FakeApi(stop=True), second)
+
+  def enter(self, build, api, request):
+    with agent.waiting_for_build(build, api, request):
+      pass
 
   def test_says_why_it_failed(self):
     commit = self.commit()

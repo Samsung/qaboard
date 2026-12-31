@@ -131,12 +131,14 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
 
 ### CLI
 - **Parameters projects describe** (`params(context)`, `qaboard/params_contract.py`), before a release makes it public:
-  - Fields we don't know (`unit`, `step`, `group`, `widget`...) are dropped by the project's `qa`, the agent and the server.
-    Adding one later needs all of them upgraded. Pass them through, within the size limit? [S]
-  - Its name: `params`, or `parameters` like the roadmap's sketch? [S]
+  - What its types can't say: values that may be `null`, lists of any length and dictionaries, bounds that are excluded, a log scale. [S each]
+  - `qa batch --list-params` exits with 0 when the hook fails or there is none, as QA-Board reads the errors in its answer. An
+    option for CI, that exits with 1 on what it warns about? [S]
+  - A helper that describes a dataclass or a pydantic model (`qaboard.params.from_model`): it's most of the code of such hooks. [M]
   - `TunedParameters` (tests get only the parameters they have) applies to `--tuning-search`, not to `--tuning` nor `qa optimize`:
-    the same values then give runs with other parameters, so other output folders. Everywhere, or nowhere? [M, behaviour]
-  - One run's parameters can't be asked: `--params` needs a batch, and ignores `--runs-file`. Tuning one run live needs it. [S]
+    the same values then give runs with other parameters, so other output folders. Everywhere, or nowhere? If it
+    stays, `qa batch` should also say when a name is described for no test (a typo). [M, behaviour]
+  - One run's parameters can't be asked: `--list-params` needs a batch, and ignores `--runs-file`. Tuning one run live needs it. [S]
 - `qa check-bit-accuracy --batch <batch>` warns and passes when the batch exists but none of its inputs do ("There are
   no runs to compare"), like `qa batch` does. Failing would break the CI jobs that pass this way today. [S, behaviour]
 - Batches from a computer are named after the login on it (`@$USER| <label>`, `QA_USER` overrides, qa.py's

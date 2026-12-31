@@ -1,5 +1,5 @@
 """
-The parameters projects describe for the tuning form (qaboard/params_contract.py, `qa batch --params`), and the
+The parameters projects describe for the tuning form (qaboard/params_contract.py, `qa batch --list-params`), and the
 example project that describes its own (examples/tuning-params).
 """
 import json
@@ -14,20 +14,20 @@ from types import SimpleNamespace
 from unittest import mock
 
 from qaboard.params_contract import (
-  TunedParameters, check_answer, check_description, describe, group_by_configuration, has_params_hook, parse_changes, read_description,
+  TunedParameters, check_answer, check_description, describe, group_by_configuration, has_params_hook, likely_mistakes, read_description,
 )
 
 EXAMPLE = Path(__file__).resolve().parent.parent / 'examples' / 'tuning-params'
 
 
 def context(configurations, extra_parameters=None):
-  return SimpleNamespace(configurations=configurations, extra_parameters=extra_parameters or {})
+  return SimpleNamespace(configurations=configurations, extra_parameters=extra_parameters or {}, job_options={}, input_metadata={})
 
 
 class TestCheckAnswer(unittest.TestCase):
   def test_keeps_what_follows_the_contract(self):
     answer = {"version": 1, "params": [
-      {"key": "A.gain", "type": "Real", "value": 1.0, "min": 0, "max": 16, "description": "gain", "path": ["A"],
+      {"key": "A.gain", "type": "Real", "value": 1.0, "min": 0, "max": 16, "description": "gain", "group": ["A"], "unit": "dB", "step": 0.5,
        "source": {"path": "configs/base.cfg"}},
       {"key": "A.Mat", "type": "Integer", "shape": [1, 3], "value": [[0, 0, 0]]},
       {"key": "A.__Version__", "type": "Categorical", "value": "1.1.0", "categories": ["1.0.0", "1.1.0"], "structural": True},
@@ -40,7 +40,7 @@ class TestCheckAnswer(unittest.TestCase):
   def test_leaves_out_parameters_without_key_type_or_value(self):
     params, warnings = check_answer({"version": 1, "params": [
       {"type": "Real", "value": 1},
-      {"key": "a", "type": "Float", "value": 1},
+      {"key": "a", "type": float, "value": 1},
       {"key": "b", "type": "Real"},
       "c",
       {"key": "d", "type": "Bool", "value": True},
@@ -52,16 +52,16 @@ class TestCheckAnswer(unittest.TestCase):
 
   def test_drops_optional_fields_of_the_wrong_kind(self):
     params, warnings = check_answer({"version": 1, "params": [
-      {"key": "a", "type": "Real", "value": 1, "min": "low", "max": float('inf'), "path": "A", "readonly": "yes"},
+      {"key": "a", "type": "Real", "value": 1, "min": "low", "max": "high", "step": 0, "group": 1, "readonly": "yes"},
     ]})
     self.assertEqual(params, [{"key": "a", "type": "Real", "value": 1}])
-    self.assertEqual(len(warnings), 4)
+    self.assertEqual(len(warnings), 5)
 
   def test_fields_sent_as_null_are_fields_the_project_does_not_provide(self):
     # Projects that write the same keys in each entry send null for what they have none of.
     params, warnings = check_answer({"version": 1, "params": [
       {"key": "a", "type": "Real", "value": 1, "min": None, "max": None, "categories": None, "shape": None,
-       "description": None, "default": None, "path": None, "source": None, "structural": None,
+       "description": None, "default": None, "group": None, "source": None, "structural": None,
        "readonly": None},
     ]})
     self.assertEqual(params, [{"key": "a", "type": "Real", "value": 1}])
@@ -74,11 +74,44 @@ class TestCheckAnswer(unittest.TestCase):
     self.assertEqual(params, [])
     self.assertIn('under "params"', warnings[0])
 
-  def test_later_versions_are_read_for_the_fields_we_know(self):
-    params, warnings = check_answer({"version": 2, "params": [{"key": "a", "type": "String", "value": "x", "unit": "px"}]})
-    self.assertEqual(params, [{"key": "a", "type": "String", "value": "x"}])
-    self.assertIn("version 2", warnings[0])
+  def test_fields_and_types_for_later_versions_reach_the_web_app(self):
+    # the project's qa, an agent's and the server's each check the answer: none hides what the next ones know
+    answer = {"version": 1, "params": [{"key": "a", "type": "Json", "value": [1], "widget": "curve"}, {"key": "b", "type": "Real", "value": 1, "maximum": 2}]}
+    params, warnings = check_answer(answer)
+    self.assertEqual(params, answer["params"])
+    self.assertEqual(len(warnings), 1)
+    self.assertIn("'Json', not one of", warnings[0])
+    self.assertEqual(check_description({"available": True, "configurations": [{"configs": [], "tests": 1, "params": params}]})["configurations"][0]["params"], params)
+    # what people check their hook with tells typos
+    typo, unknown = likely_mistakes({"configurations": [{"params": params}]})
+    self.assertIn('"maximum" isn\'t a field this qa knows: did you mean max?', typo)
+    self.assertIn('"widget"', unknown)
 
+  def test_later_versions(self):
+    self.assertIn("version 2", check_answer({"version": 2, "params": []})[1][0])
+
+  def test_likely_mistakes(self):
+    params = [{"type": "Real", "value": 5, "min": 3, "max": 1}, {"type": "Categorical", "value": "a"}, {"type": "Categorical", "value": "a", "categories": ["b"]},
+              {"type": "Real", "value": "0.5"}, {"type": "Integer", "value": 2.5}, {"type": "Bool", "value": 1}, {"type": "Real", "value": 5, "max": 1}]
+    fine = [{"type": "Integer", "value": 2.0, "max": 3}, {"type": "Real", "value": None}, {"type": "Integer", "value": [[1, 2]], "shape": [1, 2]}, {"type": "Json", "value": {}}]
+    described = {"configurations": [{"params": [{"key": f"p{i}", **p} for i, p in enumerate([*params, *fine])]}] * 2}
+    mistakes = likely_mistakes(described)
+    self.assertEqual([m.split(":")[0] for m in mistakes], [f"p{i}" for i in range(len(params))])
+    self.assertIn("is out of its range", mistakes[-1])
+
+  def test_numpys_values(self):
+    class Array:
+      def __init__(self, value): self.value = value
+      def tolist(self): return self.value
+    params, warnings = check_answer({"version": 1, "params": [{"key": "a", "type": "Real", "value": Array([1.5]), "shape": [Array(1)], "max": Array(2)}]})
+    self.assertEqual((params, warnings), ([{"key": "a", "type": "Real", "value": [1.5], "shape": [1], "max": 2}], []))
+
+  def test_values_python_code_has(self):
+    params, warnings = check_answer({"version": 1, "params": [
+      {"key": "a", "type": "Real", "value": [[1, 2]], "shape": (1, 2), "min": float("-inf")}, {"key": "b", "type": "Categorical", "value": "x", "categories": ("x", "y")},
+      {"key": "c", "type": "Integer", "value": 0, "max": 10**400}]})
+    self.assertEqual(warnings, [])
+    self.assertEqual([params[0], params[1]["categories"]], [{"key": "a", "type": "Real", "value": [[1, 2]], "shape": [1, 2]}, ["x", "y"]])
 
   def test_numbers_json_does_not_know(self):
     params, warnings = check_answer({"version": 1, "params": [{"key": "a", "type": "Real", "value": float("nan")}, {"key": "b", "type": "Real", "value": 1}]})
@@ -90,10 +123,11 @@ class TestHasParamsHook(unittest.TestCase):
   def test_defined_or_imported_at_the_top_level(self):
     for source in ("def params(context): pass", "async def params(context): pass", "from .blocks import run, params", "from blocks import (\n  run,\n  describe as params,\n)",
                    "params = describe", "params: Hook = describe", "run, params = make_hooks()", "try:\n  from blocks import params\nexcept ImportError:\n  pass",
+                   "\ufeffdef params(context): pass",
                    # not this Python's syntax
                    "print 'hello'\ndef params(context):\n  pass\n"):
       self.assertTrue(has_params_hook(source), source)
-    for source in (None, "", "def run(context):\n  params = context.params\n", "# def params(context):\n", "class A:\n  def params(self): pass", "params: Hook", "blocks[params] = 1", "from blocks import params as p", "print 'hello'"):
+    for source in (None, "", "def run(context):\n  params = context.params\n", "# def params(context):\n", "class A:\n  def params(self): pass", "params: Hook", "blocks[params] = 1", "from blocks import params as p", "print 'hello'", "params = {'gain': 1}", "params = []"):
       self.assertFalse(has_params_hook(source), source)
 
 
@@ -112,12 +146,21 @@ class TestReadDescription(unittest.TestCase):
         check_description(answer)
 
   def test_why_it_failed(self):
-    for args, expected in (((1, "", "Traceback\nError: No batch named ci\n"), "No batch named ci"), ((0, "street.txt", ""), "too old"), ((3, "", ""), "exit code 3")):
+    for args, expected in (((1, "", "warning: Results stay here\nTraceback...\nerror: Could not import qa/main.py: No module named 'x'\nhint: see\nerror: Could not read its params().\n"), "^Could not import qa/main.py: No module named 'x'$"), ((1, "", "\x1b[31merror:\x1b[0m Broken\n"), "^Broken$"), ((0, "street.txt", ""), "too old"), ((3, "", ""), "exit code 3")):
       with self.assertRaisesRegex(ValueError, expected):
         read_description(*args)
 
 
 class TestDescribe(unittest.TestCase):
+  def test_the_hook_has_no_output_folder(self):
+    asked = context(["base"])
+    asked.input_path, asked.output_dir = Path("inputs/a.txt"), Path()
+    def hook(c):
+      self.assertTrue(c.input_path.is_absolute())
+      (c.output_dir / "x").write_text("in the project's folder")
+    self.assertIn("raised TypeError", describe([asked], hook)["configurations"][0]["error"])
+    self.assertEqual(asked.output_dir, Path())
+
   def test_groups_tests_by_configuration(self):
     contexts = [context(["base.cfg"]), context(["base.cfg", "night.cfg"]), context(["base.cfg"])]
     groups = group_by_configuration(contexts)
@@ -165,14 +208,6 @@ class TestDescribe(unittest.TestCase):
   def test_without_a_hook(self):
     self.assertEqual(describe([context(["a"])], None), {"version": 1, "available": False, "configurations": [], "warnings": []})
 
-  def test_parse_changes(self):
-    self.assertEqual(parse_changes(None), {})
-    self.assertEqual(parse_changes('{"a": 1}'), {"a": 1})
-    with self.assertRaises(ValueError):
-      parse_changes('[1]')
-    with self.assertRaises(ValueError):
-      parse_changes('{')
-
 
 class TestTunedParameters(unittest.TestCase):
   """Tuning parameters go only to the tests that have them"""
@@ -211,8 +246,8 @@ class TestTunedParameters(unittest.TestCase):
 
   def test_what_a_test_gets_does_not_depend_on_the_tests_before(self):
     # A.sigma only exists with another version, tried after this one
-    tuned = TunedParameters([context(["base"])], self.hook, [{"A.__Version__": ["1.0", "2.0"], "A.sigma": [3]}])
     combinations = [{"A.__Version__": version, "A.sigma": 3} for version in ("1.0", "2.0")]
+    tuned = TunedParameters([context(["base"])], self.hook, [(context(["base"]), c) for c in combinations])
     for _ in range(2):
       self.assertEqual([tuned.kept(context(["base"]), c) for c in combinations], [{"A.__Version__": "1.0"}, combinations[1]])
 
@@ -224,11 +259,30 @@ class TestTunedParameters(unittest.TestCase):
         *([{"key": "algo", "type": "String", "value": "x", "structural": True}] if mode == "B" else []),
         *([{"key": "k", "type": "Integer", "value": 1}] if mode == "B" and algo == "y" else []),
       ]}
-    tuned = TunedParameters([context(["base"])], hook, [{"mode": ["A", "B"], "algo": ["x", "y"], "k": [5]}])
+    tuned = TunedParameters([context(["base"])], hook, [(context(["base"]), {"mode": mode, "algo": algo, "k": 5}) for mode in "AB" for algo in "xy"])
     kept = lambda mode, algo: tuned.kept(context(["base"]), {"mode": mode, "algo": algo, "k": 5})
     self.assertEqual(kept("B", "y"), {"mode": "B", "algo": "y", "k": 5})
     self.assertEqual(kept("B", "x"), {"mode": "B", "algo": "x"})
     self.assertEqual(kept("A", "y"), {"mode": "A"})
+
+  def test_configurations_a_tuning_adds(self):
+    # RunContext.configs has them, after the test's own
+    hook = lambda c: self.hook(context([*c.configurations, *c.extra_parameters.get("_configs", [])], c.extra_parameters))
+    tuned = TunedParameters([context(["base"]), context(["base", "night"])], hook)
+    params = {"_configs": ["night"], "A.sigma": 3}
+    self.assertEqual(tuned.kept(context(["base"]), params), params)
+    self.assertEqual(tuned.kept(context(["base"]), {"A.sigma": 3}), {})
+
+  def test_asks_only_about_what_runs(self):
+    calls = []
+    def hook(c):
+      calls.append(dict(c.extra_parameters))
+      return {"version": 1, "params": [{"key": f"v{i}", "type": "Integer", "value": 0, "structural": True} for i in range(4)]}
+    drawn = [(context(["base"]), {f"v{i}": n for i in range(4)}) for n in range(5)]  # a sample of a 6^4 grid
+    tuned = TunedParameters([context(["base"])], hook, drawn)
+    for test, params in drawn:
+      self.assertEqual(tuned.kept(test, params), params)
+    self.assertEqual(len(calls), 1 + 5)
 
   def test_mistakes_in_the_answer_do_not_drop_values(self):
     # described, but not as the contract says: the form doesn't show it, its tests still have it
@@ -255,7 +309,7 @@ class TestTunedParameters(unittest.TestCase):
 
 
 class TestExampleProject(unittest.TestCase):
-  """`qa batch --params` in examples/tuning-params, in a copy (its runs stay out of the checkout)"""
+  """`qa batch --list-params` in examples/tuning-params, in a copy (its runs stay out of the checkout)"""
   @classmethod
   def setUpClass(cls):
     cls.folder = Path(tempfile.mkdtemp(prefix='qa-params-'))
@@ -266,17 +320,17 @@ class TestExampleProject(unittest.TestCase):
   def tearDownClass(cls):
     shutil.rmtree(cls.folder, ignore_errors=True)
 
-  def qa(self, *args, as_json=True):
+  def qa(self, *args, as_json=True, tuning=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith(('QA_', 'QABOARD_', 'CI'))}
     # a site package's defaults (e.g. runners.default: lsf) must not decide where this test's runs go
     env['QABOARD_IGNORE_SITE'] = '1'
-    process = subprocess.run([sys.executable, '-c', 'from qaboard.qa import main; main()', '--offline', *args],
+    process = subprocess.run([sys.executable, '-c', 'from qaboard.qa import main; main()', '--offline', *(['--tuning', tuning] if tuning else []), *args],
                              cwd=self.root, env=env, capture_output=True, encoding='utf-8', timeout=120)
     self.assertEqual(process.returncode, 0, process.stderr)
     return json.loads(process.stdout) if as_json else process
 
   def test_describes_each_configuration(self):
-    described = self.qa('batch', 'night_tests', '--params')
+    described = self.qa('batch', 'night_tests', '--list-params')
     self.assertTrue(described["available"])
     self.assertEqual(described["warnings"], [])
     base, night = described["configurations"]
@@ -293,7 +347,7 @@ class TestExampleProject(unittest.TestCase):
     self.assertEqual(by_key(base)["color.matrix"]["shape"], [3, 3])
 
   def test_structural_changes_reach_the_hook(self):
-    described = self.qa('batch', 'night_tests', '--params', '--params-changes', '{"denoise.__Version__": "1.2.0"}')
+    described = self.qa('batch', 'night_tests', '--list-params', tuning='{"denoise.__Version__": "1.2.0"}')
     base = described["configurations"][0]
     self.assertIn("denoise.chroma_sigma", {p["key"] for p in base["params"]})
 
@@ -311,9 +365,24 @@ class TestExampleProject(unittest.TestCase):
     main.write_text("import missing_sdk\n" + source)
     try:
       with self.assertRaisesRegex(AssertionError, "Could not import the project's entrypoint"):
-        self.qa('batch', 'night_tests', '--params')
+        self.qa('batch', 'night_tests', '--list-params')
     finally:
       main.write_text(source)
+
+  def test_configurations_a_tuning_adds(self):
+    # night.yaml gives the day tests chroma_sigma: each test gets both values
+    search = '{"parameter_search": {"denoise.chroma_sigma": [10, 30]}}'
+    self.assertEqual(len(self.qa('batch', 'night_tests', '--list', '--tuning-search', search, tuning='["night.yaml"]')), 12 * 2)
+
+  def test_refuses_what_it_would_ignore(self):
+    for args, message in ((['nope'], '"nope" is not a batch'), (['smoke', '--commit', 'HEAD'], "doesn't go with --commit")):
+      with self.assertRaisesRegex(AssertionError, message):
+        self.qa('batch', *args, '--list-params')
+
+  def test_params_is_not_an_option_of_qa(self):
+    # unknown options go to the project's run(): a project's own --params too
+    runs = self.qa('batch', 'smoke', '--list', '--params', 'foo')
+    self.assertEqual(runs[0]["extra_parameters"]["forwarded_args"], ["--params", "foo"])
 
   def test_tuning_a_parameter_only_some_tests_have(self):
     search = json.dumps({"parameter_search": {"denoise.chroma_sigma": [10, 30], "denoise.strength": [0.5]}})

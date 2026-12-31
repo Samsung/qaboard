@@ -145,8 +145,8 @@ the folder is always a new one inside FOLDER, whatever names the server sends.
 The form's suggestions come from the project's `params(context)` hook (`qaboard/params_contract.py`), which needs the
 commit's code: `POST /api/v1/tests/params` asks an agent when an agent would run the batch. The claim answers
 `{kind: "params", id, claim_id, token, batches, changes, batches_files?}`, only to agents that say `params: true`, and
-before batches: someone is waiting. The agent prepares the commit like for a batch (same checks, same build), runs
-`qa batch --params --list-inputs`, and reports its answer. It reads the entrypoint first: without a hook, it builds nothing.
+before batches, in turns: someone is waiting, but new questions can't hold batches. The agent prepares the commit like for a batch (same checks, same build), runs
+`qa batch --list-params --list-inputs`, and reports its answer. It reads the entrypoint first: without a hook, it builds nothing.
 
 Questions live in Redis, not in the claim table (`backend/backend/params_agents.py`): nobody needs one once the form is
 closed, and the answer is a cache entry (`params_answers.py`). The form asks again every few seconds (`202`), which keeps

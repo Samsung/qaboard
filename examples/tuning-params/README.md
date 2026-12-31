@@ -9,8 +9,8 @@ demo world: its metrics are made up from the parameters, in a few lines of `qa/m
 pip install qaboard
 cd examples/tuning-params
 
-qa batch night_tests --params    # what the form reads: the parameters of each configuration, as JSON. Nothing runs
-qa batch night_tests --params --params-changes '{"denoise.__Version__": "1.2.0"}'    # with another version of a block
+qa batch night_tests --list-params    # what the form reads: the parameters of each configuration, as JSON. Nothing runs
+qa --tuning '{"denoise.__Version__": "1.2.0"}' batch night_tests --list-params    # with another version of a block
 qa batch night_tests             # runs the pipeline on 6 scenes, with 2 configurations
 ```
 

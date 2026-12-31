@@ -1393,30 +1393,37 @@ def default_options(command: str | None) -> dict:
   }
 
 
-def describe_params(ctx, kwargs, params_changes):
-  """`qa batch --params`: what the entrypoint's params(context) says, per configuration of the batch's tests (params_contract.py)."""
+def describe_params(ctx, kwargs):
+  """`qa batch --list-params`: what the entrypoint's params(context) says, per configuration of the batch's tests (params_contract.py)."""
   from .config import config
-  from .params_contract import describe, parse_changes
+  from .params_contract import describe, likely_mistakes
   from .conventions import with_extra_batches_files
-  try:
-    changes = parse_changes(params_changes)
-  except ValueError as e:
-    raise click.UsageError(str(e))
+  for option, value in (('--commit', kwargs.get('on_commit')), ('--runs-file', kwargs.get('runs_file'))):
+    if value:
+      raise click.UsageError(f"--list-params describes the parameters of batches, with the code here: it doesn't go with {option}.")
   names, _ = split_batch_names(kwargs.get('batch_names') or ())
   batches = [*names, *(kwargs.get('batches') or ())]
   if not batches:
-    ui.fail("Give the batch whose parameters to describe.", hint="qa batch BATCH --params")
+    ui.fail("Give the batch whose parameters to describe.", hint="qa batch BATCH --list-params")
   entrypoint = entrypoint_module(config)
   if isinstance(entrypoint, FailingEntrypoint):
     # not "there is no hook", which QA-Board would remember
     ui.fail("Could not import the project's entrypoint, to read its params().")
   hook = getattr(entrypoint, 'params', None)
   if not callable(hook):
+    ui.warning("The project's entrypoint has no params(context): it describes no parameter.")
     return describe([], None)
   batches_files = with_extra_batches_files(kwargs.get('batches_files') or ())
   contexts = iter_inputs(batches, batches_files, ctx.obj['database'], ctx.obj['configurations'], ctx.obj['platform'],
-                         {"type": "local"}, config, ctx.obj['inputs_settings'])
-  return describe(contexts, hook, changes)
+                         {"type": "local"}, config, ctx.obj['inputs_settings'], fail_if_unknown=True)
+  described = describe(contexts, hook, ctx.obj['extra_parameters'])
+  # (for people: QA-Board and agents read the JSON)
+  for c in described["configurations"]:
+    name = ' + '.join(part if isinstance(part, str) else json.dumps(part, default=str) for part in c["configs"]) or "no configuration"
+    click.echo(f"{c['tests']} test{'s' if c['tests'] != 1 else ''} with {name}: {len(c['params'])} parameters", err=True)
+  for warning in [*(c["error"] for c in described["configurations"] if c.get("error")), *described["warnings"], *likely_mistakes(described)]:
+    ui.warning(warning)
+  return described
 
 
 def batch_json_output(command):
@@ -1426,15 +1433,14 @@ def batch_json_output(command):
   """
   import functools
   @functools.wraps(command)
-  def wrapper(ctx, *args, as_json=False, list_batches=False, show_params=False, params_changes=None, **kwargs):
+  def wrapper(ctx, *args, as_json=False, list_batches=False, show_params=False, **kwargs):
     from .json_output import stdout_to_stderr, print_json
     if show_params:
       with stdout_to_stderr():
-        described = describe_params(ctx, kwargs, params_changes)
-      print_json(described)
+        described = describe_params(ctx, kwargs)
+      # (indented, it's twice as big: MAX_ANSWER_BYTES)
+      print_json(described, indent=2 if sys.stdout.isatty() else None)
       return
-    if params_changes:
-      raise click.UsageError("--params-changes goes with --params.")
     if list_batches:
       names = completion.batch_names(kwargs.get('batches_files') or [])
       if as_json:
@@ -1838,7 +1844,7 @@ def set_ci_status(obj, jobs, is_failed: bool) -> None:
 BATCH_HELP_SECTIONS = [
   ("What to run", ['batches', 'batches_files', 'runs_file', 'tuning_search_dict', 'tuning_search_file', 'on_commit']),
   ("Runs done before", ['action_on_existing', 'action_on_pending', 'prefix_outputs_path']),
-  ("Listing instead of running", ['list_batches', 'list_contexts', 'list_output_dirs', 'list_inputs', 'show_params', 'params_changes']),
+  ("Listing instead of running", ['list_batches', 'list_contexts', 'list_output_dirs', 'list_inputs', 'show_params']),
   ("Output", ['as_json', 'save_runs', 'no_wait']),
   ("Runner", ['runner'], "The celery and kubernetes runners take their options from `runners:` in qaboard.yaml."),
   ("Local runner (--runner local)", ['local_concurrency', 'local_timeout'], "Defaults: runners.local in qaboard.yaml."),
@@ -1876,8 +1882,7 @@ BATCH_HELP_SECTIONS = [
 @click.option('--action-on-pending', type=click.Choice(ACTIONS_ON_PENDING), shell_complete=complete_actions_on_pending, help="When there are already pending runs, whether to do wait (then run) / sync (use those runs' results) / skip (don't run) / run (run as usual, can cause races)")
 @click.option('--prefix-outputs-path', type=PathType(), default=None, help='Save the runs under this folder instead: $prefix/$output_path')
 @click.option('--list-batches', is_flag=True, help="Print the batches and aliases of the batches files, one per line (with --json: {\"batches\": [{\"name\", \"kind\": batch|alias, \"file\"}]}).")
-@click.option('--params', 'show_params', is_flag=True, help="Print as JSON the parameters the project describes for the tuning form: the entrypoint's params(context), called once per configuration of the batch's tests. Nothing runs.")
-@click.option('--params-changes', help="With --params: parameter values the hook gets in context.params, e.g. another version of a block, as JSON.")
+@click.option('--list-params', 'show_params', is_flag=True, help="Print as JSON the parameters the project describes for the tuning form: the entrypoint's params(context), called once per configuration of the batch's tests. Nothing runs.")
 @click.option('--json', 'as_json', is_flag=True, help="Print a summary as JSON on stdout once the batch is done (or started, with --no-wait): its runs as --list describes them, the exit code, the batch's page... What the runs print goes to stderr. --list already prints JSON.")
 @click.argument('batch_names', nargs=-1, type=click.UNPROCESSED, shell_complete=complete_batches)
 @click.pass_context
@@ -1996,41 +2001,42 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
     # They start together, with the options of the first run, e.g. its concurrency
     jobs = JobGroup(job_options=rerun_job_options(runs_job_options, default_runner_options, explicit_runner_overrides), split_by_job_options=False)
 
+  def parameters_of(run_context) -> dict:
+    """The parameters given to a test of a batch: --tuning's, the region of its input it's about (RunContext.annotation),
+    and which annotations its batch asked for"""
+    return {**ctx.obj['extra_parameters'], **{key: run_context.extra_parameters[key] for key in (INPUT_REGION, INPUT_ANNOTATIONS) if key in run_context.extra_parameters}}
+
   # tuning parameters the project describes for some tests only go to those tests (params_contract.TunedParameters)
-  tuned_parameters = None
+  tuned_parameters, drawn = None, []
   if runs is None and tuning_search and tuning_search.get('parameter_search'):
     hook = getattr(entrypoint_module(config), 'params', None)
     if callable(hook):
-      from .iterators import parameter_values
       from .params_contract import TunedParameters
       inputs_iter = list(inputs_iter)
-      parameter_search = tuning_search['parameter_search']
-      searches = parameter_search if isinstance(parameter_search, list) else [parameter_search]
-      tuned_parameters = TunedParameters(inputs_iter, hook, [
-        {**{key: [value] for key, value in ctx.obj['extra_parameters'].items()}, **dict(zip(*parameter_values(search or {})))} for search in searches])
-  # with them, tests without a parameter would run once per value: they run once
-  started_runs: set = set()
+      # (each test of a sampled search draws its own values)
+      drawn = [list(iter_parameters(tuning_search, filetype=filetype, extra_parameters=parameters_of(run_context))) for run_context in inputs_iter]
+      tuned_parameters = TunedParameters(inputs_iter, hook, (
+        (run_context, params) for run_context, combinations in zip(inputs_iter, drawn) for params, _, _ in combinations))
 
   to_notify: list = []
   # What --list and --save-runs print, in order: the jobs we start, and the runs we skip (as --list prints them)
   listed: list = []
   # (batch, input, parameters) of all the runs of these batches, those we skip too
   in_batches: list = []
-  for run_context in inputs_iter:
+  for index, run_context in enumerate(inputs_iter):
     extra_parameters, input_forwarded_args = ctx.obj['extra_parameters'], forwarded_args
     if runs is not None:
       # Each run from --runs-file has its own tuning parameters and forwarded arguments
       extra_parameters = {**ctx.obj['extra_parameters'], **run_context.extra_parameters}
       input_forwarded_args = [*forwarded_args, *extra_parameters.pop('forwarded_args', [])]
     else:
-      # the region of its input it's about (RunContext.annotation), and which annotations its batch asked for
-      extra_parameters = {**ctx.obj['extra_parameters'], **{key: run_context.extra_parameters[key] for key in (INPUT_REGION, INPUT_ANNOTATIONS) if key in run_context.extra_parameters}}
-    # (some runners change the platform, below)
-    test_key = [str(run_context.input_path), str(run_context.database), str(run_context.platform), run_context.configurations]
-    for tuning_params, tuning_str, tuning_hash in iter_parameters(tuning_search, filetype=filetype, extra_parameters=extra_parameters):
+      extra_parameters = parameters_of(run_context)
+    # a test without a parameter would run once per value: it runs once
+    started_runs: set = set()
+    for tuning_params, tuning_str, tuning_hash in drawn[index] if drawn else iter_parameters(tuning_search, filetype=filetype, extra_parameters=extra_parameters):
       if tuned_parameters is not None:
         kept = tuned_parameters.kept(run_context, tuning_params)
-        run_key = json.dumps([*test_key, kept], sort_keys=True, default=str)
+        run_key = json.dumps(kept, sort_keys=True, default=str)
         if run_key in started_runs:
           continue
         started_runs.add(run_key)

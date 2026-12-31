@@ -1204,21 +1204,6 @@
             "required": false,
             "secondary_opts": []
           },
-          "params_changes": {
-            "choices": null,
-            "count": false,
-            "envvar": "QA_BATCH_PARAMS_CHANGES",
-            "hidden": false,
-            "is_flag": false,
-            "kind": "option",
-            "multiple": false,
-            "nargs": 1,
-            "opts": [
-              "--params-changes"
-            ],
-            "required": false,
-            "secondary_opts": []
-          },
           "prefix_outputs_path": {
             "choices": null,
             "count": false,
@@ -1304,7 +1289,7 @@
             "multiple": false,
             "nargs": 1,
             "opts": [
-              "--params"
+              "--list-params"
             ],
             "required": false,
             "secondary_opts": []

@@ -194,6 +194,9 @@ Run `qa batch import-standard-benchmark`, then make that batch a
 | `id` | The run's id in QA-Board. `None` when results aren't sent: with `--offline`, without a server, or when the server can't be reached. |
 | `configurations`, `extra_parameters` | `configs` in two parts: the configurations, and the tuning parameters with the forwarded arguments. Rarely needed. |
 
+Your entrypoint can also define `params(context)`, to [describe your parameters](/docs/tuning-from-the-webapp#describe-your-parameters):
+the web app then suggests them to who tunes, and checks values.
+
 The runs you read back from scripts have the same names ([results in scripts](/docs/apis#runs-in-scripts)).
 
 ### Environment variables {/* #environment-variables */}

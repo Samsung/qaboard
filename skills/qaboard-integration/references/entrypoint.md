@@ -62,6 +62,25 @@ def run(context):
 `params` can have a `view`: what the run's card opens on, and how its videos' frames are numbered when they are a clip of a
 recording (`{"view": {"videos": {"first_frame": 1200, "frame_step": 2}}}`): see *qaboard-yaml.md*.
 
+## Parameters people tune in the web app
+Optional. `params(context)` returns the parameters of one configuration (`context.configs`), read with the same code as `run()`:
+
+```python
+def params(context):
+    settings = load_settings(context.configs)
+    return {"version": 1, "params": [
+        {"key": "denoise.strength", "type": "Real", "value": settings["denoise.strength"], "min": 0, "max": 1, "description": "Blend"},
+        {"key": "denoise.version", "type": "Categorical", "value": "1.1", "categories": ["1.1", "1.2"], "structural": True},
+    ]}
+```
+
+- `key` (what `run()` reads in `context.params`), `type` (`Integer`, `Real`, `Bool`, `String` or `Categorical`) and `value` are
+  required. Optional: `min`, `max`, `categories`, `shape` (a matrix's), `description`, `unit`, `step`, `default`, `group`, `source`,
+  `readonly`, `structural` (changing it changes which parameters exist).
+- No `context.output_dir` there. Define it in the entrypoint, or import it by name, not with `*`.
+- Check it with `qa batch <batch> --list-params`, which warns about what looks wrong. Format and limits:
+  https://samsung.github.io/qaboard/docs/tuning-from-the-webapp#describe-your-parameters
+
 ## Metrics
 - A dict. Numbers are plotted and compared; strings are tags, up to 500 characters; `is_failed` is a boolean. Nested dicts are
   named with "/": `{"latency": {"p99": 12}}` is `latency/p99`. NaN is null. Lists aren't metrics: save a file. Rules:

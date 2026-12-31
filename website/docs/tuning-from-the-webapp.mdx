@@ -271,20 +271,21 @@ qa --label int8-nms --tuning '{"score_threshold": 0.3, "nms_iou": 0.5}' batch qu
 ## Describe your parameters {/* #describe-your-parameters */}
 By default people type parameter names in the form as free text. If your entrypoint defines an optional
 `params(context)` function, the form suggests your parameters as people type, shows each one's type, range and current
-value, and refuses values outside the range before the batch starts. `run()` never gets this description. `qa batch`
+value, and doesn't start a batch with values out of the range (the project's own current values are always accepted). `run()` never gets this description. `qa batch`
 reads it when you tune, to give each test [the parameters it has](#parameters-of-some-tests).
 
-When someone picks a batch, QA-Board has `qa batch <batch> --params` run for the commit. `qa` groups the
+When someone picks a batch, QA-Board has `qa batch <batch> --list-params` run for the commit. `qa` groups the
 batch's tests by configuration and calls `params(context)` once per configuration, with the context of its first
-test. It returns the parameters of that configuration:
+test (an input with its own settings in the batch is another configuration). It returns the parameters of that configuration:
 
 ```python title="qa/main.py"
 def params(context):
-  # context.configs: this configuration, e.g. ["base.yaml", "night.yaml"]
-  # context.params: values the person chose for parameters marked "structural", e.g. another version of a block
+  # context.configs: this configuration, e.g. ["base.yaml", "night.yaml"], then a dict of the values the person chose for
+  #   parameters marked "structural", if any, e.g. {"denoise.__Version__": "1.2.0"}
+  # context.params: its dicts merged, like for run()
   return {"version": 1, "params": [
     {"key": "denoise.strength", "type": "Real", "value": 0.35, "min": 0, "max": 1,
-     "description": "Blend between the input and the filtered image", "path": ["denoise"],
+     "description": "Blend between the input and the filtered image", "group": ["denoise"],
      "source": {"path": "configs/base.yaml"}},
     {"key": "denoise.__Version__", "type": "Categorical", "value": "1.1.0",
      "categories": ["1.1.0", "1.2.0"], "structural": True},
@@ -297,22 +298,28 @@ def params(context):
 |---|---|---|
 | `key` | yes | The name `run()` reads in `context.params` |
 | `type` | yes | `Integer`, `Real`, `Bool`, `String` or `Categorical` |
-| `value` | yes | The value this configuration sets now |
+| `value` | yes | The value this configuration sets now, `null` if it sets none |
 | `min`, `max`, `categories` | no | The allowed range, or options |
-| `shape` | no | Rows and columns of a matrix; `type` is its cells' |
+| `shape` | no | Rows and columns of a matrix, `[1, 3]` for a list of 3; `type` is its cells' |
 | `description` | no | Shown in the form |
+| `unit`, `step` | no | Shown in the form, e.g. `"ms"` and `0.5`. Values between two steps are accepted |
 | `default` | no | Its value without configuration. The form doesn't show it yet |
-| `path` | no | Where it belongs, as a list, e.g. its block: `["denoise"]`. The form doesn't show it yet |
+| `group` | no | Where it belongs, e.g. its block: `"denoise"`, or a list for nested groups. The form doesn't show it yet |
 | `source` | no | Where the value comes from: `{"path": ..., "comment": ...}` |
-| `structural` | no | `true` when changing it changes which parameters exist: the form asks again with the new value |
+| `structural` | no | `true` when changing it changes which parameters exist: the form asks again when you give it one value, `qa batch` for each of several |
 | `readonly` | no | `true` when it is shown but can't be tuned |
 
 Leave out the optional fields you have no value for, or send them as `null`: the form treats both the same. Sending
-every key with `null` for the rest keeps entries uniform when your parameters come from a schema.
+every key with `null` for the rest keeps entries uniform when your parameters come from a schema. Fields QA-Board doesn't
+know are sent as they are, and `qa batch <batch> --list-params` warns about them, for typos.
 
-When configurations set different values, the form shows each, with its number of tests. `examples/tuning-params` is a
-complete project that describes its parameters. Check what your hook returns with `qa batch <batch> --params` (add
-`--params-changes '{"block.__Version__": "1.2.0"}'` to try a structural change).
+When configurations set different values, the form shows each, and which configuration sets it. `examples/tuning-params` is a
+complete project that describes its parameters. `params` can be imported from another module by its name, but QA-Board doesn't
+see it behind `from tuning import *`. Its answer must depend only on `context.configs` and `context.params`: tests with the
+same configuration share it. There is no `context.output_dir`: nothing runs. Check what your hook returns with `qa batch <batch> --list-params`, and a
+structural change with `qa --tuning '{"block.__Version__": "1.2.0"}' batch <batch> --list-params`:
+it prints JSON, and on stderr how many parameters each configuration has and what looks wrong. If your hook crashes,
+`qa -vv` shows the traceback.
 
 ### Parameters only some tests have {/* #parameters-of-some-tests */}
 A parameter only some configurations have is marked as such in the form, and goes only to their tests: `qa batch` gives
@@ -321,10 +328,13 @@ each test the tuned parameters its `params(context)` describes, and runs the oth
 not 24. `qa batch` says which parameters it left out, and of which tests.
 
 - Parameters the hook describes for no test go to every test, since your code may still read them. So do all of them where the hook fails.
-- `qa batch --tuning-search` calls the hook before the first run: once per configuration, and again for each combination of the
-  structural values you try. Keep it fast.
+- `qa batch --tuning-search` calls the hook before the first run: once per configuration, and again for each combination of
+  structural values it will run. Keep it fast. The server waits at most 260 seconds for it, an agent 10 minutes, for an
+  answer of at most 20,000 parameters per configuration and 8 MB in all.
+- To let people add a block, describe its version in every configuration, e.g. with `"off"` as the value: only the tests
+  whose configuration describes a parameter get it.
 - It's for `--tuning-search` and the form's **Choose the values**. `qa --tuning` and [automated tunings](/docs/auto-optimization)
-  give their values to every test.
+  give their values to every test (with `--tuning-search`, `qa --tuning`'s values follow it too).
 
 ### When it's called {/* #when-params-is-called */}
 **Who calls the hook** is who would run the batch:
@@ -333,11 +343,11 @@ not 24. `qa batch` says which parameters it left out, and of which tests.
   for the agent, and fills in the parameters when they arrive. Agents need the latest `qa`; a CI job started for a batch
   (`--once`) doesn't answer.
 
-You can start the batch without waiting. The answer is kept for a week, and the form says how long ago the parameters were
-described. They are described again when what QA-Board knows they depend on changes: another commit, batch files,
+You can start the batch without waiting. The answer is kept for a day: click the number of parameters to see how long ago they were
+described, and to **Describe again**. They are described again when what QA-Board knows they depend on changes: another commit, batch files,
 structural values, *qaboard.yaml*, collections or artifacts. It doesn't know about new inputs that match a batch's
-patterns, or files your hook reads outside of the commit's artifacts: describe your parameters from the commit's files. If
-the hook fails, the form shows its error, and asking again half a minute later calls it again.
+patterns, or files your hook reads outside of the commit's artifacts: describe your parameters from the commit's files, or
+describe them again. If the hook fails, the form shows its error, and asking again half a minute later calls it again.
 
 ## Settings in *qaboard.yaml* {/* #settings */}
 ```yaml title="qaboard.yaml"
