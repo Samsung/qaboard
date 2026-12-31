@@ -305,16 +305,32 @@ def test_with_the_real_qa(dummy_app, project, monkeypatch):
   from backend.api import tuning, tuning_params
   monkeypatch.setattr(tuning_params, "run_with_timeout", tuning.run_with_timeout)
   monkeypatch.setenv("PATH", f"{Path(sys.executable).parent}:/usr/bin:/bin")
-  example = Path(__file__).resolve().parents[2] / "examples" / "tuning-params"
+  # (not examples/tuning-params: the server's image, where CI runs these tests, doesn't have the examples)
   shutil.rmtree(project.artifacts)
-  shutil.copytree(example, project.artifacts, ignore=shutil.ignore_patterns("output", "__pycache__"))
-  project.commit.data = {"qatools_config": yaml.safe_load((example / "qaboard.yaml").read_text())}
-  data, status = ask(dummy_app, name="night_tests", changes={"denoise.__Version__": "1.2.0"})
+  (project.artifacts / "qa").mkdir(parents=True)
+  (project.artifacts / "inputs").mkdir()
+  (project.artifacts / "inputs/a.txt").write_text("a")
+  config = {
+    "project": {"name": "group/repo", "entrypoint": "qa/main.py", "reference_branch": "main"},
+    "inputs": {"database": {"linux": "inputs", "windows": "inputs"}, "globs": ["*.txt"], "batches": "qa/batches.yaml"},
+  }
+  (project.artifacts / "qaboard.yaml").write_text(yaml.safe_dump(config))
+  (project.artifacts / "qa/batches.yaml").write_text("night:\n  configurations: [base]\n  inputs: [a.txt]\n")
+  (project.artifacts / "qa/main.py").write_text(
+    "def run(context): pass\n"
+    "def params(context):\n"
+    "  described = [{'key': 'version', 'value': '1', 'type': 'Categorical', 'categories': ['1', '2'], 'structural': True}]\n"
+    "  if context.params.get('version') == '2':\n"
+    "    described.append({'key': 'sigma', 'value': 0.5, 'type': 'Real', 'min': 0, 'max': 1})\n"
+    "  return {'version': 1, 'params': described}\n")
+  project.commit.data = {"qatools_config": config}
+  data, status = ask(dummy_app, name="night", changes={"version": "2"})
   assert status == 200 and data["warnings"] == [], data
-  assert "denoise.chroma_sigma" in {p["key"] for p in data["configurations"][0]["params"]}
-  assert data["configurations"][0]["configs"] and data["configurations"][0]["tests"] > 0
+  [configuration] = data["configurations"]
+  assert [p["key"] for p in configuration["params"]] == ["version", "sigma"]
+  assert configuration["configs"] == ["base"] and configuration["tests"] == 1
   data, status = ask(dummy_app, name="nope")
   assert status == 200 and data["available"] is True and data["configurations"] == []
   (project.artifacts / "qa/main.py").write_text("import nope\ndef params(context): pass\n")
-  data, status = ask(dummy_app, name="night_tests")
+  data, status = ask(dummy_app, name="night")
   assert status == 500 and data["error"].endswith("ModuleNotFoundError: No module named 'nope'") and "\n" not in data["error"], data
