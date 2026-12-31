@@ -105,12 +105,22 @@ def grants_on(project_id: str) -> list:
 
 
 def serialize(grant, project_id: Optional[str] = None) -> dict:
-  from . import subject_of
+  return serialize_many([grant], project_id)[0]
+
+
+def serialize_many(grants: list, project_id: Optional[str] = None) -> list:
+  from . import subjects_of
+  subjects = subjects_of([*((grant.subject_type, grant.subject_id) for grant in grants),
+                          *(('user', grant.granted_by_id) for grant in grants if grant.granted_by_id)])
+  return [_serialize(grant, project_id, subjects) for grant in grants]
+
+
+def _serialize(grant, project_id: Optional[str], subjects: dict) -> dict:
   from ..tokens import iso
-  granted_by = subject_of('user', grant.granted_by_id) if grant.granted_by_id else None
+  granted_by = subjects['user', grant.granted_by_id] if grant.granted_by_id else None
   return {
     "id": grant.id, "public_id": grant.public_id,
-    "subject": subject_of(grant.subject_type, grant.subject_id),
+    "subject": subjects[grant.subject_type, grant.subject_id],
     "role": grant.role,
     "resource_type": grant.resource_type,
     "resource_id": grant.resource_id or None,
@@ -154,4 +164,4 @@ def changed():
   invalidate_project_dirs()
 
 
-__all__ = ['AccessError', 'clean_path', 'set_grant', 'grants_on', 'serialize', 'set_visibility', 'check_keeps_an_owner', 'changed', 'applies_to']
+__all__ = ['AccessError', 'clean_path', 'set_grant', 'grants_on', 'serialize', 'serialize_many', 'set_visibility', 'check_keeps_an_owner', 'changed', 'applies_to']

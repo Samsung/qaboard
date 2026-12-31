@@ -12,12 +12,15 @@ POST   /api/v1/milestones/groups/favorite  the same for a group: {project, secti
 POST   /api/v1/milestones/import       move the milestones older versions saved in browsers to the user's account
 """
 import logging
+from types import SimpleNamespace
+from typing import List
+
 from flask import request, jsonify
 from sqlalchemy import or_
 
 from backend.flask_app import app
 from backend.database import db_session
-from backend.models import Project, Milestone, MilestoneFavorite, MilestoneGroupFavorite, CiCommit, Batch, Output, TestInput
+from backend.models import Project, Milestone, MilestoneFavorite, MilestoneGroupFavorite, CiCommit, Batch, Output, TestInput, User
 from backend.milestones import summarize_runs, normalize_group, clean_fields, from_legacy, same_results, can_edit, serialize
 from backend.audit import audit, capped, diff
 from backend.commit_ids import id_filter
@@ -115,6 +118,29 @@ def set_commit_info(milestone, commit_info):
     milestone.data = {**(milestone.data or {}), **commit_info}
 
 
+# what serialize() reads of a milestone, except its owner
+LISTED = ('id', 'public_id', 'number', 'project_id', 'user_id', 'shared', 'label', 'group', 'notes', 'commit_hexsha', 'commit_project_id',
+          'batch', 'filter', 'data', 'created_at', 'updated_at')
+
+
+class Listed:
+  """A milestone as serialize() reads it. Projects have thousands: as ORM objects, making and reading them took most of the time"""
+  __slots__ = (*LISTED, 'user')
+
+  def __init__(self, row):
+    *values, owner_id, user_name, full_name = row
+    for name, value in zip(LISTED, values):
+      setattr(self, name, value)
+    self.user = None if owner_id is None else SimpleNamespace(user_name=user_name, full_name=full_name)
+
+
+def listed(*filters) -> List[Listed]:
+  """The milestones, the last updated first"""
+  rows = (db_session.query(*(getattr(Milestone, name) for name in LISTED), User.id, User.user_name, User.full_name)
+          .outerjoin(User, User.id == Milestone.user_id).filter(*filters).order_by(Milestone.updated_at.desc()))
+  return [Listed(row) for row in rows]
+
+
 @app.route("/api/v1/milestones", methods=['GET'])
 @app.route("/api/v1/milestones/", methods=['GET'])
 def list_milestones():
@@ -129,23 +155,21 @@ def list_milestones():
   visible = [Milestone.shared == True]
   if user_id:
     visible.append(Milestone.user_id == user_id)
-  milestones = (Milestone.query
-                .filter(Milestone.project_id == project_id)
-                .filter(or_(*visible))
-                .order_by(Milestone.updated_at.desc())
-                .all())
+  milestones = listed(Milestone.project_id == project_id, or_(*visible))
   favorites = favorite_ids(user_id)
   # Favorites can be other users' personal milestones, opened from their link
-  missing_runs = [m for m in milestones if 'runs' not in (m.data or {})][:BACKFILL_PER_REQUEST]
+  missing_runs = [m.id for m in milestones if 'runs' not in (m.data or {})][:BACKFILL_PER_REQUEST]
   if missing_runs:
-    for m in missing_runs:
+    for m in Milestone.query.filter(Milestone.id.in_(missing_runs)).all():
       try_compute_runs(m)
       db_session.add(m)
     db_session.commit()
-  listed = {m.id for m in milestones}
-  others = [i for i in favorites if i not in listed]
+    described = {m.id: m for m in listed(Milestone.id.in_(missing_runs))}
+    milestones = [described.get(m.id, m) for m in milestones]
+  ids = {m.id for m in milestones}
+  others = [i for i in favorites if i not in ids]
   if others:
-    milestones += Milestone.query.filter(Milestone.project_id == project_id).filter(Milestone.id.in_(others)).all()
+    milestones += listed(Milestone.project_id == project_id, Milestone.id.in_(others))
   favorite_groups = [] if not user_id else [
     {"section": f.section, "group": f.group}
     for f in MilestoneGroupFavorite.query.filter_by(user_id=user_id, project_id=project_id).order_by(MilestoneGroupFavorite.created_at)

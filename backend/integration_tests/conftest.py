@@ -247,3 +247,21 @@ def make_projects(*project_ids):
     db_session.add(project)
     db_session.add(CiCommit('a' * 40, project=project, branch='master', authored_datetime=datetime.datetime.now(datetime.timezone.utc)))
   db_session.commit()
+
+
+def queries_of(client, url) -> int:
+  """How many SQL statements GET `url` runs: lists mustn't run more when they have more rows"""
+  from sqlalchemy import event
+  from backend.database import engine, db_session
+  # nothing already loaded in the session
+  db_session.remove()
+  statements = []
+  listen = lambda conn, cursor, statement, *args: statements.append(statement)
+  event.listen(engine, 'before_cursor_execute', listen)
+  try:
+    response = client.get(url)
+    assert response.status_code == 200, response.get_json()
+  finally:
+    event.remove(engine, 'before_cursor_execute', listen)
+  db_session.remove()
+  return len(statements)

@@ -6,7 +6,7 @@ started with the same column. And one for when the numbers were updated, that ev
 Also declared in the models, for databases created by the app.
 
 Revision ID: c4e6a8b0d2f5
-Revises: a9c1e3f5b7d8
+Revises: 4b19e7d2a6c5
 Create Date: 2026-12-31 18:30:00.000000
 
 """
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision = 'c4e6a8b0d2f5'
-down_revision = 'a9c1e3f5b7d8'
+down_revision = '4b19e7d2a6c5'
 branch_labels = None
 depends_on = None
 

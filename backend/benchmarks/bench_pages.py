@@ -180,6 +180,12 @@ SELECT u.id, p.id, now() - random() * interval '100 days', 1 + (random() * 50)::
 
 -- What the storage is used for. Batches started by people too, not only the CI
 UPDATE batches SET user_id = 1 + (id % 200), user_name = 'user' || lpad((1 + id % 200)::text, 4, '0') WHERE origin = 'local';
+-- and started from QA-Board: a tuning, and what it asked for
+UPDATE batches b SET data = b.data || jsonb_build_object('submissions', (
+  SELECT jsonb_object_agg('s' || i, jsonb_build_object('id', 's' || i, 'created_at', to_char(b.created_date, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'user', b.user_name, 'status', 'done', 'runner', 'local',
+    'command', 'qa --label ' || b.label || ' batch ci', 'log_dir', '/mnt/qaboard/logs/' || b.id, 'request', jsonb_build_object('batch_label', b.label, 'selected_group', '["ci"]'::jsonb,
+    'tuning_search', jsonb_build_object('search_type', 'grid', 'parameter_search', (SELECT jsonb_object_agg('param' || k, '[1, 2, 3]'::jsonb) FROM generate_series(1, 20) k)))))
+  FROM generate_series(1, 1 + b.id % 3) i)) WHERE b.origin = 'local';
 INSERT INTO storage_usage (batch_id, user_name, project_id, ci_commit_id, hexsha, branch, batch_label, nb_runs, bytes, folder, deleted_runs, deleted_bytes, last_run_at, updated_at)
 SELECT b.id, u.name, c.project_id, c.id, c.hexsha, c.branch, b.label, 20, (random() * 1e10)::bigint, c.commit_dir_override || '/output/' || b.label, 3, 1000000, b.created_date, now()
 FROM batches b JOIN ci_commits c ON c.id = b.ci_commit_id, LATERAL (SELECT DISTINCT 'user' || lpad((1 + (b.id * k) % 200)::text, 4, '0') AS name FROM generate_series(1, 4) k) u;
@@ -249,11 +255,15 @@ def ids():
   found = {
     'sha': one("SELECT hexsha FROM ci_commits c WHERE project_id = :project AND EXISTS (SELECT 1 FROM batches b WHERE b.ci_commit_id = c.id) ORDER BY authored_datetime DESC LIMIT 1"),
     'output': one("SELECT max(id) FROM outputs"),
+    'runs': [str(id) for id in db_session.execute(text("""
+      SELECT o.id FROM outputs o JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id WHERE c.project_id = :project ORDER BY o.id DESC LIMIT 200"""), {'project': BIG_PROJECT}).scalars()],
+    'small_project': one("SELECT project_id FROM ci_commits WHERE project_id <> :project GROUP BY project_id ORDER BY count(*) DESC, project_id LIMIT 1"),
     'batch_label': 'default',
     'milestone': one("SELECT max(id) FROM milestones"),
+    'milestone_label': one("SELECT label FROM milestones WHERE shared AND project_id = :project ORDER BY created_at LIMIT 1"),
     'annotation': one("SELECT max(id) FROM annotations"),
     'job': one("SELECT max(job_id) FROM job_errors"),
-    'runs': db_session.execute(text("""
+    'exported_runs': db_session.execute(text("""
       SELECT coalesce(o.public_id, o.id::text) FROM outputs o JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
       WHERE c.project_id = :project ORDER BY o.id DESC LIMIT 500"""), {'project': BIG_PROJECT}).scalars().all(),
   }
@@ -266,19 +276,40 @@ def cases():
   project = {'project': BIG_PROJECT}
   now = datetime.datetime.now(datetime.timezone.utc)
   month = {'since': (now - datetime.timedelta(days=30)).date().isoformat(), 'until': now.date().isoformat()}
+  few_days = {'since': (now - datetime.timedelta(days=4)).date().isoformat(), 'until': now.date().isoformat()}
   sha, output = known['sha'], known['output']
   admin, developer = 'admin', 'developer'
-  export = {**project, 'runs': [{'id': id} for id in known['runs']], 'files': '*.json'}
-  # (name, who asks, path, parameters), and for a POST its body
+  export = {**project, 'runs': [{'id': id} for id in known['exported_runs']], 'files': '*.json'}
+  small = {'project': known['small_project']}
+  scenes = [{'database': '/data/raw', 'path': f'day{i % 60}/cam{i % 7}/frame_{i}.raw'} for i in range(1, 2001)]
+  # (name, who asks, path, parameters[, the JSON body of a POST]). POSTs that write do it the first time only: sent again, they change nothing
   return [
     # a run's page, exploring runs
     ('output', developer, f'/api/v1/output/{output}', {}),
     ('runs: latest', developer, '/api/v1/runs', project),
     ('runs: sorted by a metric', developer, '/api/v1/runs', {**project, 'sort': '-metrics.psnr'}),
+    ('runs: sorted by duration', developer, '/api/v1/runs', {**project, 'sort': '-duration'}),
+    ('runs: oldest first', developer, '/api/v1/runs', {**project, 'sort': 'started'}),
+    ('runs: far', developer, '/api/v1/runs', {**project, 'offset': 50000}),
+    ('runs: failed', developer, '/api/v1/runs', {**project, 'status': 'failed'}),
+    ('runs: running', developer, '/api/v1/runs', {**project, 'status': 'running'}),
+    ('runs: local, and how many older', developer, '/api/v1/runs', {**project, 'origin': 'local', 'since_days': 7}),
+    ('runs: of someone', developer, '/api/v1/runs', {**project, 'user': 'user0007'}),
+    ('runs: of an experiment', developer, '/api/v1/runs', {**project, 'experiment': 'tuning-hdr-1'}),
+    ('runs: text nothing has', developer, '/api/v1/runs', {**project, 'q': 'nothing_like_it'}),
+    ('runs: ids', developer, '/api/v1/runs', {**project, 'ids': ','.join(known['runs'])}),
+    ('runs: small project', developer, '/api/v1/runs', small),
+    ('runs: small project, metric', developer, '/api/v1/runs', {**small, 'sort': '-metrics.psnr'}),
+    ('runs: what deleting would do', developer, '/api/v1/runs/delete', {}, {**project, 'origin': 'local', 'since_days': 30, 'dry_run': True}),
     ('experiments', developer, '/api/v1/experiments', project),
+    ('experiments: failed', developer, '/api/v1/experiments', {**project, 'status': 'failed'}),
+    ('experiments: small project', developer, '/api/v1/experiments', small),
     ('commit-projects', developer, '/api/v1/commit-projects', {'commit': sha}),
+    ('compare', developer, f'/api/v1/commit/{sha}/compare', project),
+    ('compare: with a milestone', developer, f'/api/v1/commit/{sha}/compare', {**project, 'reference': known['milestone_label']}),
     ('point-of-view', developer, f'/api/v1/commit/{sha}/point-of-view', project),
     ('tuning history', developer, '/api/v1/tuning/history', {**project, 'scope': 'all'}),
+    ('tuning history: mine', developer, '/api/v1/tuning/history', project),
     # what people save
     ('milestones', developer, '/api/v1/milestones', project),
     ('milestones: one', developer, f"/api/v1/milestones/{known['milestone']}", {}),
@@ -288,14 +319,25 @@ def cases():
     ('collections: changed regions', developer, '/api/v1/collections/1/changed-regions', {}),
     ('collections: export', developer, '/api/v1/collections/1/export.yaml', {}),
     ('collections: resolve', developer, '/api/v1/collections/resolve', {**project, 'ref': 'collection/1/1'}),
+    ('collections: resolve, metadata', developer, '/api/v1/collections/resolve', {**project, 'ref': 'collection/1/1', 'metadata': 1}),
+    ('collections: inputs, search', developer, '/api/v1/collections/1/inputs', {'q': 'cam3 frame_1'}),
     ('annotation sets', developer, '/api/v1/annotation-sets', project),
     ('annotation sets: one', developer, '/api/v1/annotation-sets/1', project),
     ('annotation sets: labels', developer, '/api/v1/annotation-sets/1/labels', project),
     ('annotations: of an input', developer, '/api/v1/inputs/5000/annotations', project),
     ('annotations: annotated inputs', developer, '/api/v1/inputs/annotated', project),
+    ('annotations: find, a page', developer, '/api/v1/annotations/find', {}, {**project, 'limit': 1000}),
+    ('annotations: find, a label', developer, '/api/v1/annotations/find', {}, {**project, 'labels': ['label7'], 'limit': 1000}),
+    ('annotations: find, of inputs', developer, '/api/v1/annotations/find', {}, {**project, 'sets': ['set/1'], 'inputs': scenes[:100]}),
+    ('annotations: import', developer, '/api/v1/annotations/import', {}, {**project, 'set': 'bench/imported', 'inputs': [
+      {'input': 5000 + i, 'annotations': [{'id': k, 'region': {'x': k, 'y': k, 'w': 5, 'h': 5}, 'labels': ['car']} for k in range(5)]} for i in range(1000)]}),
     ('annotations: history', developer, f"/api/v1/annotations/{known['annotation']}/history", project),
     ('input', developer, '/api/v1/inputs/5000', project),
     ('input: with runs', developer, '/api/v1/inputs/5', project),
+    ('input: by path', developer, '/api/v1/inputs/by-path', {**project, 'path': scenes[41]['path']}),
+    ('input: metadata values', developer, '/api/v1/inputs/metadata-values', {**project, 'key': 'scene', 'search': '12'}),
+    ('input: add', developer, '/api/v1/inputs', {}, {**project, 'inputs': [{**i, 'path': f"added/{i['path']}", 'metadata': {'iso': 100}} for i in scenes]}),
+    ('input: check files', developer, '/api/v1/inputs/check-files', project, {}),
     # people, what they may do
     ('person', developer, '/api/v1/people/user0005', {}),
     ('person: projects', developer, '/api/v1/people/user0005/projects', {}),
@@ -351,19 +393,28 @@ def cases():
     ('admin: overview usage', admin, '/api/v1/admin/overview/usage', {}),
     ('admin: security', admin, '/api/v1/admin/security', {}),
     ('admin: users', admin, '/api/v1/admin/users', {}),
-    ('admin: users, search', admin, '/api/v1/admin/users', {'q': 'user00'}),
+    ('admin: users, search', admin, '/api/v1/admin/users', {'search': 'user00'}),
+    ('admin: users, 500', admin, '/api/v1/admin/users', {'limit': 500}),
+    ('admin: users, last seen first', admin, '/api/v1/admin/users', {'sort': '-last_seen_at'}),
     ('admin: user', admin, '/api/v1/admin/users/5', {}),
     ('admin: tokens', admin, '/api/v1/admin/tokens', {}),
+    ('admin: tokens, active', admin, '/api/v1/admin/tokens', {'status': 'active'}),
+    ('admin: service accounts', admin, '/api/v1/service-accounts', {}),
     ('admin: groups', admin, '/api/v1/admin/groups', {}),
     ('admin: group', admin, '/api/v1/admin/groups/5', {}),
     ('admin: grants', admin, '/api/v1/admin/grants', {}),
+    ('admin: grants, projects', admin, '/api/v1/admin/grants', {'resource_type': 'project'}),
     ('admin: audit', admin, '/api/v1/admin/audit', {}),
     ('admin: audit, by actor', admin, '/api/v1/admin/audit', {'actor': 'nobody-has-this-name'}),
     ('admin: audit, failed sign-ins', admin, '/api/v1/admin/audit', {'action': 'auth.login_failed'}),
+    ('admin: audit, about a target', admin, '/api/v1/admin/audit', {'target_id': '777'}),
+    ('admin: audit, before a date', admin, '/api/v1/admin/audit', {'until': month['since']}),
+    ('admin: audit, exported', admin, '/api/v1/admin/audit', {'format': 'csv', **few_days}),
     ('admin: audit actions', admin, '/api/v1/admin/audit/actions', {}),
     ('admin: jobs', admin, '/api/v1/admin/jobs', {}),
     ('admin: job', admin, f"/api/v1/admin/jobs/{known['job']}", {}),
     ('admin: job errors', admin, f"/api/v1/admin/jobs/{known['job']}/errors", {}),
+    ('admin: job estimate', admin, '/api/v1/admin/jobs/estimate', {}, {'kind': 'hard_delete', 'params': {'projects': ['*']}}),
     ('admin: job schedules', admin, '/api/v1/admin/job-schedules', {}),
     ('admin: job projects', admin, '/api/v1/admin/jobs/projects', {}),
     ('admin: projects', admin, '/api/v1/admin/projects', {}),
@@ -377,6 +428,7 @@ def cases():
     ('admin: settings', admin, '/api/v1/admin/settings', {}),
     ('admin: sign-in', admin, '/api/v1/admin/sign-in', {}),
     ('admin: access requests', admin, '/api/v1/admin/access-requests', {}),
+    ('admin: access requests, all', admin, '/api/v1/admin/access-requests', {'status': 'all'}),
     ('admin: smart search', admin, '/api/v1/admin/smart-search', {}),
     ('admin: usage people', admin, '/api/v1/admin/usage/people', {**month, 'activity': 'milestones'}),
     ('admin: usage events', admin, '/api/v1/admin/usage/events', {}),
@@ -426,7 +478,7 @@ def run(args):
     for i in range(args.repeat + 1):
       queries.clear()
       start = time.perf_counter()
-      response = client.post(full_url, json=body[0], headers=headers[who]) if body else client.get(full_url, headers=headers[who])
+      response = client.post(full_url, headers=headers[who], json=body[0]) if body else client.get(full_url, headers=headers[who])
       size = len(response.data)
       timings.append(1000 * (time.perf_counter() - start))
       first = first or list(queries)
@@ -447,7 +499,7 @@ def run(args):
         json.dumps(body, indent=1, sort_keys=True) if body is not None else response.get_data(as_text=True))
     if args.explain:
       for ms, statement, parameters in sorted(first, key=lambda q: -q[0]):
-        if ms < args.explain_ms or not statement.lstrip().upper().startswith(('SELECT', 'WITH')):
+        if ms < args.explain_ms or not statement.lstrip().upper().startswith(('SELECT', 'WITH')) or re.search(r'\b(INSERT|UPDATE|DELETE)\b', statement):
           continue
         with engine.connect() as conn:
           raw = conn.connection.cursor()

@@ -24,7 +24,7 @@ from sqlalchemy.orm import contains_eager
 
 from ..locations import local_path
 from ..database import db_session, end_transaction
-from ..models import Project, CiCommit, Batch, Output
+from ..models import Project, CiCommit, Batch, BatchRunCount, Output
 from .. import deleted_batches
 from ..storage import check_storage_path
 from ..fs_utils import rmtree, rm_empty_parents
@@ -41,6 +41,8 @@ PARAMS = ('projects', 'exclude_projects', 'runs', 'created_before', 'created_aft
 RUNS = ('deleted', 'missing_files', 'both')
 COMMITS_PER_PAGE = 200
 ROWS_PER_DELETE = 5_000
+# estimate: over this many batches with deleted runs, it reads all the runs
+MAX_BATCHES = 5_000
 
 
 def validate(params: dict) -> dict:
@@ -126,6 +128,11 @@ def estimate(params: dict, timeout_seconds=20) -> dict:
              .join(CiCommit, Batch.ci_commit_id == CiCommit.id)
              .filter(CiCommit.project_id.in_(project_ids))
              .group_by(CiCommit.project_id))
+    if params['runs'] == 'deleted':
+      # few batches have deleted runs: without those, we'd read every run
+      with_deleted = [id for (id,) in db_session.query(BatchRunCount.batch_id).filter(BatchRunCount.deleted > 0).distinct().limit(MAX_BATCHES + 1)]
+      if len(with_deleted) <= MAX_BATCHES:
+        query = query.filter(Output.batch_id.in_(with_deleted))
     counts = dict(candidate_runs(query, params['runs'], before, after).all())
   finally:
     db_session.rollback()

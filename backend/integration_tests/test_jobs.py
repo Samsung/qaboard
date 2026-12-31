@@ -343,6 +343,20 @@ def test_storage_that_may_not_be_mounted_is_left_alone(admin, world, storage):
   assert any('is it mounted?' in e["message"] for e in errors)
 
 
+def test_estimate_with_many_batches(admin, world, monkeypatch):
+  """It only reads the batches with deleted runs, unless there are too many: the answer is the same. Runs that run again aren't counted"""
+  from backend.jobs import hard_delete
+  batch = world.batch('proj')
+  for fields in [{}, {}, {"deleted": False}, {"deleted": False, "pending": True}, {"pending": True}]:
+    world.run(batch, **fields)
+  world.run(world.batch('proj', label='kept'), deleted=False)
+  world.commit()
+  for limit in (hard_delete.MAX_BATCHES, 0):
+    monkeypatch.setattr(hard_delete, 'MAX_BATCHES', limit)
+    answer = admin.post('/api/v1/admin/jobs/estimate', json={"kind": "hard_delete", "params": {"projects": ["*"]}}).get_json()
+    assert answer == {"total": 2, "projects": {"proj": 2}, "timeout": False}
+
+
 def test_estimate_and_matching_projects(admin, world):
   world.run(world.batch('proj/a'))
   world.run(world.batch('proj/a', label='other'))

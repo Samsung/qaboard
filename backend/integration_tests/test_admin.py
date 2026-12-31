@@ -4,7 +4,7 @@ from backend import clock
 
 import pytest
 
-from .conftest import login, new_token, bearer
+from .conftest import login, new_token, bearer, queries_of
 from .test_sign_in_required import api_routes
 
 
@@ -454,6 +454,58 @@ def test_tokens_list_queries_dont_grow_with_users(admin, logged_in):
     new_token(logged_in(name))
     users.append(name)
   assert queries() == few
+
+
+def test_the_status_of_tokens_is_the_same_in_sql(make_user):
+  """tokens.status_sql, what the lists and counts filter with, says what tokens.status says, on every kind of token"""
+  from itertools import product
+  from backend import tokens as tokens_lib
+  from backend.database import db_session
+  from backend.models import Token
+  user = make_user('alice')
+  now = clock.utcnow()
+  day, second = datetime.timedelta(days=1), datetime.timedelta(seconds=1)
+  revoked = [(None, None), (False, None), (True, None), (False, now)]
+  dates = [None, now - 8 * day, now - 7 * day, now - 7 * day + second, now]
+  for (is_revoked, revoked_at), expires_at, idle_days, used_at, created_at in product(revoked, [None, now - second, now, now + second], [None, 0, 7], dates, dates):
+    db_session.add(Token(user_id=user.id, name='t', kind='personal', revoked=is_revoked, revoked_at=revoked_at, expires_at=expires_at,
+                         idle_expiry_days=idle_days, last_used_at=used_at, created_at=created_at))
+  db_session.commit()
+  # the default of these columns wins over None
+  Token.query.filter(Token.name == 't', Token.created_at > now).update({"created_at": None})
+  db_session.commit()
+  rows = db_session.query(Token, tokens_lib.status_sql(now)).all()
+  assert len(rows) == 4 * 4 * 3 * 5 * 5
+  assert not [(token.id, in_sql) for token, in_sql in rows if tokens_lib.status(token, now) != in_sql]
+  assert {in_sql for _, in_sql in rows} == {'active', 'expired', 'idle_expired', 'revoked'}
+
+
+def test_users_list_queries_dont_grow_with_users(admin, make_user, monkeypatch):
+  """Even with emails in $QABOARD_ADMINS, that take reading people's identities"""
+  from backend.database import db_session
+  from backend.models import User, UserIdentity
+  urls = ['/api/v1/admin/users', '/api/v1/admin/users?sort=-last_seen_at', '/api/v1/admin/overview']
+  monkeypatch.setenv('QABOARD_ADMINS', 'erin@example.com, frank@corp.example, grace@corp.example, sso:77')
+  # erin's email isn't verified, frank's is, on the identity, and grace's identity doesn't say it is. henry is sso:77
+  for name, claims in [('erin', None), ('frank', {"email": "frank@corp.example", "email_verified": True}), ('grace', {"email": "grace@corp.example"}), ('henry', {})]:
+    user = make_user(name)
+    if claims is not None:
+      db_session.add(UserIdentity(user_id=user.id, provider_id='sso', subject='77' if name == 'henry' else name, email=claims.get("email"), claims=claims))
+  db_session.commit()
+  few = [queries_of(admin, url) for url in urls]
+  for i in range(5):
+    make_user(f'user{i}')
+  assert [queries_of(admin, url) for url in urls] == few
+  users = {u["user_name"]: u for u in admin.get('/api/v1/admin/users').get_json()["users"]}
+  assert {name for name, u in users.items() if u["is_admin_from_env"]} == {'frank', 'henry'}
+  assert {name for name, u in users.items() if u["is_admin"]} == {'root', 'frank', 'henry'}
+  assert admin.get('/api/v1/admin/overview').get_json()["counts"]["admins"] == 3
+  # disabled: listed as named in $QABOARD_ADMINS, not an admin
+  User.query.filter(User.user_name == 'frank').update({"status": 'disabled'})
+  db_session.commit()
+  users = {u["user_name"]: u for u in admin.get('/api/v1/admin/users').get_json()["users"]}
+  assert users['frank']["is_admin_from_env"] and not users['frank']["is_admin"]
+  assert admin.get('/api/v1/admin/overview').get_json()["counts"]["admins"] == 2
 
 
 def test_tokens_list_expired(people, make_client):
