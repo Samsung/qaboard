@@ -73,6 +73,9 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
     setWasFullScreen(full_screen);
     showOnScreen('images');
   };
+  const closeImagesFull = () => showOnScreen(was_full_screen ? 'simulation' : null);
+  // the button and the key of the images' tools do the same
+  const images_screen = { on: images_full, onChange: shows => { (shows ? openImagesFull : closeImagesFull)(); } };
   const situation = useBatchSituation(project, { commit });
   const simulations = useMemo(() => simulations_of(commit, run), [commit, run]);
   const opened = simulations.find(({ output }) => String(run_ref(output)) === opened_ref) ?? null;
@@ -282,7 +285,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
             </span>
           </h3>
           {/* one viewer at a time: the keys are for the one people see */}
-          {images_full ? null : !view.output.is_pending && has_files(view) ? <PanelImages {...view} {...{ tools, project, commit, palette, controls, onControlsChange }}/> : <div className="qa-sim-scroll">
+          {images_full ? null : !view.output.is_pending && has_files(view) ? <PanelImages {...view} {...{ tools, project, commit, palette, controls, onControlsChange }} fullScreen={images_screen}/> : <div className="qa-sim-scroll">
             <StreamsOf {...{ view, project, commit, config, palette, controls, onControlsChange }}/>
           </div>}
         </div>}
@@ -311,8 +314,8 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
       </div>
     </aside>}
     </div>
-    {images_full && <ImagesPage {...{ project, commit, config, palette, look, onControlsChange }} view={{ ...view, controls }} testid="simulation-images-full">
-      <Button size="small" variant="minimal" icon="minimize" aria-label="Back to the simulation" title="Back to the simulation (Esc)" onClick={() => showOnScreen(was_full_screen ? 'simulation' : null)}/>
+    {images_full && <ImagesPage {...{ project, commit, config, palette, look, onControlsChange }} fullScreen={images_screen} view={{ ...view, controls }} testid="simulation-images-full">
+      <Button size="small" variant="minimal" icon="minimize" aria-label="Back to the simulation" title="Back to the simulation (Esc)" onClick={closeImagesFull}/>
     </ImagesPage>}
   </>;
 };
