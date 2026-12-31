@@ -17,7 +17,7 @@ import os
 import re
 import datetime
 from backend import clock
-from typing import Iterable, List, Optional, Sequence
+from typing import Iterable, List, Optional, Sequence, Tuple
 
 from sqlalchemy import text
 
@@ -288,50 +288,72 @@ class Filters:
     return f"({alias}.folder IS DISTINCT FROM :folder AND :folder LIKE ({alias}.folder || '/%'))"
 
 
+# A batch is on one commit, and a commit in one project: what's counted per commit or project adds up. Counting the
+# DISTINCT batches of each commit is much faster on big servers than sorting everything for those of the whole selection
+# (index ix_storage_usage_commit_batches).
+LIVE_BY_COMMIT = """
+  SELECT ci_commit_id, min(project_id) AS project_id, count(DISTINCT batch_id) AS batches
+  FROM storage_usage u WHERE {where} AND u.nb_runs > 0 GROUP BY ci_commit_id"""
+
+
 def totals(filters: Filters) -> dict:
   where, params = filters.where()
   row = db_session.execute(text(f"""
-    SELECT coalesce(sum(bytes), 0), coalesce(sum(nb_runs), 0), count(DISTINCT batch_id) FILTER (WHERE nb_runs > 0),
-           count(DISTINCT ci_commit_id) FILTER (WHERE nb_runs > 0), count(DISTINCT project_id) FILTER (WHERE nb_runs > 0),
-           coalesce(sum(deleted_runs), 0), coalesce(sum(deleted_bytes), 0), coalesce(sum(deleted_unmeasured), 0)
-    FROM storage_usage u WHERE {where}"""), params).one()
-  return {"bytes": int(row[0]), "runs": int(row[1]), "batches": row[2], "commits": row[3], "projects": row[4],
-          "deleted": {"runs": int(row[5]), "bytes": int(row[6]), "unmeasured": int(row[7])}}
+    SELECT * FROM (
+      SELECT coalesce(sum(bytes), 0), coalesce(sum(runs), 0), count(*) FILTER (WHERE runs > 0),
+             coalesce(sum(deleted_runs), 0), coalesce(sum(deleted_bytes), 0), coalesce(sum(deleted_unmeasured), 0)
+      FROM (
+        SELECT sum(bytes) AS bytes, sum(nb_runs) AS runs, sum(deleted_runs) AS deleted_runs, sum(deleted_bytes) AS deleted_bytes,
+               sum(deleted_unmeasured) AS deleted_unmeasured
+        FROM storage_usage u WHERE {where} GROUP BY project_id) p) sums, (
+      SELECT coalesce(sum(batches), 0), count(*) FROM ({LIVE_BY_COMMIT.format(where=where)}) c) live"""), params).one()
+  size, runs, projects, deleted_runs, deleted_bytes, unmeasured, batches, commits = map(int, row)
+  return {"bytes": size, "runs": runs, "batches": batches, "commits": commits, "projects": projects,
+          "deleted": {"runs": deleted_runs, "bytes": deleted_bytes, "unmeasured": unmeasured}}
 
 
-def by_project(filters: Filters, limit=500) -> list:
+def totals_by_project(filters: Filters, limit=500) -> Tuple[dict, list]:
+  """(totals(), the same per project, the biggest first, at most `limit`), read once"""
   where, params = filters.where()
   rows = db_session.execute(text(f"""
-    SELECT project_id, sum(bytes), sum(nb_runs), count(DISTINCT batch_id) FILTER (WHERE nb_runs > 0),
-           count(DISTINCT ci_commit_id) FILTER (WHERE nb_runs > 0), max(last_run_at), sum(deleted_runs), sum(deleted_bytes)
-    FROM storage_usage u WHERE {where}
-    GROUP BY project_id ORDER BY sum(bytes) DESC, sum(deleted_bytes) DESC LIMIT :limit"""), {**params, "limit": limit}).all()
-  return [{"project_id": p, "bytes": int(b), "runs": int(r), "batches": nb, "commits": nc, "last_run_at": iso(last),
-           "deleted": {"runs": int(dr), "bytes": int(db)}} for p, b, r, nb, nc, last, dr, db in rows]
-
-
-def by_user(filters: Filters, limit=20) -> list:
-  """Who uses the most: with their biggest project, to see where it goes"""
-  where, params = filters.where()
-  rows = db_session.execute(text(f"""
-    WITH per_project AS (
-      SELECT user_name, project_id, sum(bytes) AS bytes, sum(nb_runs) AS runs, count(DISTINCT batch_id) AS batches,
-             count(DISTINCT ci_commit_id) AS commits, max(last_run_at) AS last_run_at
-      FROM storage_usage u WHERE {where} AND u.nb_runs > 0
-      GROUP BY user_name, project_id
+    WITH sums AS (
+      SELECT project_id, sum(bytes) AS bytes, sum(nb_runs) AS runs, max(last_run_at) AS last_run_at,
+             sum(deleted_runs) AS deleted_runs, sum(deleted_bytes) AS deleted_bytes, sum(deleted_unmeasured) AS deleted_unmeasured
+      FROM storage_usage u WHERE {where} GROUP BY project_id
+    ), live AS (
+      SELECT project_id, sum(batches) AS batches, count(*) AS commits FROM ({LIVE_BY_COMMIT.format(where=where)}) c
+      GROUP BY project_id
     )
-    SELECT user_name, sum(bytes), sum(runs), sum(batches), sum(commits), count(*), max(last_run_at),
-           (array_agg(project_id ORDER BY bytes DESC))[1], max(bytes)
-    FROM per_project
-    GROUP BY user_name ORDER BY sum(bytes) DESC LIMIT :limit"""), {**params, "limit": limit}).all()
-  return [{"user_name": u, "bytes": int(b), "runs": int(r), "batches": int(nb), "commits": int(nc), "projects": nprojects,
-           "last_run_at": iso(last), "top_project": {"project_id": top, "bytes": int(top_bytes)}}
-          for u, b, r, nb, nc, nprojects, last, top, top_bytes in rows]
+    SELECT project_id, bytes, runs, coalesce(batches, 0) AS batches, coalesce(commits, 0) AS commits, last_run_at, deleted_runs, deleted_bytes, deleted_unmeasured
+    FROM sums LEFT JOIN live USING (project_id) ORDER BY bytes DESC, deleted_bytes DESC"""), params).all()
+  add = lambda name: int(sum(getattr(r, name) for r in rows))
+  return {
+    "bytes": add('bytes'), "runs": add('runs'), "batches": add('batches'), "commits": add('commits'), "projects": sum(1 for r in rows if r.runs > 0),
+    "deleted": {"runs": add('deleted_runs'), "bytes": add('deleted_bytes'), "unmeasured": add('deleted_unmeasured')},
+  }, [{
+    "project_id": r.project_id, "bytes": int(r.bytes), "runs": int(r.runs), "batches": int(r.batches), "commits": int(r.commits), "last_run_at": iso(r.last_run_at),
+    "deleted": {"runs": int(r.deleted_runs), "bytes": int(r.deleted_bytes)},
+  } for r in rows[:limit]]
 
 
-def nb_users(filters: Filters) -> int:
+def by_user(filters: Filters, limit=20) -> Tuple[list, int]:
+  """Who uses the most, with their biggest project, to see where it goes: (the first `limit`, how many people there are)"""
   where, params = filters.where()
-  return db_session.execute(text(f"SELECT count(DISTINCT user_name) FROM storage_usage u WHERE {where} AND u.nb_runs > 0"), params).scalar_one()
+  # a user has one row per batch
+  top = db_session.execute(text(f"""
+    SELECT user_name, sum(bytes) AS bytes, sum(nb_runs) AS runs, count(*) AS batches, max(last_run_at) AS last_run_at, count(*) OVER () AS users
+    FROM storage_usage u WHERE {where} AND u.nb_runs > 0
+    GROUP BY user_name ORDER BY sum(bytes) DESC LIMIT :limit"""), {**params, "limit": limit}).all()
+  # their projects: only for those we show
+  projects = {name: more for name, *more in db_session.execute(text(f"""
+    SELECT name, theirs.* FROM unnest(CAST(:names AS text[])) name, LATERAL (
+      SELECT sum(commits), count(*), (array_agg(project_id ORDER BY bytes DESC))[1], max(bytes) FROM (
+        SELECT project_id, sum(bytes) AS bytes, count(DISTINCT ci_commit_id) AS commits
+        FROM storage_usage u WHERE {where} AND u.nb_runs > 0 AND u.user_name = name
+        GROUP BY project_id) p) theirs"""), {**params, "names": [r.user_name for r in top]})} if top else {}
+  return [{"user_name": r.user_name, "bytes": int(r.bytes), "runs": int(r.runs), "batches": int(r.batches), "commits": int(commits), "projects": nb_projects,
+           "last_run_at": iso(r.last_run_at), "top_project": {"project_id": biggest, "bytes": int(biggest_bytes)}}
+          for r in top if r.user_name in projects for commits, nb_projects, biggest, biggest_bytes in [projects[r.user_name]]], top[0].users if top else 0
 
 
 GROUPS = ('batch', 'commit', 'branch')
@@ -346,6 +368,7 @@ SORTS = {
 def items(filters: Filters, group='batch', sort='size', limit=50, offset=0) -> dict:
   """Batches, commits or branches, the biggest first. Each has a `key` to select it for deletion."""
   where, params = filters.where()
+  where += " AND u.nb_runs > 0"
   partial = filters.partial_sql()
   keys = {
     'batch': "u.batch_id",
@@ -357,14 +380,28 @@ def items(filters: Filters, group='batch', sort='size', limit=50, offset=0) -> d
     'commit': "u.ci_commit_id, min(u.project_id) AS project_id, min(u.hexsha) AS hexsha, min(u.branch) AS branch, (array_agg(DISTINCT u.batch_label))[1:6] AS labels, count(DISTINCT u.batch_id) AS batches",
     'branch': "u.project_id, coalesce(u.branch, '') AS branch, count(DISTINCT u.ci_commit_id) AS commits, count(DISTINCT u.batch_id) AS batches, (array_agg(u.ci_commit_id ORDER BY u.last_run_at DESC NULLS LAST))[1] AS ci_commit_id, (array_agg(u.hexsha ORDER BY u.last_run_at DESC NULLS LAST))[1] AS hexsha",
   }[group]
-  query = f"""
+  # First which ones are on the page, from what sorts them. Then all about them only: there may be 100 000s of others
+  key_names = {'batch': ["batch_id"], 'commit': ["ci_commit_id"], 'branch': ["project_id", "branch"]}[group]
+  key_columns = {'batch': "u.batch_id", 'commit': "u.ci_commit_id", 'branch': "u.project_id, coalesce(u.branch, '') AS branch"}[group]
+  groups = f"""
+    SELECT {key_columns}, sum(u.bytes) AS bytes, sum(u.nb_runs) AS runs, max(u.last_run_at) AS last_run_at
+    FROM storage_usage u WHERE {where} GROUP BY {keys}"""
+  page = db_session.execute(text(f"SELECT *, count(*) OVER () AS total FROM ({groups}) g ORDER BY {SORTS.get(sort, SORTS['size'])}, {', '.join(key_names)} LIMIT :limit OFFSET :offset"),
+                            {**params, "limit": limit, "offset": offset}).mappings().all()
+  # past the last page: nothing says how many there are
+  total = page[0]['total'] if page else db_session.execute(text(f"SELECT count(*) FROM ({groups}) g"), params).scalar() if offset else 0
+  shown = [tuple(row[name] for name in key_names) for row in page]
+  if group == 'branch':
+    chosen = "(u.project_id, coalesce(u.branch, '')) IN (SELECT * FROM unnest(CAST(:shown_0 AS text[]), CAST(:shown_1 AS text[]))) AND u.project_id = ANY(:shown_0)"
+  else:
+    chosen = f"{keys} = ANY(:shown_0)"
+  details = {tuple(row[name] for name in key_names): row for row in db_session.execute(text(f"""
     SELECT {columns}, sum(u.bytes) AS bytes, sum(u.nb_runs) AS runs, max(u.last_run_at) AS last_run_at,
            bool_or({partial}) AS partial, (array_agg(DISTINCT u.user_name))[1:4] AS users, count(DISTINCT u.user_name) AS nb_users
-    FROM storage_usage u WHERE {where} AND u.nb_runs > 0
-    GROUP BY {keys}"""
-  total = db_session.execute(text(f"SELECT count(*) FROM ({query}) g"), params).scalar()
-  rows = db_session.execute(text(f"{query} ORDER BY {SORTS.get(sort, SORTS['size'])} LIMIT :limit OFFSET :offset"),
-                            {**params, "limit": limit, "offset": offset}).mappings().all()
+    FROM storage_usage u WHERE {where} AND {chosen}
+    GROUP BY {keys}"""), {**params, **{f"shown_{i}": [key[i] for key in shown] for i in range(len(key_names))}}).mappings()} if shown else {}
+  # deleted since: not listed
+  rows = [details[key] for key in shown if key in details]
   answer = []
   for r in rows:
     item = {k: (iso(v) if isinstance(v, datetime.datetime) else int(v) if k in ('bytes', 'runs') else v) for k, v in r.items()}
@@ -444,9 +481,12 @@ def folders(filters: Filters, path: Optional[str], limit=200) -> dict:
   inside = "u.folder LIKE '/%'" if path == '/' else "u.folder LIKE :like ESCAPE '\\'"
   params = {**params, "path": path, "like": escape_like(path) + '/%', "start": start, "limit": limit}
   children = db_session.execute(text(f"""
-    SELECT split_part(substr(u.folder, :start), '/', 1) AS name, sum(u.bytes), sum(u.nb_runs), count(DISTINCT u.batch_id),
-           min(u.folder || '/'), max(u.folder || '/')
-    FROM storage_usage u WHERE {where} AND {inside} AND u.nb_runs > 0
+    SELECT split_part(substr(folder, :start), '/', 1) AS name, sum(bytes), sum(runs), count(DISTINCT batch_id), min(folder || '/'), max(folder || '/')
+    FROM (
+      -- the batch's users often share its folder: fewer rows to sort for the DISTINCT
+      SELECT u.batch_id, u.folder, sum(u.bytes) AS bytes, sum(u.nb_runs) AS runs
+      FROM storage_usage u WHERE {where} AND {inside} AND u.nb_runs > 0
+      GROUP BY u.batch_id, u.folder) f
     GROUP BY 1 ORDER BY 2 DESC LIMIT :limit"""), params).all()
   here = db_session.execute(text(f"""
     SELECT coalesce(sum(u.bytes), 0), coalesce(sum(u.nb_runs), 0), count(DISTINCT u.batch_id) FROM storage_usage u
@@ -499,7 +539,7 @@ def selected_rows(filters: Filters, group: str, keys: Optional[list] = None, max
       params['key_branches'] = [b for _, b in pairs]
   return db_session.execute(text(f"""
     SELECT u.batch_id, u.user_name, u.project_id, u.ci_commit_id, u.hexsha, u.batch_label, u.nb_runs, u.bytes, u.folder
-    FROM storage_usage u WHERE {where} AND u.nb_runs > 0 ORDER BY u.bytes DESC LIMIT :max_rows"""), {**params, "max_rows": max_rows}).mappings().all()
+    FROM storage_usage u WHERE {where} AND u.nb_runs > 0 ORDER BY u.bytes DESC LIMIT :max_rows"""), {**params, "max_rows": max_rows}).all()
 
 
 def iso(date):

@@ -222,8 +222,8 @@ class Project(Base):
   @property
   def milestone_batches(self):
     """The batches that are milestones (a MilestoneBatches). Only their results are kept."""
-    from ..milestones import MilestoneBatches
-    return MilestoneBatches(self.milestones_on())
+    from ..milestones import milestone_batches_of
+    return milestone_batches_of([self.id])
 
   @property
   def milestone_commits(self):

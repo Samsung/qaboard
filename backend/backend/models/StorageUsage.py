@@ -7,10 +7,14 @@ import datetime
 
 from backend import clock
 
-from sqlalchemy import BigInteger, Integer, String, Text, DateTime, ForeignKey, Index, text
+from sqlalchemy import BigInteger, Integer, String, Text, DateTime, ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.database import Base
+
+
+# what a quota's usage adds up (quotas.COUNTED)
+QUOTA_BYTES = ['bytes', 'bucket_bytes', 'deleted_bytes', 'deleted_bucket_bytes']
 
 
 class StorageUsage(Base):
@@ -43,9 +47,14 @@ class StorageUsage(Base):
   updated_at: Mapped[datetime.datetime] = mapped_column(DateTime, nullable=False, default=clock.utcnow)
 
   __table_args__ = (
-    Index('ix_storage_usage_user_bytes', 'user_name', text('bytes DESC')),
-    Index('ix_storage_usage_project_bytes', 'project_id', text('bytes DESC')),
-    Index('ix_storage_usage_ci_commit_id', 'ci_commit_id'),
+    # A big project, or a user of a big server, has 10 000s of rows all over the table: what quotas, totals and
+    # leaderboards sum is read from these indexes alone
+    Index('ix_storage_usage_user_projects', 'user_name', 'project_id', 'ci_commit_id', postgresql_include=['nb_runs', *QUOTA_BYTES]),
+    Index('ix_storage_usage_project_users', 'project_id', 'user_name', postgresql_include=QUOTA_BYTES),
+    # how many commits and batches there are (storage_usage.LIVE_BY_COMMIT)
+    Index('ix_storage_usage_commit_batches', 'ci_commit_id', 'batch_id', postgresql_include=['project_id', 'nb_runs']),
+    # when the numbers were updated: the latest
+    Index('ix_storage_usage_updated_at', 'updated_at'),
     # folder LIKE '/algo/x/%', whatever the database's collation
     Index('ix_storage_usage_folder', 'folder', postgresql_ops={'folder': 'text_pattern_ops'}),
   )

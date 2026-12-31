@@ -25,10 +25,12 @@ Clients show refusals as they are and stop sending the run's files (qaboard.conv
 that, once a run's files are sent, they show what `left()` says when a limit is nearly full (qaboard/storage_quota.py).
 Shared-storage runs write without asking the server: quotas only show them over (the storage's own quotas stop them).
 """
+import contextlib
+import functools
 import logging
 import threading
 import time
-from typing import Dict, List, NamedTuple, Optional, Tuple
+from typing import Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from sqlalchemy import text
 
@@ -79,6 +81,23 @@ class Quota(NamedTuple):
     return self.user_name == ANYONE or (self.subject in ('project', 'member') and is_group(self.scope))
 
 
+class Limits(tuple[Quota, ...]):
+  """Every limit, found by what it limits: pages show hundreds of meters, and there may be a limit per person and project"""
+  @functools.cached_property
+  def by_subject(self) -> Dict[tuple, Quota]:
+    found: Dict[tuple, Quota] = {}
+    for row in self:
+      # a user's limit has no scope, a project's has no user
+      names = {'user': (row.user_name,), 'project': (row.scope,), 'member': (row.scope, row.user_name)}.get(row.subject)
+      if names is not None:
+        found.setdefault((row.subject, row.place, *names), row)
+    return found
+
+  @functools.cached_property
+  def groups(self) -> List[Quota]:
+    return [row for row in self if row.subject == 'group' and row.place == 'server']
+
+
 class Usage(NamedTuple):
   server: int = 0
   bucket: int = 0
@@ -109,7 +128,7 @@ def human(size) -> str:
 # ==========================================
 # The rows
 _lock = threading.Lock()
-_rows: dict = {"expires": 0.0, "rows": ()}
+_rows: dict = {"expires": 0.0, "rows": Limits()}
 # (when to read it again, usage as we see it, usage as we read it)
 _usage: Dict[tuple, Tuple[float, Usage, Usage]] = {}
 # output id => [project, user, server bytes, bucket bytes] admitted here and not written yet
@@ -133,17 +152,17 @@ def of_row(row) -> Quota:
                row.updated_at.isoformat() + 'Z' if getattr(row, 'updated_at', None) else None, getattr(row, 'public_id', None))
 
 
-def quotas() -> Tuple[Quota, ...]:
+def quotas() -> Limits:
   """Every limit. Read on its own connection: admission never flushes or ends the request's transaction."""
   now = time.monotonic()
   if now >= _rows["expires"]:
     try:
       with _engine().connect() as connection:
-        loaded = tuple(of_row(row) for row in connection.execute(text(
+        loaded = Limits(of_row(row) for row in connection.execute(text(
           "SELECT id, subject, scope, user_name, place, limit_bytes, note, updated_by, updated_at, public_id FROM storage_quotas")))
     except Exception as e:  # e.g. before the migration: the server works without
       logger.warning("Could not read the storage quotas: %s", e)
-      loaded = ()
+      loaded = Limits()
     _rows.update(expires=now + ROWS_TTL, rows=loaded)
   return _rows["rows"]
 
@@ -157,30 +176,35 @@ def covers(scope: str, project_id: str) -> int:
   return 10_000 if scope == project_id else 0
 
 
+def limits_of(rows) -> Limits:
+  return quotas() if rows is None else rows if isinstance(rows, Limits) else Limits(rows)
+
+
+def scopes_above(project_id: str) -> List[str]:
+  """The scopes that cover a project besides its own id, the most specific first: team/sub/, team/, *"""
+  path = f"{project_id}/"
+  return [*(path[:i + 1] for i in range(len(path) - 1, -1, -1) if path[i] == '/'), EVERYTHING]
+
+
 def effective(subject: str, project_id: str = '', user_name: str = '', place: str = 'server', rows=None) -> Optional[Quota]:
   """The row that limits a project, a user, or a member: its own, else the most specific default. None: no limit."""
-  best, best_score = None, 0
-  for row in (quotas() if rows is None else rows):
-    if row.subject != subject or row.place != place:
-      continue
-    if subject == 'user':
-      score = 2 if row.user_name == user_name else 1 if row.user_name == ANYONE else 0
-    elif subject == 'project':
-      score = covers(row.scope, project_id)
-    elif subject == 'member':
-      specific = covers(row.scope, project_id)
-      # a member's own limit names the project: defaults for a group's projects are for everyone there
-      score = 0 if not specific or (row.user_name != ANYONE and (row.user_name != user_name or is_group(row.scope))) else 2 * specific + (row.user_name == user_name)
-    else:
-      score = 0
-    if score > best_score:
-      best, best_score = row, score
-  return best
+  found = limits_of(rows).by_subject
+  if subject == 'user':
+    names = [(user_name,), (ANYONE,)]
+  elif subject == 'project':
+    names = [(scope,) for scope in (project_id, *scopes_above(project_id))]
+  elif subject == 'member':
+    # a member's own limit names the project: defaults for a group's projects are for everyone there
+    own = [] if is_group(project_id) else [(project_id, user_name)]
+    names = [*own, *((scope, ANYONE) for scope in (project_id, *scopes_above(project_id)))]
+  else:
+    return None
+  return next((row for name in names if (row := found.get((subject, place, *name))) is not None), None)
 
 
 def groups_of(project_id: str, rows=None) -> List[Quota]:
   """The group limits above a project, the closest first"""
-  found = [row for row in (quotas() if rows is None else rows) if row.subject == 'group' and row.place == 'server' and covers(row.scope, project_id)]
+  found = [row for row in limits_of(rows).groups if covers(row.scope, project_id)]
   return sorted(found, key=lambda row: -covers(row.scope, project_id))
 
 
@@ -261,6 +285,8 @@ def used(subject: str, scope: str = '', user_name: str = '', fresh: bool = False
   saying that a limit is full.
   """
   key = (subject, scope, user_name)
+  if not fresh and (seen := _looked_at().get(key)) is not None:
+    return seen
   now = time.monotonic()
   cached = _usage.get(key)
   if cached and cached[0] > now and not fresh:
@@ -273,6 +299,56 @@ def used(subject: str, scope: str = '', user_name: str = '', fresh: bool = False
       _usage.clear()
     _usage[key] = (now + USAGE_TTL, usage, usage)
   return usage
+
+
+def _looked_at() -> Dict[tuple, Usage]:
+  """What look_at() read for this request. Apart from _usage: a slow page mustn't hide from admit() what was admitted meanwhile"""
+  from flask import g, has_request_context
+  return g.setdefault('storage_looked_at', {}) if has_request_context() else {}
+
+
+def look_at(subjects: Iterable[Tuple[str, str, str]], known: Optional[Dict[tuple, Usage]] = None):
+  """
+  Reads what many subjects (used()'s first arguments) store, for the used() that follow in the request: a page shows hundreds of
+  meters, in a few queries rather than some for each. `known`: what the caller read already, just now.
+  """
+  found: Dict[tuple, Usage] = dict(known or {})
+  names: Dict[str, List[tuple]] = {subject: [] for subject in SUBJECTS}
+  for key in dict.fromkeys(subjects):
+    if key not in found:
+      names[key[0]].append(key)
+  flush(force=True)
+  with _engine().connect() if any(names.values()) else contextlib.nullcontext() as connection:
+    if names['project'] or names['group']:
+      where, params = ["project_id = ANY(:projects)"], {"projects": [scope for _, scope, _ in names['project']]}
+      for i, (_, scope, _) in enumerate(names['group']):
+        of_group, prefix = _where('group', scope, '')
+        where.append(of_group.replace(':prefix', f':prefix_{i}'))
+        params.update({f"{name}_{i}": value for name, value in prefix.items()})
+      projects = {project_id: usage for (project_id,), usage in _measure_by(connection, ('project_id',), ' OR '.join(where), params)}
+      found.update({key: projects.get(key[1], Usage()) for key in names['project']})
+      found.update({key: group_total(key[1], projects) for key in names['group']})
+    if names['user']:
+      users = dict(_measure_by(connection, ('user_name',), "user_name = ANY(:users)", {"users": [user for _, _, user in names['user']]}))
+      found.update({key: users.get((key[2],), Usage()) for key in names['user']})
+    if names['member']:
+      # a superset, that indexes serve: the pairs asked for are few
+      members = dict(_measure_by(connection, ('project_id', 'user_name'), "project_id = ANY(:projects) AND user_name = ANY(:users)", {
+        "projects": sorted({scope for _, scope, _ in names['member']}), "users": sorted({user for _, _, user in names['member']})}))
+      found.update({key: members.get(key[1:], Usage()) for key in names['member']})
+  _looked_at().update(found)
+
+
+def total(usages: Iterable[Usage]) -> Usage:
+  server = bucket = 0
+  for usage in usages:
+    server, bucket = server + usage.server, bucket + usage.bucket
+  return Usage(server, bucket)
+
+
+def group_total(scope: str, projects: Dict[str, Usage]) -> Usage:
+  """What a group stores, from what each project does: the projects _where counts for it"""
+  return total(usage for project_id, usage in projects.items() if scope == EVERYTHING or project_id.startswith(scope))
 
 
 def _filled_its_share(scope: str, project_id: str, user_name: Optional[str], row: Quota, place: str, size: int) -> bool:
@@ -621,15 +697,20 @@ def group_meters(project_id: str, rows=None) -> list:
   return [meter('group', row.scope, 'server', used('group', row.scope).server, row) for row in groups_of(project_id, rows)]
 
 
-def usage_by(column: str, where: str, params: dict, limit: int = 500) -> List[Tuple[str, Usage]]:
-  """Usage per project or per user (`column`), the biggest first, with what running runs sent"""
+def _measure_by(connection, columns: Tuple[str, ...], where: str, params: dict, order: str = '') -> List[Tuple[tuple, Usage]]:
+  """What is stored, like measure(), for each value of `columns`"""
+  first, rows, params = _usage_rows(connection, where, params)
+  keys = ', '.join(columns)
+  return [(tuple(key), Usage(int(server), int(bucket))) for *key, server, bucket in connection.execute(text(f"""{first}
+    SELECT {keys}, sum(server)::bigint, sum(bucket)::bigint FROM ({rows}) stored GROUP BY {keys} {order}"""), params)]
+
+
+def usage_by(column: str, where: str, params: dict, limit: Optional[int] = 500) -> List[Tuple[str, Usage]]:
+  """Usage per project or per user (`column`), the biggest first, with what running runs sent. `limit` None: all of them"""
   assert column in ('project_id', 'user_name')
   from .database import db_session
-  first, stored, params = _usage_rows(db_session, where, params)
-  rows = db_session.execute(text(f"""{first}
-    SELECT {column}, sum(server)::bigint, sum(bucket)::bigint FROM ({stored}) stored
-    GROUP BY {column} ORDER BY sum(server) + sum(bucket) DESC LIMIT :limit"""), {**params, "limit": limit}).all()
-  return [(key, Usage(int(server), int(bucket))) for key, server, bucket in rows]
+  found = _measure_by(db_session, (column,), where, {**params, "limit": limit}, "ORDER BY sum(server) + sum(bucket) DESC LIMIT :limit")
+  return [(key, usage) for (key,), usage in found]
 
 
 # ==========================================

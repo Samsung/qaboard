@@ -99,7 +99,7 @@ from typing import ClassVar, Iterable, Optional, Protocol
 
 from requests.utils import quote
 from flask import request, jsonify, g
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import defer, selectinload
 
 
 from qaboard.compat import linux_to_windows, mapped_to_linux, is_windows_path, pasted_path, windows_roots
@@ -118,7 +118,7 @@ from backend.accounts import groups_known
 from backend.inputs.collections import CollectionError
 from backend.export_destinations import refused_offer
 from ..models import Batch, Output
-from ..public_ids import parse_ref, id_of, ref_of
+from ..public_ids import parse_ref, ids_of, ref_of
 from .. import integer_ids
 from ..config import qaboard_url
 from .auth import login_required, require_project_access
@@ -1775,7 +1775,7 @@ def read_request(body, destination='folder'):
   if not isinstance(runs, list) or not runs or not all(isinstance(r, dict) and parse_ref(r.get('id')) is not None for r in runs):
     return None, (jsonify({"error": "Which runs? `runs`: [{id, side, fields, regions}]"}), 400)
   # runs named by their public id or their integer id (backend/public_ids.py)
-  found = {str(r['id']): id_of(Output, r['id']) for r in runs}
+  found = ids_of(Output, dict.fromkeys(str(r['id']) for r in runs))
   if unknown := [ref for ref, id in found.items() if id is None]:
     return None, (jsonify({"error": f"Unknown runs: {', '.join(unknown[:10])}"}), 404)
   runs = [{**r, 'id': found[str(r['id'])]} for r in runs]
@@ -1786,7 +1786,8 @@ def read_request(body, destination='folder'):
     return None, forbidden
   ids = sorted({id for id in found.values() if id is not None})
   outputs = {o.id: o for o in (Output.query
-    .options(joinedload(Output.batch).joinedload(Batch.ci_commit))
+    # the runs are often of a few batches: read them once, not with each run. Metrics can be big, and names don't use them
+    .options(selectinload(Output.batch).joinedload(Batch.ci_commit), defer(Output.metrics))
     .filter(Output.id.in_(ids))
     .all())}
   if missing := [i for i in ids if i not in outputs]:

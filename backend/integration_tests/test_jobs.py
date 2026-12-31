@@ -93,6 +93,23 @@ def exists(model, id):
   return db_session.get(model, id) is not None
 
 
+def count_queries(call) -> int:
+  """How many SQL statements `call` runs, with nothing loaded in the session yet: they mustn't grow with the rows"""
+  from sqlalchemy import event
+  from backend.database import engine, db_session
+  statements = []
+  listen = lambda conn, cursor, statement, *args: statements.append(statement)
+  db_session.remove()
+  event.listen(engine, 'before_cursor_execute', listen)
+  try:
+    response = call()
+  finally:
+    event.remove(engine, 'before_cursor_execute', listen)
+  assert response.status_code == 200, response.get_json()
+  db_session.remove()
+  return len(statements)
+
+
 def run_jobs():
   """What the `jobs` service does, until there's nothing left to do"""
   from backend.jobs.worker import Worker
@@ -340,6 +357,26 @@ def test_estimate_and_matching_projects(admin, world):
   assert answer["total"] == 0
   matching = admin.get('/api/v1/admin/jobs/projects?projects=proj/*&exclude_projects=*/b').get_json()
   assert matching == {"total": 1, "projects": ["proj/a"]}
+
+
+def test_estimates_from_the_counts_are_those_of_the_runs(admin, world):
+  """Without dates, runs are counted from batch_run_counts: like with dates, that read the runs"""
+  a, b = world.batch('proj/a'), world.batch('proj/b')
+  # deleted then running again: not deleted. And in the same batch, deleted ones that aren't
+  world.run(a, pending=True)
+  world.run(a, deleted=False, pending=True)
+  world.run(a)
+  world.run(a, deleted=False)
+  # statuses old clients didn't set
+  world.run(a, deleted=None, pending=None)
+  world.run(b, pending=True)
+  world.run(world.batch('proj/c'))
+  world.commit()
+  def estimate(runs, **dates):
+    return admin.post('/api/v1/admin/jobs/estimate', json={"kind": "hard_delete", "params": {"projects": ["proj/*"], "runs": runs, **dates}}).get_json()
+  for runs, expected in [('deleted', {"proj/a": 1, "proj/c": 1}), ('both', {"proj/a": 3, "proj/c": 1}), ('missing_files', {"proj/a": 3, "proj/c": 1})]:
+    answer = estimate(runs)
+    assert answer == estimate(runs, created_after='2000-01-01') == {"total": sum(expected.values()), "projects": expected, "timeout": False}, runs
 
 
 # ---------------------------------------------------------------------------

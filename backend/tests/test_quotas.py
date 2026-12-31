@@ -1,4 +1,6 @@
 """Storage quotas: which limit applies to whom (backend/quotas.py). With a database: integration_tests/test_quotas.py"""
+from random import Random
+
 import pytest
 
 from backend import quotas
@@ -32,6 +34,38 @@ def test_a_member_gets_their_limit_else_the_projects_default_else_the_servers():
   assert limit_of('team/a', 'bob') == 50 * GB
   assert limit_of('team/b', 'alice') == 20 * GB
   assert limit_of('other/x', 'alice') == 10 * GB
+
+
+def test_limits_are_found_like_by_reading_them_all():
+  """effective() looks them up by name: whatever the limits, the one with the most specific scope wins"""
+  def by_reading(subject, project_id, user_name, place, limits):
+    best, best_score = None, 0
+    for row in limits:
+      if row.subject != subject or row.place != place:
+        continue
+      specific = quotas.covers(row.scope, project_id)
+      if subject == 'user':
+        score = 2 if row.user_name == user_name else 1 if row.user_name == '*' else 0
+      elif subject == 'project':
+        score = specific
+      else:
+        score = 0 if not specific or (row.user_name != '*' and (row.user_name != user_name or quotas.is_group(row.scope))) else 2 * specific + (row.user_name == user_name)
+      if score > best_score:
+        best, best_score = row, score
+    return best
+  scopes = ('*', 'team/', 'team/a', 'team/a/', 'team/a/b', 'team', 'team-a', 'other/x')
+  projects = ('team', 'team/a', 'team/a/b', 'team/a/b/c', 'team-a', 'team/ab', 'other/x', 'other')
+  specs = [('project', scope, '', place, 1) for scope in scopes for place in ('server', 'bucket')] + [
+    ('member', scope, user, place, 1) for scope in scopes for user in ('*', 'alice') for place in ('server', 'bucket')
+    if user == '*' or not quotas.is_group(scope)] + [('user', '', user, 'server', 1) for user in ('*', 'alice')]
+  random = Random(0)
+  for _ in range(100):
+    limits = rows(*random.sample(specs, random.randrange(len(specs))))
+    for subject in ('project', 'member', 'user'):
+      for project in projects:
+        for user in ('alice', 'bob', '*'):
+          for place in ('server', 'bucket'):
+            assert quotas.effective(subject, project, user, place, limits) == by_reading(subject, project, user, place, limits)
 
 
 def test_users_have_a_limit_for_all_their_projects():

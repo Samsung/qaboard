@@ -253,6 +253,9 @@ def ids():
     'milestone': one("SELECT max(id) FROM milestones"),
     'annotation': one("SELECT max(id) FROM annotations"),
     'job': one("SELECT max(job_id) FROM job_errors"),
+    'runs': db_session.execute(text("""
+      SELECT coalesce(o.public_id, o.id::text) FROM outputs o JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
+      WHERE c.project_id = :project ORDER BY o.id DESC LIMIT 500"""), {'project': BIG_PROJECT}).scalars().all(),
   }
   db_session.remove()
   return found
@@ -265,7 +268,8 @@ def cases():
   month = {'since': (now - datetime.timedelta(days=30)).date().isoformat(), 'until': now.date().isoformat()}
   sha, output = known['sha'], known['output']
   admin, developer = 'admin', 'developer'
-  # (name, who asks, path, parameters)
+  export = {**project, 'runs': [{'id': id} for id in known['runs']], 'files': '*.json'}
+  # (name, who asks, path, parameters), and for a POST its body
   return [
     # a run's page, exploring runs
     ('output', developer, f'/api/v1/output/{output}', {}),
@@ -315,12 +319,29 @@ def cases():
     ('storage: overview', developer, '/api/v1/storage/overview', {}),
     ('storage: overview, project', admin, '/api/v1/storage/overview', project),
     ('storage: overview, all', admin, '/api/v1/storage/overview', {'user': '*'}),
+    ('storage: overview, everyone', admin, '/api/v1/storage/overview', {'scope': 'all'}),
+    ('storage: overview, everyone I see', developer, '/api/v1/storage/overview', {'scope': 'all'}),
     ('storage: items', admin, '/api/v1/storage/items', {'user': '*'}),
     ('storage: items by commit', admin, '/api/v1/storage/items', {'user': '*', 'group': 'commit'}),
+    ('storage: items, everyone', admin, '/api/v1/storage/items', {'scope': 'all'}),
+    ('storage: items by commit, everyone', admin, '/api/v1/storage/items', {'scope': 'all', 'group': 'commit'}),
+    ('storage: items by branch, everyone', admin, '/api/v1/storage/items', {'scope': 'all', 'group': 'branch'}),
+    ('storage: items, project', admin, '/api/v1/storage/items', {'scope': 'all', **project}),
     ('storage: folders', admin, '/api/v1/storage/folders', {'user': '*'}),
+    ('storage: folders, everyone', admin, '/api/v1/storage/folders', {'scope': 'all'}),
+    ('storage: preview', developer, '/api/v1/storage/preview', {}, {'scope': 'me', 'filters': {'older_than_days': 1}}),
+    ('storage: preview, everyone', admin, '/api/v1/storage/preview', {}, {'scope': 'all', 'filters': {'older_than_days': 1}}),
+    ('storage: preview, project', admin, '/api/v1/storage/preview', {}, {'scope': 'all', 'filters': project}),
     ('storage: users', admin, '/api/v1/storage/users', {}),
     ('storage: untracked', admin, '/api/v1/storage/untracked', {'user': '*'}),
     ('storage: exports', admin, '/api/v1/storage/exports', {'user': '*'}),
+    ('storage: exports, everyone', admin, '/api/v1/storage/exports', {'scope': 'all'}),
+    ('storage: export preview', developer, '/api/v1/exports/preview', {}, export),
+    ('storage: export zip preview', developer, '/api/v1/exports/zip/preview', {}, export),
+    ('storage: bucket preview', admin, '/api/v1/project/storage/preview', {}, {'scope': BIG_PROJECT, 'provider': 'aws', 'bucket': 'team-files', 'region': 'eu-west-1', 'credentials': 'keys', 'access_key_id': 'AKIAEXAMPLE'}),
+    ('storage: retention preview', admin, '/api/v1/project/settings/retention/preview', {}, {**project, 'retention': {'results': '1month'}}),
+    ('storage: hard delete estimate', admin, '/api/v1/admin/jobs/estimate', {}, {'kind': 'hard_delete', 'params': {}}),
+    ('storage: hard delete estimate, both', admin, '/api/v1/admin/jobs/estimate', {}, {'kind': 'hard_delete', 'params': {'runs': 'both'}}),
     ('storage: rules', admin, '/api/v1/storage/rules', {}),
     ('storage: jobs', developer, '/api/v1/storage/jobs', {}),
     ('storage: quotas', developer, '/api/v1/storage/quotas', {}),
@@ -397,7 +418,7 @@ def run(args):
   client = app.test_client()
   results = []
   print(f"{'case':<34} {'cold':>10} {'median':>10} {'min':>10} {'queries':>8} {'in SQL':>10} {'size':>9}", file=sys.stderr)
-  for name, who, url, params in cases():
+  for name, who, url, params, *body in cases():
     if args.only and not re.search(args.only, name):
       continue
     full_url = f"{url}?{urlencode(params)}" if params else url
@@ -405,7 +426,7 @@ def run(args):
     for i in range(args.repeat + 1):
       queries.clear()
       start = time.perf_counter()
-      response = client.get(full_url, headers=headers[who])
+      response = client.post(full_url, json=body[0], headers=headers[who]) if body else client.get(full_url, headers=headers[who])
       size = len(response.data)
       timings.append(1000 * (time.perf_counter() - start))
       first = first or list(queries)
@@ -441,6 +462,8 @@ def run(args):
 
 if __name__ == '__main__':
   args = parse_args()
+  # both, to preview both
+  os.environ.setdefault('QABOARD_EXPORT_DESTINATIONS', 'folder,zip')
   setup_environment(args)
   if args.seed:
     import backend  # noqa: F401 creates the tables

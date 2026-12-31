@@ -17,6 +17,7 @@ from ..audit import audit
 from .. import storage_usage as usage
 from ..jobs import queue
 from ..jobs.params import ParamsError
+from ..milestones import milestone_batches_of
 from .auth import login_required, reads_only
 from ..access import authorize, can, denied, visibility_rules, yaml_key, role_of
 from ..access.policy import allows
@@ -159,17 +160,18 @@ def status() -> dict:
 def storage_overview():
   who = whose(request.args)
   filters = filters_from(request.args, who['user'])
+  totals, projects = usage.totals_by_project(filters)
   answer = {
     **status(),
     **who,
     "me": me(),
-    "totals": usage.totals(filters),
-    "projects": usage.by_project(filters),
+    "totals": totals,
+    "projects": projects,
   }
   if who['user'] is not None:
     answer["top_folders"] = usage.top_folders(filters)
   if who['scope'] != 'me' and answer['can_see_others'] != 'none':
-    answer["users"] = usage.by_user(filters_from(request.args, None))
+    answer["users"], _ = usage.by_user(filters_from(request.args, None))
   answer["exports"] = export_totals(who['user'], filters.projects)
   return jsonify(answer)
 
@@ -181,10 +183,11 @@ def storage_users():
   """Who uses the most storage, with the filters (but everyone's runs): a leaderboard, to then look at someone's runs"""
   filters = filters_from(request.args, None)
   limit = min(int_or_none(request.args.get('limit'), 'limit') or 100, 500)
+  users, total = usage.by_user(filters, limit=limit)
   return jsonify({
     **status(),
-    "users": usage.by_user(filters, limit=limit),
-    "total": usage.nb_users(filters),
+    "users": users,
+    "total": total,
     "totals": usage.totals(filters),
     "me": me(),
   })
@@ -427,18 +430,15 @@ def storage_delete_untracked():
 
 def milestone_flags(items: list, group: str) -> None:
   """Marks the batches that are milestones (or the commits with milestones): their runs are kept"""
-  by_project = defaultdict(list)
+  if group == 'branch':
+    return
+  milestones = milestone_batches_of({item['project_id'] for item in items})
   for item in items:
-    by_project[item['project_id']].append(item)
-  for project_id, project_items in by_project.items():
-    project = db_session.get(Project, project_id)
-    batches = project.milestone_batches if project else None
-    for item in project_items:
-      labels = batches.of_commit(project_id, item['hexsha']) if batches and item.get('hexsha') else set()
-      if group == 'batch':
-        item['milestone'] = item['batch_label'] in labels
-      elif group == 'commit':
-        item['milestones'] = sorted(labels)
+    labels = milestones.of_commit(item['project_id'], item['hexsha']) if item.get('hexsha') else set()
+    if group == 'batch':
+      item['milestone'] = item['batch_label'] in labels
+    else:
+      item['milestones'] = sorted(labels)
 
 
 @app.route('/api/v1/storage/items', methods=['GET'])
@@ -496,20 +496,11 @@ def preview(body: dict) -> dict:
     raise ParamsError("Choose a project, a folder or other filters before deleting everything that matches")
   # users delete their own runs, admins anyone's
   owner = me() if not is_admin() else who['user']
+  # up to 100 000 rows: as tuples, (batch, user, project, commit, sha, label, runs, bytes, folder)
   rows = usage.selected_rows(filters, group, keys)
-  milestone_rows = []
-  by_project = defaultdict(list)
-  for row in rows:
-    by_project[row['project_id']].append(row)
-  milestones = set()
-  for project_id, project_rows in by_project.items():
-    project = db_session.get(Project, project_id)
-    if project is None:
-      continue
-    batches = project.milestone_batches
-    for row in project_rows:
-      if row['batch_label'] in batches.of_commit(project_id, row['hexsha']):
-        milestones.add(row['batch_id'])
+  project_ids = {row.project_id for row in rows}
+  milestone_batches = milestone_batches_of(project_ids)
+  milestone_labels = {commit: labels for commit in {(row.project_id, row.hexsha) for row in rows} if (labels := milestone_batches.of_commit(*commit))}
   def nothing(**more) -> dict[str, Any]:
     return {"runs": 0, "bytes": 0, "batches": set(), **more}
   kept = {"milestones": nothing(), "others": nothing(users=set())}
@@ -517,25 +508,26 @@ def preview(body: dict) -> dict:
   partial = 0
   # deleting runs needs what deleting a batch needs (runs.act): their name says whose runs are, but in a project where
   # the user is only a viewer, a run that claims their name isn't theirs to delete (runs sent without a token)
-  may_delete = {project_id: is_admin() or can('runs.act', project_id) for project_id in by_project}
-  for row in rows:
-    if (owner is not None and row['user_name'] != owner) or not may_delete[row['project_id']]:
+  may_delete = {project_id: is_admin() or can('runs.act', project_id) for project_id in project_ids}
+  in_folder = filters.folder.rstrip('/') + '/' if filters.folder and filters.folder != '/' else None
+  for batch_id, user_name, project_id, commit_id, hexsha, label, nb_runs, size, folder in rows:
+    if (owner is not None and user_name != owner) or not may_delete[project_id]:
       k = kept['others']
       # their names, only where the user may see other people's runs
-      if row['user_name'] != owner and (others is None or row['project_id'] in others):
-        k['users'].add(row['user_name'] or 'unknown')
-    elif row['batch_id'] in milestones:
+      if user_name != owner and (others is None or project_id in others):
+        k['users'].add(user_name or 'unknown')
+    # all the rows of a batch have its label and commit: it's a milestone for all its users
+    elif label in milestone_labels.get((project_id, hexsha), ()):
       k = kept['milestones']
-      milestone_rows.append(row)
     else:
       k = deleted
-      deleted['commits'].add(row['ci_commit_id'])
-      deleted['projects'][row['project_id']] += row['bytes']
-      if filters.folder and filters.folder != '/' and not (row['folder'] or '').startswith(filters.folder.rstrip('/') + '/') and row['folder'] != filters.folder:
+      deleted['commits'].add(commit_id)
+      deleted['projects'][project_id] += size
+      if in_folder and not (folder or '').startswith(in_folder) and folder != filters.folder:
         partial += 1
-    k['runs'] += row['nb_runs']
-    k['bytes'] += row['bytes']
-    k['batches'].add(row['batch_id'])
+    k['runs'] += nb_runs
+    k['bytes'] += size
+    k['batches'].add(batch_id)
   needs_confirmation = deleted['bytes'] >= CONFIRM_BYTES or len(deleted['batches']) >= CONFIRM_BATCHES or deleted['runs'] >= CONFIRM_RUNS
   return {
     "owner": owner,

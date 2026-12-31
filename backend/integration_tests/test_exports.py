@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from .test_jobs import World, storage, admin  # noqa: F401 (fixtures)
+from .test_jobs import World, count_queries, storage, admin  # noqa: F401 (fixtures)
 
 
 @pytest.fixture
@@ -104,6 +104,26 @@ def test_next_to_the_runs_when_the_default_storage_is_not_ours(setup, admin, mon
   assert refused.status_code == 403
   error = refused.get_json()["error"]
   assert "/home/alice/exports" in error and root in error
+
+
+def test_previews_read_their_runs_together(setup, world):
+  """Named by their public ids, like the web app does: not a query for each run"""
+  from backend.models import Output
+  alice, new, ref = setup
+  def preview(count):
+    runs = [{"id": o.public_id, "side": "new"} for o in Output.query.order_by(Output.id).limit(count)]
+    assert len(runs) == count and all(r["id"] for r in runs)
+    # the session's rows are gone: what's counted is what the preview reads
+    return count_queries(lambda: alice.post('/api/v1/exports/preview?project=proj', json=body(new, ref, runs=runs)))
+  few = preview(2)
+  batch = world.batch('proj', label='more')
+  for _ in range(6):
+    world.run(batch, deleted=False, files=True, size=10)
+  world.commit()
+  assert preview(10) == few
+  # what no run has is named, in the order asked
+  unknown = alice.post('/api/v1/exports/preview?project=proj', json=body(new, ref, runs=[{"id": 'b' * 16}, {"id": new[0].id}, {"id": 'a' * 16}]))
+  assert unknown.status_code == 404 and unknown.get_json()["error"] == f"Unknown runs: {'b' * 16}, {'a' * 16}"
 
 
 def test_names_must_be_unique(setup, storage):

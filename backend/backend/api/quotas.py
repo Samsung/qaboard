@@ -8,6 +8,7 @@ Who decides:
   members' requests
 """
 from flask import request, jsonify, g
+from sqlalchemy import text
 
 from backend.flask_app import app
 from backend.database import db_session
@@ -92,11 +93,18 @@ def subject_meter(subject, scope, user_name, place) -> dict:
 
 
 def requests_query(status='pending'):
+  from sqlalchemy.orm import joinedload
   from ..models import QuotaRequest
-  query = QuotaRequest.query
+  query = QuotaRequest.query.options(joinedload(QuotaRequest.user))
   if status:
     query = query.filter(QuotaRequest.status == status)
   return query.order_by(QuotaRequest.created_at.desc())
+
+
+def asked(requests) -> list:
+  """What the pending requests are about, for quotas.look_at: serialize_request shows their meters"""
+  return [(row.subject, '' if row.subject == 'user' else row.scope, row.user_name if row.subject in ('user', 'member') else '')
+          for row in requests if row.status == 'pending']
 
 
 def project_block(project_id: str, user_name: str, rows) -> dict:
@@ -125,6 +133,10 @@ def my_storage_quotas():
   projects = [project_id for project_id, _ in mine if can('project.read', project_id)]
   if wanted and wanted not in projects and can('project.read', wanted) and project_exists(wanted):
     projects.insert(0, wanted)
+  quotas.look_at([
+    ('user', '', user_name), *(('project', project_id, '') for project_id in projects), *(('member', project_id, user_name) for project_id in projects),
+    *{('group', row.scope, '') for project_id in projects for row in quotas.groups_of(project_id, rows)},
+  ])
   recent = (QuotaRequest.query.filter(QuotaRequest.user_id == g.actor.user.id).order_by(QuotaRequest.created_at.desc()).limit(10).all())
   return jsonify({
     **settings(),
@@ -149,10 +161,17 @@ def project_storage_quotas():
   rows = quotas.quotas()
   can_manage = can('project.access', project_id)
   places = places_of(project_id, rows)
+  quotas.flush(force=True)
+  # everyone's: the project's usage is their sum
+  everyone = quotas.usage_by('user_name', "project_id = :project", {"project": project_id}, limit=None)
+  pending = [row for row in requests_query().filter_by(scope=project_id).limit(100)
+             if can_manage or (row.user is not None and row.user.user_name == me())]
+  quotas.look_at([*(('group', row.scope, '') for row in quotas.groups_of(project_id, rows)), *asked(pending)],
+                 known={('project', project_id, ''): quotas.total(usage for _, usage in everyone)})
   meters = {place: quotas.project_meter(project_id, place, rows) for place in places}
   visible = others_projects()
   sees_members = can_manage or visible is None or project_id in visible
-  usage = quotas.usage_by('user_name', "project_id = :project", {"project": project_id}, limit=MAX_ROWS)
+  usage = everyone[:MAX_ROWS]
   names = [name for name, _ in usage]
   # people with a limit of their own are listed even before they store anything
   names += [row.user_name for row in rows if row.subject == 'member' and row.scope == project_id and row.user_name not in (ANYONE, *names)]
@@ -162,7 +181,6 @@ def project_storage_quotas():
     **{place: quotas.member_meter(project_id, name, place, rows, usage=by_name.get(name, quotas.Usage()).of(place)) for place in places},
   } for name in names if name and (sees_members or name == me())]
   unknown = by_name.get('')
-  pending = requests_query().filter_by(scope=project_id).limit(100).all()
   bucket = own_bucket_of(project_id)
   return jsonify({
     **settings(),
@@ -182,9 +200,15 @@ def project_storage_quotas():
     "sees_members": sees_members,
     "unknown": {place: unknown.of(place) for place in places} if unknown else None,
     "costs": costs(project_id, meters),
-    "requests": [serialize_request(row, with_meter=True) for row in pending
-                 if can_manage or (row.user is not None and row.user.user_name == me())],
+    "requests": [serialize_request(row, with_meter=True) for row in pending],
   })
+
+
+def named(search: str, usages: list) -> list:
+  """Those whose name has the text, as PostgreSQL matches it"""
+  found = set(db_session.execute(text("SELECT name FROM unnest(CAST(:names AS text[])) name WHERE name ILIKE :q ESCAPE '\\'"),
+                                 {"names": [name for name, _ in usages], "q": f"%{escape_like(search)}%"}).scalars())
+  return [(name, usage) for name, usage in usages if name in found]
 
 
 @app.route('/api/v1/admin/storage/quotas', methods=['GET'])
@@ -201,13 +225,24 @@ def admin_storage_quotas():
   rows = quotas.quotas()
   default_of = lambda subject, user: next((r for r in rows if r.subject == subject and r.place == 'server' and r.user_name == user
                                            and r.scope == ('' if subject == 'user' else EVERYTHING)), None)
+  search = (request.args.get('q') or '').strip()[:100]
+  requests = requests_query().limit(200).all()
+  # what every project and person stores, read once: the lists, and the usage of the groups and of who has a limit
+  quotas.flush(force=True)
+  by_project, by_user = quotas.usage_by('project_id', "TRUE", {}, limit=None), quotas.usage_by('user_name', "TRUE", {}, limit=None)
+  projects, users = dict(by_project), dict(by_user)
+  own = [(row.subject, row.scope, row.user_name) for row in rows if not row.is_default] + asked(requests)
+  quotas.look_at(own, known={
+    ('group', EVERYTHING, ''): quotas.group_total(EVERYTHING, projects),
+    **{key: quotas.group_total(key[1], projects) if key[0] == 'group' else projects.get(key[1], quotas.Usage()) if key[0] == 'project' else users.get(key[2], quotas.Usage())
+       for key in own if key[0] != 'member'},
+  })
+  if search:
+    by_project, by_user = named(search, by_project), named(search, by_user)
+  by_project, by_user = by_project[:MAX_ROWS], by_user[:MAX_ROWS]
   server_row = next((r for r in rows if r.subject == 'group' and r.scope == EVERYTHING), None)
   server = quotas.meter('group', EVERYTHING, 'server', quotas.used('group', EVERYTHING).server, server_row)
   price = quotas.price_of(None)
-  search = (request.args.get('q') or '').strip()[:100]
-  named = lambda column: quotas.usage_by(column, f"{column} ILIKE :q ESCAPE '\\'" if search else "TRUE",
-                                         {"q": f"%{escape_like(search)}%"} if search else {}, limit=MAX_ROWS)
-  by_project, by_user = named('project_id'), named('user_name')
   listed = lambda row: {
     "id": row.id, "public_id": row.public_id, "subject": row.subject, "scope": row.scope, "user_name": row.user_name, "place": row.place, "limit": row.limit,
     "default": row.is_default, "about": quotas.describe(row.subject, row.scope, row.user_name, row.place),
@@ -230,7 +265,7 @@ def admin_storage_quotas():
                                          quotas.is_own(row, 'project', project_id))}
                  for project_id, usage in by_project],
     "users": [{"user_name": name, **quotas.user_meter(name, rows, usage=usage.server)} for name, usage in by_user if name],
-    "requests": [serialize_request(row, with_meter=True) for row in requests_query().limit(200).all()],
+    "requests": [serialize_request(row, with_meter=True) for row in requests],
   })
 
 
