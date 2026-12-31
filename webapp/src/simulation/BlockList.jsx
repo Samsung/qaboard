@@ -1,8 +1,7 @@
 // The pipeline's blocks in the order they run, one per row: name, streams read, streams written. People follow the data
-// without a graph, from three marks (simulation.css):
-// - "from": the outputs that feed the block selected, always shown
-// - "to": an output of the block selected and the inputs that read it, while the pointer is on one of them
-// - "hover": both ends of a stream of another block, while the pointer is on it
+// without a graph, from two marks (simulation.css):
+// - `data-link="from"`: the outputs that feed the block selected, always shown
+// - `data-pointed`: both ends of the stream under the pointer, in any row
 // On the left, signs in columns: the block after which runs stop, like a breakpoint, those they bypass, and the + and - of
 // sub-chains. The rows of those that don't run are shaded.
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
@@ -13,11 +12,12 @@ import { connections, end_key, rows_from, stream_ends } from "./chain";
 const name_of = ({ name, type }) => type ? `${name} (${type})` : name;
 
 // (a button, over the one that covers the row: it takes the pointer, and a click selects the block too)
-const Stream = ({ stream, link, is_long, shown, onHover, onSelect }) => <button
+const Stream = ({ stream, link, is_pointed, is_long, shown, onHover, onSelect }) => <button
   type="button"
   tabIndex={-1}
   className="qa-sim-stream"
   data-link={link}
+  data-pointed={is_pointed || undefined}
   data-long={is_long || undefined}
   aria-label={name_of(stream)}
   title={link === 'missing' ? 'No block before this one writes it' : name_of(stream)}
@@ -116,11 +116,9 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
   const [hovered, setHovered] = useState(null);
   const ends = useMemo(() => hovered ? stream_ends(blocks, hovered) : null, [blocks, hovered]);
   const link_of = end => {
-    const pointed = ends?.has(end_key(end));
-    if (pointed && ends.has(end_key({ index: selected, side: 'out', name: end.name }))) return 'to';
     if (end.side === 'out' && feeds.get(end.index)?.has(end.name)) return 'from';
     if (end.side === 'in' && end.index === selected) return missing.has(end.name) ? 'missing' : 'input';
-    return pointed ? 'hover' : undefined;
+    return undefined;
   };
   // (the streams of a sub-chain say which of its blocks reads or writes them)
   const streams_of = (index, side, streams) => (streams ?? []).map(stream => {
@@ -130,7 +128,7 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
     const is_long = widths[part][name] > columns[part].column;
     // (only the names wider than the whole line are cut: columns are as wide as the others)
     const shown = !is_full && widths[part][name] > rooms[part] ? cut_middle(name, rooms[part] - gap - (is_tight ? tight_frame : frame), text_width(font)) : name;
-    return <Stream key={stream.name} {...{ stream, is_long, shown }} link={link_of(end)} onHover={on => setHovered(on ? end : null)} onSelect={() => onSelect(end.index)}/>;
+    return <Stream key={stream.name} {...{ stream, is_long, shown }} link={link_of(end)} is_pointed={!!hovered && (ends.has(end_key(end)) || end_key(end) === end_key(hovered))} onHover={on => setHovered(on ? end : null)} onSelect={() => onSelect(end.index)}/>;
   });
   const body = useRef(null);
   const table = useRef(null);

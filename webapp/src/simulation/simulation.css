@@ -273,15 +273,13 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 .qa-sim-stream { display: inline-block; padding: 0 6px; margin-right: 3px; font: var(--sim-size)/15px var(--sim-font); color: inherit; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
 .qa-sim-blocks tr[data-selected] .qa-sim-stream { border-color: color-mix(in srgb, currentColor 45%, transparent); }
 .qa-sim-blocks .qa-sim-stream { position: relative; background: none; border-radius: calc(2 * var(--sim-round)); cursor: pointer; }
-/* The block selected: outputs are full, inputs framed, in the palette's color, or white on its row. "from": where its
-   input comes from, "to": where the output under the pointer goes */
+/* The block selected: the outputs that feed it are full, its inputs have a clear frame */
 .qa-sim-blocks .qa-sim-stream[data-link="from"] { color: var(--sim-select-text); background: var(--sim-select); border-color: transparent; background-clip: border-box; }
-.qa-sim-blocks .qa-sim-stream[data-link="to"] { color: var(--sim-select); border-color: currentColor; }
-.qa-sim-blocks tr[data-selected] .qa-sim-stream[data-link="to"] { color: var(--sim-select); background: var(--sim-select-text); }
 .qa-sim-blocks tr[data-selected] .qa-sim-stream[data-link="input"] { border-color: currentColor; }
-/* a stream of another block */
-.qa-sim-blocks .qa-sim-stream[data-link="hover"] { border: 1px dashed var(--sim-select); }
-.qa-sim-blocks tr[data-selected] .qa-sim-stream[data-link="hover"] { border-color: currentColor; }
+/* the stream under the pointer, where it comes from and where it goes: the light color in every row, white on the row of a
+   closed sub-chain, that has the light color */
+.qa-sim-blocks tr .qa-sim-stream[data-pointed]:not([data-link="missing"]) { color: var(--sim-text); background: var(--sim-tint); border-color: transparent; background-clip: border-box; }
+.qa-sim-blocks tr[data-group]:not([data-selected]) .qa-sim-stream[data-pointed] { background: var(--sim-field); }
 .qa-sim-stream[data-link="missing"] { color: var(--sim-error); background: var(--sim-error-field); }
 
 /* the parameters of a block. Sections are titles between two lines */

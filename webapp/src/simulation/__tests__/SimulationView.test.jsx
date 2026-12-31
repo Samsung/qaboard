@@ -243,18 +243,18 @@ describe('SimulationView', () => {
     // an output nothing reads
     const main = screen.getAllByRole('button', { name: 'main' })[0];
     fireEvent.pointerEnter(main);
-    expect(main).toHaveAttribute('data-link', 'to');
+    expect(main).toHaveAttribute('data-pointed');
     fireEvent.pointerLeave(main);
     // a click on a stream selects its block: then, where its output goes
     fireEvent.click(written);
     expect(screen.getByRole('button', { name: 'sensor' })).toHaveAttribute('aria-pressed', 'true');
     expect(links()).toEqual([undefined, undefined]);
     fireEvent.pointerEnter(written);
-    expect(links()).toEqual(['to', 'to']);
+    expect([written.dataset.pointed, read.dataset.pointed]).toEqual(['true', 'true']);
     // from its other end too
     fireEvent.pointerLeave(written);
     fireEvent.pointerEnter(read);
-    expect(links()).toEqual(['to', 'to']);
+    expect([written.dataset.pointed, read.dataset.pointed]).toEqual(['true', 'true']);
   });
 
   it('opens its simulations from the history, compared with the original', async () => {
