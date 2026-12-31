@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
-from flask import request, jsonify, Response
+from flask import request, jsonify, make_response, Response
 
 from backend.flask_app import app
 from .image_diff import METHODS, difference_map, find_regions
@@ -498,6 +498,27 @@ def get_pixels():
   })
 
 
+# In the ETags of what's computed from an image's values: change it when the answers do
+ANALYSIS_VERSION = 1
+
+def _validated(image_path, compute):
+  """
+  `compute()`, a response, with an ETag, or 304 if the browser has it already: users go back and forth between views, and
+  each reads up to the whole image. Browsers ask every time, so call this once the access was checked.
+  """
+  try:
+    key = [ANALYSIS_VERSION, DECODER_VERSION, *image_key(image_path), request.path, sorted(request.args.items(multi=True))]
+  except Exception: # e.g. not found: it says it
+    return compute()
+  etag = hashlib.sha1(json.dumps(key, default=str).encode()).hexdigest()
+  # weak: nginx makes them so when it compresses answers
+  response = Response(status=304) if request.if_none_match.contains_weak(etag) else make_response(compute())
+  if response.status_code in (200, 304):
+    response.set_etag(etag, weak=True)
+    response.headers['Cache-Control'] = 'private, no-cache'
+  return response
+
+
 def _analysis_request(image_path):
   """The image (at image_path, readable_file's), region and layout of an analysis request, or (None, an error response)"""
   from .. import image_analysis
@@ -542,7 +563,7 @@ def get_image_analysis():
   image_path, denied = readable_file(request.args.get('image_url'))
   if denied:
     return denied
-  return _analysis(image_path)
+  return _validated(image_path, lambda: _analysis(image_path))
 
 
 def _analysis(image_path):
@@ -572,7 +593,7 @@ def get_image_highlight():
   image_path, denied = readable_file(request.args.get('image_url'))
   if denied:
     return denied
-  return _highlight(image_path)
+  return _validated(image_path, lambda: _highlight(image_path))
 
 
 def _highlight(image_path):

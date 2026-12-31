@@ -271,6 +271,27 @@ def test_levels_wait_for_their_turn(cache, tmp_path, ask, monkeypatch):
   assert len(decoded(cache)) == 3
 
 
+@pytest.mark.parametrize('handler,query', [('get_image_analysis', ANALYSIS), ('get_image_highlight', dict(ANALYSIS, lo=10, hi=900))])
+def test_browsers_keep_analyses_but_ask(cache, tmp_path, ask, handler, query, monkeypatch):
+  path = tmp_path / 'image.png'
+  Image.fromarray(VALUES).save(path)
+  status, first, headers = ask(handler, path, **query)
+  assert status == 200 and headers['Cache-Control'] == 'private, no-cache'
+  known = {'If-None-Match': headers['ETag']}
+  status, data, headers = ask(handler, path, headers=known, **query)
+  assert (status, data) == (304, b'') and headers['ETag'] == known['If-None-Match']
+  # another question, another file
+  assert ask(handler, path, headers=known, **{**query, 'w': 80})[0] == 200
+  # who can't read the file anymore isn't told that it didn't change
+  with patch.object(image_api, 'readable_file', return_value=(None, ({"error": "no"}, 403))):
+    assert ask(handler, path, headers=known, **query)[0] == 403
+  Image.fromarray(VALUES + 1).save(path)
+  os.utime(path, (1, 1))
+  assert ask(handler, path, headers=known, **query)[0] == 200
+  path.unlink()
+  assert ask(handler, path, headers=known, **query)[0] == 404
+
+
 def test_what_the_cache_says_of_images(cache, tmp_path):
   path = tmp_path / 'image.png'
   Image.fromarray(VALUES).save(path)

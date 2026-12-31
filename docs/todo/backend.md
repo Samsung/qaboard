@@ -52,9 +52,9 @@ change with it.
   starts; batch tokens can't check queue items, `batch_token_jenkins_status_limits`), and `recreate_artifacts`, which
   keeps the build's page as its link. [M]
 - The analysis of image values (`backend/image_analysis.py`, `/api/v1/output/image/analysis` and `/highlight`) reads the
-  whole view in the request: ~1 s and a few hundred MB of temporaries per 100 MP of 16-bit values, in a uWSGI worker,
-  uncached (panning back computes it again). No cap on the view's size yet: sample rows past N pixels, or cache by
-  (image, region, layout). Floats' percentiles come from 65536 bins (exact for 8/16-bit integers). Without the site's
+  whole view in the request, in a uWSGI worker: for 200 MP, ~2-4 s of CPU for a raw, 3 times more in color, ~150 MB of temporaries.
+  Browsers keep the answers (ETag), nothing is cached on the server: other people compute them again. `np.bincount`, half of
+  the time, holds the GIL. No cap on the view's size. Floats' percentiles come from 65536 bins (exact for 8/16-bit integers). Without the site's
   reader, 16-bit color PNGs are read by FFmpeg (PyAV) and color TIFFs by tifffile (`backend/images.py`); whether the
   site's reader keeps 16-bit color PNGs/TIFFs wasn't checked. [M, performance]
 

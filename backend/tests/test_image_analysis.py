@@ -101,3 +101,28 @@ def test_highlight_of_color_values():
 def test_mask_scale():
   assert ia.mask_scale(1000, 1000, 1 << 20) == 1
   assert ia.mask_scale(12000, 8000, 1 << 21) == 8
+
+
+@pytest.mark.parametrize('dtype', [np.uint8, np.uint16, np.int16, '>u2', np.int64, np.bool_])
+@pytest.mark.parametrize('kind', ['cfa', 'channels'])
+def test_small_integers_counted_in_threads(dtype, kind, monkeypatch):
+  """8 and 16-bit integers (and wider ones with such values) are summed as integers, by bands in threads: like the plain computation"""
+  monkeypatch.setattr(ia, 'SMALL_BAND_PIXELS', 1000)
+  dtype = np.dtype(dtype)
+  low, high = (0, 2) if dtype == np.bool_ else (-3000, 3000) if dtype.kind == 'i' else (0, np.iinfo(dtype).max + 1)
+  shape = (211, 173) if kind == 'cfa' else (211, 173, 3)
+  image = np.random.default_rng(0).integers(low, high, shape).astype(dtype)
+  layout = ia.Layout('cfa', 2, (0, 1, 1, 2)) if kind == 'cfa' else ia.Layout('channels')
+  x, y, w, h = 3, 5, 150, 201
+  result = ia.analyze(image, (x, y, w, h), layout)
+  rows, columns = np.indices(shape[:2])
+  region = (slice(y, y + h), slice(x, x + w))
+  cells = np.array([[0, 1], [1, 2]])[rows % 2, columns % 2][region]
+  for channel, stats in enumerate(result['stats']):
+    values = (image[region][cells == channel] if kind == 'cfa' else image[region][..., channel]).astype(np.float64)
+    assert (stats['count'], stats['min'], stats['max']) == (values.size, values.min(), values.max())
+    assert stats['mean'] == pytest.approx(values.mean(), rel=1e-6, abs=1e-6) and stats['std'] == pytest.approx(values.std(), rel=1e-6)
+  lo, hi = (0.5, 1.5) if dtype == np.bool_ else (10.5, 100.2)
+  *_, selected, total = ia.highlight(image, (x, y, w, h), layout, lo, hi, [1, 1, 1])
+  values = image[region].astype(np.float64)
+  assert (selected, total) == (((values >= lo) & (values <= hi)).sum() if kind == 'cfa' else ((values >= lo) & (values <= hi)).all(axis=2).sum(), h * w)
