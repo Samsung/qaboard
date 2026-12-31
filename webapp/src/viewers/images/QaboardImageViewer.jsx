@@ -644,6 +644,8 @@ const ImageViewerForRuns = ({
     compared={compared}
     onComparedChange={value => { use('compare'); setCompared(path, output_new.id, value, compared_page); }}
     maxImages={can_add ? 4 : null}
+    withoutReference={outside?.withoutReference}
+    onWithoutReferenceChange={can_add ? outside.onWithoutReferenceChange : undefined}
     added={added}
     onAddedChange={setAdded}
     comparedAs={compared_as}

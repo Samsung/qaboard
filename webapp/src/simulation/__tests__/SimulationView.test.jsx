@@ -19,7 +19,7 @@ import { run_ref } from '../../utils/runFilters';
 import { usePrefsStore } from '../../stores/prefs';
 
 vi.mock('../../viewers/OutputCard', () => ({
-  OutputCard: ({ config, output_new, output_ref }) => <div data-testid="image">{config.outputs?.visualizations[0].path} {output_new.id}{output_ref && ` vs ${output_ref.id}`}</div>,
+  OutputCard: ({ config, output_new, output_ref }) => <div data-testid="image">{config.outputs?.visualizations[0].path} {output_new.id}{output_ref && ` vs ${config.outputs?.visualizations[0].path_ref} ${output_ref.id}`}</div>,
 }));
 
 const run = { id: 11, test_input_path: 'night/street.txt', test_input_database: '/db', platform: 'linux', configurations: ['base.yaml'], extra_parameters: { 'denoise.radius': 3 }, metrics: {}, is_pending: false };
@@ -95,10 +95,13 @@ describe('SimulationView', () => {
     { user: { is_logged: true, user_name: 'alice' }, siteConfig: { batches: { start: null, redo: null } } },
   );
 
-  it('shows the parameters and images of the block selected, and runs it with the values changed', async () => {
+  it("shows the run's images and the parameters of the block selected, and runs it with the values changed", async () => {
     show(commit_with());
     fireEvent.click(await screen.findByRole('button', { name: 'denoise' }));
     expect(screen.getAllByTestId('image').map(i => i.textContent)).toEqual(['raw.png 11', 'main.png 11']);
+    fireEvent.click(screen.getByRole('button', { name: 'sensor' }));
+    expect(screen.getAllByTestId('image').map(i => i.textContent)).toEqual(['raw.png 11', 'main.png 11']);
+    fireEvent.click(screen.getByRole('button', { name: 'denoise' }));
     // the run's own value, not its configuration's
     expect(screen.getByLabelText('radius')).toHaveValue('3');
     expect(screen.queryByLabelText('gain')).not.toBeInTheDocument();
@@ -113,6 +116,18 @@ describe('SimulationView', () => {
     fireEvent.click(screen.getByTestId('simulation-run'));
     await waitFor(() => expect(started).toHaveLength(1));
     expect(started[0].tuning_search.parameter_search).toEqual({ 'denoise.radius': [3], 'denoise.strength': [0.5], 'run.hw': [false] });
+  });
+
+  it('can have no block selected', async () => {
+    show(commit_with());
+    const denoise = await screen.findByRole('button', { name: 'denoise' });
+    fireEvent.click(denoise);
+    fireEvent.click(denoise);
+    expect(denoise).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('Select a block to see its parameters.')).toBeInTheDocument();
+    expect(screen.getAllByTestId('image')).toHaveLength(2);
+    fireEvent.click(denoise);
+    expect(screen.getByLabelText('radius')).toBeInTheDocument();
   });
 
   it("shows the run's metrics under the panels, declared or not", async () => {
@@ -176,12 +191,13 @@ describe('SimulationView', () => {
       expect(screen.getByRole('button', { name: 'Bypass denoise' })).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it("says why the run shown has no images of a block it didn't reach", async () => {
+    it("shows how far the run went, compared with the original's own image", async () => {
       show(commit_with(simulated(21, { stop: 'sensor' }, { metrics: {} })));
       fireEvent.click(await screen.findByTestId('simulation-history'));
       fireEvent.click(within(await screen.findByRole('menu')).getByText('Run 1'));
       fireEvent.click(await screen.findByRole('button', { name: 'denoise' }));
-      expect(await screen.findByText("Run 1 stopped after sensor: denoise didn't run.")).toBeInTheDocument();
+      expect(screen.getAllByTestId('image').map(i => i.textContent)).toEqual(['raw.png 21', 'raw.png 21 vs main.png 11']);
+      expect(screen.getByText('Run 1: up to sensor')).toBeInTheDocument();
     });
   });
 
@@ -220,12 +236,29 @@ describe('SimulationView', () => {
     const menu = await screen.findByRole('menu');
     expect(within(menu).getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Run 2strength 1', 'Run 1radius 5', 'Original run']);
     fireEvent.click(within(menu).getByText('Run 1'));
-    await waitFor(() => expect(screen.getAllByTestId('image')[1]).toHaveTextContent('main.png 21 vs 11'));
+    await waitFor(() => expect(screen.getAllByTestId('image')[1]).toHaveTextContent('main.png 21 vs main.png 11'));
     expect(screen.getByLabelText('radius')).toHaveValue('5');
     expect(new URLSearchParams(history.location.search).get('simulated')).toBe(String(run_ref(simulated(21, {}))));
   });
 
-  it("shows the block's images in their own window, until it closes", async () => {
+  it("shows the run's images full screen over the simulation, and goes back to it as it was", async () => {
+    show(commit_with());
+    fireEvent.click(await screen.findByRole('button', { name: 'denoise' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Images full screen' }));
+    // one viewer at a time: the simulation is behind, with what was selected
+    const page = screen.getByTestId('simulation-images-full');
+    expect(within(page).getByRole('heading', { name: 'Images' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('image').every(image => page.contains(image))).toBe(true);
+    expect(screen.getByTestId('simulation')).toHaveAttribute('inert');
+    fireEvent.click(within(page).getByRole('button', { name: 'Back to the simulation' }));
+    expect(screen.queryByTestId('simulation-images-full')).not.toBeInTheDocument();
+    expect(screen.getByTestId('simulation')).not.toHaveAttribute('inert');
+    expect(document.documentElement).toHaveAttribute('data-sim-palette');
+    expect(document.documentElement).toHaveAttribute('data-sim-look');
+    expect(screen.getAllByTestId('image').at(-1)).toHaveTextContent('main.png 11');
+  });
+
+  it("shows the run's images in their own window, until it closes", async () => {
     const other = { closed: false };
     vi.spyOn(window, 'open').mockReturnValue(other);
     show(commit_with());
@@ -242,19 +275,15 @@ describe('SimulationView', () => {
     channel.addEventListener('message', ({ data }) => { if (data.type === 'view') views.push(JSON.parse(data.text)); });
     try {
       channel.postMessage({ type: 'here' });
-      await waitFor(() => expect(views.at(-1)).toMatchObject({ label: 'original', output: { id: 11 }, original: null, block: { id: 'denoise' }, inputs: [{ name: 'raw', file: 'raw.png' }] }));
-      channel.postMessage({ type: 'change', change: { pick: { 'out denoise': 'main' } } });
-      await waitFor(() => expect(views.at(-1).picks).toEqual({ 'out denoise': 'main' }));
-      fireEvent.click(screen.getByRole('button', { name: 'sensor' }));
-      await waitFor(() => expect(views.at(-1).block.id).toBe('sensor'));
+      await waitFor(() => expect(views.at(-1)).toMatchObject({ label: 'original', output: { id: 11 }, original: null, images: { input: { file: 'raw.png' }, output: { file: 'main.png' } } }));
       channel.postMessage({ type: 'gone' });
-      expect(await screen.findByTestId('image')).toHaveTextContent('raw.png 11');
+      await waitFor(() => expect(screen.getAllByTestId('image').at(-1)).toHaveTextContent('main.png 11'));
     } finally {
       channel.close();
     }
   });
 
-  it('is only the images in their window, that says what people change', async () => {
+  it('is only the images in their window, that the simulation chooses', async () => {
     const channel = new BroadcastChannel('qaboard-simulation-images-w1');
     const said = [];
     channel.addEventListener('message', ({ data }) => said.push(data));
@@ -264,15 +293,14 @@ describe('SimulationView', () => {
       expect(screen.getByText('Waiting for the simulation…')).toBeInTheDocument();
       expect(screen.queryByTestId('simulation')).not.toBeInTheDocument();
       await waitFor(() => expect(said).toEqual([{ type: 'here' }]));
-      const view = { output: simulated(21, {}), original: run, label: 'Run 1', inputs: [], picks: {}, controls: {}, block: { id: 'denoise', name: 'denoise', outputs: [{ name: 'main', file: 'main.png' }, { name: 'noise', file: 'noise.png' }] } };
+      const view = { output: simulated(21, {}), original: run, label: 'Run 1', controls: {}, images: { input: null, output: { name: 'main', file: 'main.png' }, until: 'denoise' }, original_images: { input: null, output: { name: 'rgb', file: 'rgb.png' }, until: null } };
       channel.postMessage({ type: 'view', text: JSON.stringify(view) });
-      expect(await screen.findByTestId('image')).toHaveTextContent('main.png 21 vs 11');
-      expect(document.title).toBe('Images · denoise · Run 1');
-      fireEvent.click(screen.getByRole('button', { name: 'noise' }));
-      await waitFor(() => expect(said.at(-1)).toEqual({ type: 'change', change: { pick: { 'out denoise': 'noise' } } }));
-      // the simulation decides: it says the view again
-      channel.postMessage({ type: 'view', text: JSON.stringify({ ...view, picks: { 'out denoise': 'noise' } }) });
-      await waitFor(() => expect(screen.getByTestId('image')).toHaveTextContent('noise.png'));
+      expect(await screen.findByTestId('image')).toHaveTextContent('main.png 21 vs rgb.png 11');
+      expect(document.title).toBe('Images · Run 1');
+      expect(screen.getByText('Run 1: up to denoise')).toBeInTheDocument();
+      // the simulation decides what shows
+      channel.postMessage({ type: 'view', text: JSON.stringify({ ...view, output: run, original: null, label: 'original', images: view.original_images }) });
+      await waitFor(() => expect(screen.getByTestId('image')).toHaveTextContent('rgb.png 11'));
     } finally {
       channel.close();
     }
@@ -283,10 +311,10 @@ describe('SimulationView', () => {
     try {
       act(() => history.replace(`${history.location.pathname}${history.location.search}&images_window=w2`));
       show(commit_with());
-      const view = { output: simulated(21, {}), original: run, label: 'Run 1', inputs: [{ name: 'raw', file: 'raw.png' }], picks: {}, controls: {}, block: { id: 'denoise', name: 'denoise', outputs: [{ name: 'main', file: 'main.png' }] } };
+      const view = { output: simulated(21, {}), original: run, label: 'Run 1', controls: {}, images: { input: { name: 'raw', file: 'raw.png' }, output: { name: 'main', file: 'main.png' }, until: null }, original_images: { input: null, output: { name: 'main', file: 'main.png' }, until: null } };
       await act(async () => { channel.postMessage({ type: 'view', text: JSON.stringify(view) }); });
-      const input = await screen.findByRole('region', { name: 'Input of denoise' });
-      const output = screen.getByRole('region', { name: 'Output of denoise' });
+      const input = await screen.findByRole('region', { name: 'Input of Run 1' });
+      const output = screen.getByRole('region', { name: 'Output of Run 1' });
       // the input is the run's alone
       expect((await within(input).findByTestId('image')).textContent).not.toContain('vs');
       expect(output).toHaveAttribute('data-selected');
@@ -312,12 +340,12 @@ describe('SimulationView', () => {
   it('folds the input in its title', async () => {
     show(commit_with());
     fireEvent.click(await screen.findByRole('button', { name: 'denoise' }));
-    const input = await screen.findByRole('region', { name: 'Input of denoise' });
+    const input = await screen.findByRole('region', { name: 'Input of original' });
     fireEvent.click(screen.getByRole('button', { name: 'Hide the input' }));
     expect(input).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Output of denoise' })).toHaveAttribute('data-selected');
+    expect(screen.getByRole('region', { name: 'Output of original' })).toHaveAttribute('data-selected');
     fireEvent.click(screen.getByRole('button', { name: 'Show the input' }));
-    expect(screen.getByRole('region', { name: 'Input of denoise' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Input of original' })).toBeInTheDocument();
   });
 
   it('takes the whole screen, until people leave it', async () => {

@@ -611,11 +611,12 @@ const SeenCard = memo(function SeenCard(props) {
         return null;
 
       // For the reference: only fallback if the exact file doesn't exist
-      let path_ref = path;
-      let ref_available = path === undefined || !!manifest_ref?.[path];
+      // (the simulation compares images of runs that stopped after different blocks: it gives the reference's file)
+      let path_ref = view.path_ref ?? path;
+      let ref_available = path === undefined || !!manifest_ref?.[path_ref];
       // Fallback for ref: if file doesn't exist, try TIFF then BMP (old behavior for PNG)
       // so that projects that switched their images from BMP to PNG can still compare with older references.
-      if (path?.endsWith('.png') && !ref_available) {
+      if (path?.endsWith('.png') && !view.path_ref && !ref_available) {
         const tiff_path = path.replace(/\.png$/i, '.tiff');
         const bmp_path = path.replace(/\.png$/, '.bmp');
         if (manifest_ref?.[tiff_path]) {

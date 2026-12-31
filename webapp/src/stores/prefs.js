@@ -45,9 +45,12 @@ export const usePrefsStore = create()(persist(
     // the window of a simulation's images: its input is 'large', 'small' or 'closed', and whether the area under the images shows (src/simulation/ImagesWindow.jsx)
     simulationInput: 'large',
     simulationAnalysis: true,
-    // the images in the simulation: whether the input shows, and the group of tools open (null: none)
+    // the windows of a simulation that are closed: {blocks, params, images} => the side, 'left' or 'right' (src/simulation/Panels.jsx)
+    simulationClosed: {},
+    // the images in the simulation: whether the input shows
     simulationPanelInput: true,
-    simulationPanelTools: 'Compare',
+    // a simulation's output shows alone, without the original run's image
+    simulationOutputAlone: false,
     // how lists of commits look: "comfortable" (a few lines per commit) or "compact" (one line per commit)
     commitListDensity: 'comfortable',
     // a branch's commit list shows its Trends (numbers and chart above the commits): closed until users open it
@@ -176,8 +179,9 @@ export const usePrefsStore = create()(persist(
     setTheme: theme => set({ theme }),
     setSimulationPalette: palette => set({ simulationPalette: palette }),
     setSimulationInput: size => set({ simulationInput: size }),
+    setSimulationClosed: closed => set({ simulationClosed: closed }),
     setSimulationPanelInput: shows => set({ simulationPanelInput: shows }),
-    setSimulationPanelTools: group => set({ simulationPanelTools: group }),
+    setSimulationOutputAlone: alone => set({ simulationOutputAlone: alone }),
     setSimulationAnalysis: shows => set({ simulationAnalysis: shows }),
     setSimulationLook: look => set({ simulationLook: look }),
     // null: the project's again

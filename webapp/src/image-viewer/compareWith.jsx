@@ -104,9 +104,12 @@ export const COMPARED_AS_SEVERAL = [
 // Whose images the candidates are, in order: [{ id, label, color?, textColor? }]
 export const candidateSources = candidates => [...new Map(candidates.filter(c => c.source).map(c => [c.source.id, c.source])).values()];
 
+// What the menu picks to show the image alone, without its reference (imageAlone: its name, when it's offered)
+export const IMAGE_ALONE = ' the image alone';
+
 // The menu: a search box, whose files to list, the reference, then the app's images by group. Arrows and Enter pick one.
 // several: with more than two images, their names. The first line then shows them only, without another image.
-export const CompareWithMenu = ({ reference, referenceName, theReference = 'the reference', several = null, candidates, selected, onSelect, close, scopes = [], scope, onScopeChange, noun = 'image', as, onAsChange, added = null, onToggleAdded, cantAdd = null }) => {
+export const CompareWithMenu = ({ reference, imageAlone = null, referenceName, theReference = 'the reference', several = null, candidates, selected, onSelect, close, scopes = [], scope, onScopeChange, noun = 'image', as, onAsChange, added = null, onToggleAdded, cantAdd = null }) => {
   const [query, setQuery] = useState('');
   // Whose files are listed. Searching finds everyone's, these first.
   const sources = candidateSources(candidates);
@@ -130,7 +133,8 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
   const groups = groupCandidates(shown);
   // what Enter picks: the reference (null) when it's listed, then the images
   const show_reference = !!reference && matchCandidates([{ label: `${several ? several.join(' ') : referenceName} reference ${same_file ?? ''}` }], query).length > 0;
-  const order = [...(show_reference ? [null] : []), ...groups.flatMap(({ items }) => items.filter(item => !item.unavailable).map(item => item.id))];
+  const show_alone = !!imageAlone && matchCandidates([{ label: `Only ${imageAlone} alone` }], query).length > 0;
+  const order = [...(show_reference ? [null] : []), ...(show_alone ? [IMAGE_ALONE] : []), ...groups.flatMap(({ items }) => items.filter(item => !item.unavailable).map(item => item.id))];
   const [active, setActive] = useState(() => Math.max(0, order.indexOf(selected ?? null)));
   const active_id = order[Math.min(active, order.length - 1)];
   const list = useRef(null);
@@ -214,6 +218,13 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
           <span className="qiv-compare-detail">{several ? `The same file of each: ${several.join(', ')}` : normalizeImage(reference)?.detail ?? 'The reference'}</span>
         </span>
       </>, { title: several ? `Show the same file of ${several.join(', ')} only` : `Compare with ${theReference}` })}
+      {show_alone && item(IMAGE_ALONE, <>
+        <span className="qiv-compare-thumbnail"><Icon icon="media" size={14} /></span>
+        <span className="qiv-compare-text">
+          <span className="qiv-compare-name">Only {imageAlone}</span>
+          <span className="qiv-compare-detail">Without {theReference}</span>
+        </span>
+      </>, { title: `Show ${imageAlone} alone, without ${theReference}` })}
       {groups.map(({ group, items }) => <div key={group ?? ''} role="group" aria-label={group ?? undefined}>
         {group && <div className="qiv-menu-title">{group}</div>}
         {items.map(candidate => candidate.unavailable

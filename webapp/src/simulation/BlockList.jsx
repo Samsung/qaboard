@@ -7,7 +7,7 @@
 // sub-chains. The rows of those that don't run are shaded.
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { PixelSign } from "./PixelIcons";
+import { PixelSign, Star } from "./PixelIcons";
 import { connections, end_key, rows_from, stream_ends } from "./chain";
 
 // (a button, over the one that covers the row: it takes the pointer, and a click selects the block too)
@@ -38,7 +38,24 @@ const Switch = ({ sign, on, label, title, is_selected, onClick }) => <button
 
 const why_shaded = block => !block.enabled ? 'This block is off' : block.bypassed ? "Runs skip this block: what it reads goes through it" : block.after_stop ? 'Runs stop before this block' : undefined;
 
-/** `blocks`: from blocks_of_run(). `onStop(block or null)`, when runs can stop after a block. `onBypass(blocks, on)` */
+// What makes the columns as wide as they need to be with all the sub-chains open, and closed, in a row that doesn't show:
+// they don't move when people open or close one
+const Widths = ({ rows, signs, has_streams }) => {
+  const streams_of = side => rows.map(row => <div key={row.id}>
+    {((row.group ? row : row.block)[side] ?? []).map(stream => <span key={stream.name} className="qa-sim-stream">{stream.name}{stream.type && ` (${stream.type})`}</span>)}
+  </div>);
+  return <tfoot className="qa-sim-widths" aria-hidden><tr>
+    {signs > 0 && <td className="qa-sim-gutter">{null}</td>}
+    <td className="qa-sim-block" colSpan={2}>{rows.map(row => <div key={row.id} style={{ '--depth': row.depth }}>
+      <span className="qa-sim-number">{row.number}</span>
+      <span>{row.group ?? row.block.name}</span>
+      <span className="qa-sim-star"/>
+    </div>)}</td>
+    {has_streams && <><td>{streams_of('inputs')}</td><td>{streams_of('outputs')}</td></>}
+  </tr></tfoot>;
+};
+
+/** `blocks`: from blocks_of_run(). `selected`: an index, -1 for none, `onSelect(index or null)`. `onStop(block or null)`, when runs can stop after a block. `onBypass(blocks, on)` */
 export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_blocks, onStop, onBypass }) => {
   const has_bypass = blocks.some(block => block.bypass);
   const rows = useMemo(() => rows_from(blocks), [blocks]);
@@ -74,6 +91,10 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
   }, [selected]);
 
   const onKeyDown = event => {
+    if (event.key === 'Escape' && blocks[selected]) {
+      event.currentTarget.blur();
+      return onSelect(null);
+    }
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (!step) return;
     event.preventDefault();
@@ -94,7 +115,8 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
         <span className="qa-sim-number">{number}</span>
         {/* it covers the row (simulation.css): a click anywhere selects the block, or opens and closes the sub-chain */}
         <button type="button" className="qa-sim-name" title={off || undefined} onClick={on.onClick} onKeyDown={onKeyDown} {...on.button}>{name}</button>
-        {edited && <span className="qa-sim-edited" role="img" aria-label="Changed" title="You changed its parameters"><PixelSign name="star"/></span>}
+        {/* (its room is always there: the columns don't move when people change something) */}
+        <span className="qa-sim-star">{edited && <span role="img" aria-label="Changed" title="You changed its parameters"><Star/></span>}</span>
       </div></td>
       {has_streams && <>
         <td>{streams_of(index, 'in', inputs)}</td>
@@ -108,7 +130,8 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
     inputs: block.inputs, outputs: block.outputs,
     row: { 'data-block': block.id },
     button: { 'aria-pressed': index === selected },
-    onClick: () => onSelect(index),
+    // a click on the block selected leaves none selected, but not the second click of a double click
+    onClick: event => { if (index !== selected) onSelect(index); else if (event.detail < 2) onSelect(null); },
     onStop: () => onStop(block.stops ? null : block),
     onBypass: () => onBypass([block], !block.bypassed),
   });
@@ -144,5 +167,6 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
       {has_streams && <><th scope="col" title="The streams it reads">In</th><th scope="col" title="The streams it writes">Out</th></>}
     </tr></thead>
     <tbody ref={body}>{shown.map((row, i) => (row.group ? group_row : block_row)({ ...row, is_last: row.depth > 0 && !(shown[i + 1]?.depth >= row.depth) }))}</tbody>
+    {has_chains && <Widths {...{ rows, signs, has_streams }}/>}
   </table>;
 };

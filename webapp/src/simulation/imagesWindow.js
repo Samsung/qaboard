@@ -26,7 +26,7 @@ const useSharedPrefs = enabled => useEffect(() => {
 }, [enabled]);
 
 /**
- * The simulation's side. `view`: what the window shows (JSON), `onChange({controls} | {pick})`: what people changed there.
+ * The simulation's side. `view`: what the window shows (JSON), `onChange({controls})`: what people changed there.
  * {is_open, open() => false when the browser refuses, close()}
  */
 export const useImagesWindow = ({ view, onChange }) => {
@@ -80,7 +80,7 @@ export const useImagesWindow = ({ view, onChange }) => {
   return { is_open, open, close };
 };
 
-/** The window's side: [the view, null until the simulation says it, change({controls} | {pick})] */
+/** The window's side: [the view, null until the simulation says it, change({controls})] */
 export const useSimulationView = id => {
   const [view, setView] = useState(null);
   const channel = useRef(null);

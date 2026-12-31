@@ -36,6 +36,19 @@ it('stops after a sub-chain, and bypasses all of it', () => {
   expect(onBypass).toHaveBeenCalledWith([blocks[1], blocks[2]], true);
 });
 
+it('leaves no block selected with a second click, or Escape', () => {
+  const { onSelect } = show({ selected: 3 });
+  fireEvent.click(button('sensor'));
+  expect(onSelect).toHaveBeenLastCalledWith(0);
+  fireEvent.click(button('color'), { detail: 1 });
+  expect(onSelect).toHaveBeenLastCalledWith(null);
+  onSelect.mockClear();
+  fireEvent.click(button('color'), { detail: 2 });
+  expect(onSelect).not.toHaveBeenCalled();
+  fireEvent.keyDown(button('color'), { key: 'Escape' });
+  expect(onSelect).toHaveBeenLastCalledWith(null);
+});
+
 it('goes over a closed sub-chain with the arrow keys', () => {
   const { onSelect } = show();
   fireEvent.keyDown(button('sensor'), { key: 'ArrowDown' });
@@ -50,4 +63,13 @@ it('puts the + and - of sub-chains with the signs, and a star on what changed', 
   const signs = [...document.querySelectorAll('tbody tr')].map(row => !!row.querySelector('.qa-sim-gutter [data-sign="fold"]'));
   expect(signs).toEqual([false, true, false, false, false]);
   expect(screen.getByRole('img', { name: 'Changed' }).closest('tr')).toHaveAttribute('data-block', 'color');
+});
+
+it('keeps the columns as wide when a sub-chain closes', () => {
+  show();
+  const widths = () => document.querySelector('.qa-sim-widths').textContent;
+  const open = widths();
+  expect(open).toContain('denoise');
+  fireEvent.click(button('FE'));
+  expect(widths()).toBe(open);
 });

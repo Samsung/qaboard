@@ -334,7 +334,7 @@ half a minute later calls it again.
 ### Describe your blocks {/* #describe-your-blocks */}
 If your code is a pipeline of blocks, `params(context)` can also return them, in the order they run.
 [The simulation of a run](/docs/user-guide/running-from-the-webapp#simulation) lists them with the streams each reads and
-writes, and shows each block's parameters and images:
+writes, and shows each block's parameters and the run's images:
 
 ```python title="qa/main.py"
   return {"version": 1, "params": [...], "blocks": [
@@ -350,9 +350,9 @@ writes, and shows each block's parameters and images:
 | `enabled` | no | `false` when this configuration turns the block off |
 | `bypass` | no | The key of the `Bool` parameter that makes a run skip the block |
 
-A stream's `file` is where `run()` saves it, relative to the run's output folder: the web app shows it. An input comes
-from the nearest block before it that writes a stream of that name, so only outputs need a `file`. Without `blocks`,
-the blocks are the parameters' `path`, without streams.
+A stream's `file` is where `run()` saves it, relative to the run's output folder. A run shows two images. Its output is the first
+stream with a `file` of the last block that ran, so give one to each block a run can [stop after](#stop-and-bypass). Its input is the
+`file` of an input that no block writes, else what the first block writes. Without `blocks`, the blocks are the parameters' `path`, without streams.
 
 #### Stop after a block, bypass blocks {/* #stop-and-bypass */}
 People can stop a run after a block, or skip some, when your code can and you say with which parameters:

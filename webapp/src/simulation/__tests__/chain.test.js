@@ -2,7 +2,7 @@
  * The blocks, streams and parameters of the simulation of a run.
  * Run with: cd webapp && npm test -- simulation
  */
-import { blocks_of_run, chain_from, change_label, connections, end_key, input_streams, param_label, rows_from, source_of, stream_ends } from '../chain';
+import { blocks_of_run, chain_from, change_label, connections, end_key, param_label, rows_from, run_images, source_of, stream_ends } from '../chain';
 
 const described = [
   { path: ['sensor'], outputs: [{ name: 'raw', file: 'streams/raw.png' }] },
@@ -89,9 +89,27 @@ describe('the streams', () => {
     expect(ends(1, 'out', 'noise')).toEqual([end_key({ index: 1, side: 'out', name: 'noise' })]);
     expect(ends(2, 'out', 'main')).toEqual([end_key({ index: 2, side: 'out', name: 'main' })]);
   });
+});
 
-  it('are shown from where their source saved them', () => {
-    expect(input_streams(blocks, 3)).toEqual([{ name: 'main', from: 'denoise', file: 'streams/denoise.png' }, { name: 'lut', from: null, file: null }]);
+describe('the image of a run', () => {
+  const { blocks, stop } = chain_from([
+    { path: ['sensor'], inputs: [], outputs: [{ name: 'raw', file: 'raw.png' }] },
+    { path: ['FE', 'denoise'], inputs: [{ name: 'raw' }], outputs: [{ name: 'main', file: 'denoise.png' }, { name: 'noise', file: 'noise.png' }], bypass: 'skip' },
+    { path: ['color'], inputs: [{ name: 'main' }], outputs: [{ name: 'rgb', file: 'rgb.png' }] },
+  ], [{ key: 'stop', type: 'String', stop: true }, { key: 'skip', type: 'Bool' }]);
+  const images = values => run_images(blocks_of_run({ blocks, stop }, values));
+  const raw = { name: 'raw', file: 'raw.png' };
+
+  it('is what its last block saved', () => {
+    expect(images({})).toEqual({ input: raw, output: { name: 'rgb', file: 'rgb.png' }, until: null });
+    expect(images({ stop: 'FE/denoise' })).toEqual({ input: raw, output: { name: 'main', file: 'denoise.png' }, until: 'denoise' });
+    // it says what the image is, not where the run stopped
+    expect(images({ stop: 'FE/denoise', skip: true })).toEqual({ input: raw, output: raw, until: 'sensor' });
+  });
+
+  it("starts from the file the first block reads, when the project says it", () => {
+    const own = { path: ['isp'], inputs: [{ name: 'raw', file: 'in.raw' }], outputs: [{ name: 'rgb' }] };
+    expect(run_images(blocks_of_run(chain_from([own], []), {}))).toEqual({ input: { name: 'raw', file: 'in.raw' }, output: null, until: null });
   });
 });
 
