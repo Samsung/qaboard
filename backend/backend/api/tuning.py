@@ -9,6 +9,7 @@ import uuid
 import shutil
 import signal
 import fnmatch
+import hashlib
 import datetime
 from backend import clock
 import tempfile
@@ -30,6 +31,7 @@ from qaboard.iterators import iter_inputs, resolve_aliases, recording_missing_in
 from qaboard.conventions import deserialize_config, location_from_spec, Reason
 from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
 from qaboard.run_annotations import asking_annotations_with
+from qaboard.yaml_files import safe_load
 
 from backend.flask_app import app
 from backend.database import db_session
@@ -210,16 +212,10 @@ def commit_batches_files(ci_commit, config):
   return files
 
 
-# Parsing the batches files is paid on every request that lists or runs batches: libyaml is ~8x faster than the
-# pure-Python loader and produces the same values (measured 1,583 ms → 210 ms for one project's 22 batch files).
-# `yaml.CSafeLoader` exists only when PyYAML was built with libyaml; fall back to SafeLoader when it isn't.
-batches_loader = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
-
-
 def read_batches_file(batches_file):
   """
   Returns the batches defined in a file, or None if it can't be read.
-  Sets the file's status: ok, empty, missing or invalid (with an error).
+  Sets the file's status: ok, empty, missing or invalid (with an error), and the digest of its text.
   """
   if batches_file.get("error"):
     batches_file["status"] = "invalid"
@@ -228,12 +224,10 @@ def read_batches_file(batches_file):
     batches_file["status"] = "missing"
     return None
   try:
-    if "content" in batches_file:
-      # sent with the request (sent_batches_files)
-      batches = yaml.load(batches_file["content"], Loader=batches_loader)
-    else:
-      with batches_file["location"].open() as f:
-        batches = yaml.load(f, Loader=batches_loader)
+    # `content`: sent with the request (sent_batches_files)
+    content = batches_file["content"] if "content" in batches_file else batches_file["location"].read_text()
+    batches_file["sha256"] = hashlib.sha256(content.encode("utf-8", "surrogatepass")).hexdigest()
+    batches = safe_load(content)
   except Exception as e:
     batches_file["status"] = "invalid"
     batches_file["error"] = str(e)
@@ -341,15 +335,20 @@ LIST_TESTS_TIMEOUT = 240
 MAX_LISTED_COLLECTIONS = 100
 
 
-def collection_refs(value, refs=None) -> List[str]:
+def collection_refs(value, refs=None, seen=None) -> List[str]:
   """
   The references in the `collections` of batches in parsed batch files, in order, once each (like qaboard.iterators.parse_collections,
   without its errors: `qa` reports them):
       collections: night@2
       collections: [night@2, {name: hdr/regression, configurations: [...]}]
-  Anywhere in the batch files: batches can be nested in other keys (YAML anchors, matrices...).
+  Anywhere in the batch files: batches can be nested in other keys (YAML anchors, matrices...). What an anchor names is read
+  once: aliases of aliases are a few hundred bytes for billions of values, or never end.
   """
-  refs = [] if refs is None else refs
+  refs, seen = [] if refs is None else refs, set() if seen is None else seen
+  if isinstance(value, (dict, list)):
+    if id(value) in seen:
+      return refs
+    seen.add(id(value))
   def add(ref):
     if isinstance(ref, str) and ref.strip() and ref.strip() not in refs:
       refs.append(ref.strip())
@@ -359,10 +358,10 @@ def collection_refs(value, refs=None) -> List[str]:
         for item in (v if isinstance(v, list) else [v]):
           add(item.get('name') if isinstance(item, dict) else item)
       else:
-        collection_refs(v, refs)
+        collection_refs(v, refs, seen)
   elif isinstance(value, list):
     for v in value:
-      collection_refs(v, refs)
+      collection_refs(v, refs, seen)
   return refs
 
 
@@ -435,9 +434,32 @@ def run_with_timeout(cmd, cwd, timeout, env=None):
         os.killpg(process.pid, signal.SIGKILL)
       except ProcessLookupError:
         pass
-      process.communicate()
+      try:
+        process.communicate(timeout=5)
+      except subprocess.TimeoutExpired:
+        pass  # what left its group (a build's daemon) keeps the pipes open: we close our side
       raise
   return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
+
+
+MAX_ENTRYPOINT_BYTES = 4 * 1024 * 1024
+
+
+def read_entrypoint(ci_commit, config: dict) -> Optional[str]:
+  """
+  The source of the entrypoint a commit's qaboard.yaml names, None if it's not a file of its artifacts we can read.
+  The commit's senders choose the path: not a device, nor any file the server reads (outside_artifacts).
+  """
+  entrypoint = (config.get('project') or {}).get('entrypoint')
+  if not entrypoint:
+    return None
+  try:
+    path = ci_commit.repo_artifacts_dir / str(entrypoint)
+    if outside_artifacts(path, ci_commit.repo_artifacts_dir) or not path.is_file() or path.stat().st_size > MAX_ENTRYPOINT_BYTES:
+      return None
+    return path.read_text(encoding='utf-8', errors='replace')
+  except (OSError, ValueError):
+    return None
 
 
 def with_envrcs(cwd: Path, cmd: str) -> str:
@@ -567,10 +589,9 @@ def get_group():
     entrypoint = (qatools_config.get('project') or {}).get('entrypoint')
     if ci_commit and entrypoint:
         # TODO: make it more robust in case of "from iters import *"
+        entrypoint_source = read_entrypoint(ci_commit, qatools_config)
         qatools_config['project']['entrypoint'] = ci_commit.repo_artifacts_dir / entrypoint
-        if qatools_config['project']['entrypoint'].exists():
-            with qatools_config['project']['entrypoint'].open() as f:
-                entrypoint_source = f.read()
+        if entrypoint_source is not None:
             has_custom_iter_inputs = re.search(r'^\s*(def iter_inputs\(|from .* import.* iter_inputs)', entrypoint_source, re.MULTILINE)
     if has_custom_iter_inputs and not runs_in_server(server_runner()):
         # Listing them runs the commit's code (its .envrc, iter_inputs) here: only for servers that opted in to run it.

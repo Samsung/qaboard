@@ -285,7 +285,7 @@ class FakeRedis:
         self.ttl[key] = seconds
 
     def delete(self, key):
-        self.values.pop(key, None)
+        return int(self.values.pop(key, None) is not None)
 
     def scan_iter(self, match):
         from fnmatch import fnmatchcase

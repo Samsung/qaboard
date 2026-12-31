@@ -702,6 +702,37 @@ def test_who_may_ask_agents_for_parameters(team, client, make_client, fake_redis
   assert claim(client, headers, params=True) is None
 
 
+def test_only_the_agents_asked_get_the_question(team, client, make_client, logged_in, fake_redis):
+  from .conftest import make_projects
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  other, _ = agent_for(team['alice'], PROJECT, make_client, name='other')
+  make_projects('other/repo')
+  elsewhere, _ = agent_for(team['root'], 'other', make_client, name='elsewhere')
+  for each in (headers, other, elsewhere):
+    claim(client, each, params=True)
+  ask_params(team['bob'], run_on='agent:other')
+  assert claim(client, headers, params=True) is None
+  assert claim(client, elsewhere, params=True) is None
+  first = claim(client, other, params=True)
+  # what an agent sees depends on who asks, and on where it runs
+  ask_params(team['bob'])
+  second = claim(client, headers, params=True)
+  ask_params(team['alice'])
+  third = claim(client, headers, params=True)
+  assert len({r["id"] for r in (first, second, third)}) == 3
+  assert [r["requested_by"] for r in (first, second, third)] == ['bob', 'bob', 'alice']
+
+
+def test_questions_do_not_hold_batches(team, client, make_client, fake_redis):
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers, params=True)
+  assert start(team['bob']).status_code == 200
+  for name in ("a", "b", "c"):
+    ask_params(team['bob'], name=name)
+  assert [claim(client, headers, params=True).get("kind") for _ in range(2)] == ["params", None]  # (None: a batch)
+  assert [claim(client, headers, params=True)["batches"] for _ in range(2)] == [["b"], ["c"]]
+
+
 def test_agents_that_decline_or_fail_to_describe_parameters(team, client, make_client, fake_redis):
   headers, _ = agent_for(team['alice'], PROJECT, make_client)
   other, _ = agent_for(team['alice'], PROJECT, make_client, name='other')

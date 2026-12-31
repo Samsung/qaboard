@@ -1,7 +1,7 @@
 """
 Parameters agents describe: where a project's batches run on its team's machines (`qa agent run`, agents.py), the
 server has neither the commit's code nor its inputs. The tuning form's question (api/tuning_params.py) waits here for
-an agent, which runs `qa batch --params` in its own checkout and sends the answer: params_answers.py keeps it.
+an agent, which runs `qa batch --list-params` in its own checkout and sends the answer: params_answers.py keeps it.
 
 - A question is a value in Redis, not a row like a batch's request: nobody needs it once the form is closed. It
   ends by itself when nobody asks for it anymore (ASKED_SECONDS) or its agent goes silent (agents.SILENT_AFTER). Its
@@ -24,7 +24,7 @@ from . import agents, hybrid_cache, params_answers
 
 logger = logging.getLogger(__name__)
 
-QUESTION, WAITING = 'params:question:{}', 'params:waiting'
+QUESTION, WAITING, LAST = 'params:question:{}', 'params:waiting', 'params:last:{}'
 # a question nobody asked again for this long isn't given to agents: the form asks every few seconds
 ASKED_SECONDS = 45
 CLAIMED_SECONDS = int(agents.SILENT_AFTER.total_seconds())
@@ -97,6 +97,11 @@ def ask(key: str, project_id: str, hexsha: str, user_id: int, data: dict) -> Opt
   return question
 
 
+def batches_turn(token) -> bool:
+  """Whether the last thing the agent got was a question: a batch goes first then, or new questions could hold batches forever"""
+  return bool(params_answers.in_redis(lambda client: client.delete(LAST.format(token.id))))
+
+
 def claim(token, info: dict, now: datetime.datetime) -> Optional[dict]:
   """The oldest question the agent answers, claimed for it, with the token to answer it (agents.claim `first`). Commits."""
   from backend.database import db_session
@@ -130,6 +135,7 @@ def claim(token, info: dict, now: datetime.datetime) -> Optional[dict]:
     )
     db_session.commit()
     _write({**question, "status": agents.CLAIMED, "claim_id": claim_id, "agent_token_id": token.id, "agent": token.name, "token_id": minted.id}, CLAIMED_SECONDS)
+    params_answers.in_redis(lambda client: client.set(LAST.format(token.id), 1, ex=CLAIMED_SECONDS))
     logger.info("The agent %s describes the parameters of %s %s for %s", token.name, project_id, ci_commit.hexsha, user.user_name)
     return {
       "kind": "params", "id": id, "claim_id": claim_id, "project": project_id, "commit": ci_commit.hexsha,
@@ -142,7 +148,7 @@ def claim(token, info: dict, now: datetime.datetime) -> Optional[dict]:
 def report(token, id: str, body: dict) -> dict:
   """
   What an agent says of a question it claimed: {claim_id, status, answer?, message?} => {status, stop}. `answer`, once
-  done: what `qa batch --params` printed. Commits.
+  done: what `qa batch --list-params` printed. Commits.
   """
   question = _read(id)
   if question is None and not hybrid_cache.redis_available():

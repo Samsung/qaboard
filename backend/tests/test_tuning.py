@@ -264,24 +264,6 @@ def test_write_batches_snapshot(tmp_path):
     assert yaml.safe_load(text) == {"aliases": {"all": ["nights"], "nights": ["night"]}, "night": {"inputs": ["b"]}}
 
 
-def test_read_batches_file_loaders_agree(tmp_path):
-    """The libyaml loader, when available, parses the same batches as the pure-Python one (it is only faster)"""
-    import yaml
-    from backend.api.tuning import read_batches_file
-    (tmp_path / "batches.yaml").write_text(
-        "# a representative batch file\n"
-        "defaults: &defaults {inputs: [a], configs: [base]}\n"
-        "aliases: {all: [*defaults, 'ci']}\n"
-        "ci: {inputs: [a, 1, 1.5, true, null], configurations: [base, hdr]}\n"
-    )
-    batches_file = {"source": "commit", "path": "batches.yaml", "location": tmp_path / "batches.yaml", "exists": True}
-    batches = read_batches_file(batches_file)
-    assert batches_file["status"] == "ok"
-    assert batches == yaml.load((tmp_path / "batches.yaml").read_text(), Loader=yaml.SafeLoader)
-    if getattr(yaml, "__with_libyaml__", False):
-        assert batches == yaml.load((tmp_path / "batches.yaml").read_text(), Loader=yaml.CSafeLoader)
-
-
 def test_read_batches_file_statuses(tmp_path):
     from backend.api.tuning import read_batches_file
     empty = {"source": "commit", "path": "empty.yaml", "location": tmp_path / "empty.yaml", "exists": True}
@@ -290,6 +272,10 @@ def test_read_batches_file_statuses(tmp_path):
     invalid = {"source": "commit", "path": "broken.yaml", "location": tmp_path / "broken.yaml", "exists": True}
     (tmp_path / "broken.yaml").write_text("ci: [a\n")
     assert read_batches_file(invalid) is None and invalid["status"] == "invalid" and invalid["error"]
+    # like `qa batch`: PyYAML refuses this tab, libyaml doesn't
+    tab = {"source": "commit", "path": "tab.yaml", "location": tmp_path / "tab.yaml", "exists": True}
+    (tmp_path / "tab.yaml").write_text("ci:\n  inputs: [a]\t# tab\n")
+    assert read_batches_file(tab) is None and tab["status"] == "invalid"
     missing = {"source": "commit", "path": "gone.yaml", "location": tmp_path / "gone.yaml", "exists": False}
     assert read_batches_file(missing) is None and missing["status"] == "missing"
 
