@@ -2,6 +2,8 @@
 // When the project describes the parameter (its params() hook, params.js), the same function checks the value against
 // that description: {type, min, max, categories, shape, readonly}.
 
+import { is_number } from '../../utils/types';
+
 const number_pattern = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
 export const is_number_text = text => number_pattern.test(String(text).trim());
 
@@ -62,7 +64,6 @@ const read_value = text => {
   return { value: trimmed, error: null };
 };
 
-const is_number = value => typeof value === 'number' && Number.isFinite(value);
 const cells = (value, shape) => {
   if (shape.length === 0) return [value];
   if (!Array.isArray(value)) return null;
