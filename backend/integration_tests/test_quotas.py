@@ -295,7 +295,6 @@ def test_many_subjects_are_measured_together_like_each_alone(team, s3):
 
 
 def test_pages_read_usage_in_as_many_queries_whatever_there_is(team, s3):
-  from backend import buckets, quotas
   def add(names):
     for name in names:
       assert ingest(team['root'], project=f'group/{name}').status_code == 200
@@ -308,9 +307,6 @@ def test_pages_read_usage_in_as_many_queries_whatever_there_is(team, s3):
   def queries():
     counted = []
     for name, url in [('root', '/api/v1/admin/storage/quotas'), ('bob', '/api/v1/storage/quotas'), ('alice', f'/api/v1/storage/quotas/project?project={PROJECT}')]:
-      # both are kept a few seconds
-      quotas.invalidate()
-      buckets.invalidate()
       counted.append(count_queries(lambda: team[name].get(url)))
     return counted
   assert set_quota(team['root'], 'group', 100 * KB, scope='group/').status_code == 200

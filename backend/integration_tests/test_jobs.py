@@ -97,7 +97,9 @@ def count_queries(call) -> int:
   """How many SQL statements `call` runs, with nothing loaded in the session yet: they mustn't grow with the rows"""
   from sqlalchemy import event
   from backend.database import engine, db_session
+  from .conftest import forget_what_is_kept
   statements = []
+  forget_what_is_kept()
   listen = lambda conn, cursor, statement, *args: statements.append(statement)
   db_session.remove()
   event.listen(engine, 'before_cursor_execute', listen)
