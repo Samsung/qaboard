@@ -34,6 +34,8 @@ what's selected (`src/routing/selection.js`), Blueprint 6, React Router 8, D3, P
   the URL `commitQuery` asks and its test fails: keep both the same, else browsers download commits twice.
 - Loading must not move the page: a viewer keeps about its height while its code and files load (`viewers/loadingRoom.jsx`),
   and the commit page waits up to a second for the reference and the project (`useIsOpening`). Tested in `e2e/images.spec.js`.
+- Coming back to a list must not show it loading: what's kept between visits, and what isn't, is in `api/queryClient.js` (`kept_list`). An
+  answer that people have nothing somewhere decides what they see: check it again before you remember it (`useOwnResults`).
 - Icons: write their names as literals in the code (`icon="add"`, in any expression or map). A name built at runtime
   (`` `${x}-sign` ``) or read from data shows a moment later (`blueprintIcons.js`). There are no icon fonts.
 
@@ -71,13 +73,15 @@ The data has types, in comments: the `.js` files of `api/`, `hooks/`, `selectors
 ## Standalone viewers
 They import only third-party packages and their own files (never the app), the app reaches them only through an adapter,
 loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the playgrounds use them alone.
-- Checked: `src/image-viewer/` (its `core.test.js`), `src/viewers/{benchmarks,events,flamegraph,parallel,audio,transcript,rerun}/`
+- Checked: `src/image-viewer/` (its `core.test.js`), `src/viewers/{benchmarks,events,flamegraph,parallel,audio,timeline,transcript,rerun,binary}/`
   (`src/viewers/__tests__/isolation.test.js`: add a new viewer there), `src/trends/`. Also `viewers/junit/JunitReport.jsx`.
 - **Playgrounds**: each shows one with generated data. `npm start`, then open `/<name>.html` for the `*.html` files here (e.g.
   `/image-viewer.html?images=5`, `/image-viewer.html?edit` (editable regions), `/metrics-table.html?runs=2000&metrics=30`); the parameters are at the top of its `playground.jsx`.
+- `binary/`: reads bytes from a source (`source.js`: HTTP ranges, a `File`, the tools of `qa mcp`), never a large file whole without a click. What it says of a file must stay
+  what `qa mcp` says (`qaboard/binary.py`, `binary_diff.py`): `__tests__/same.test.js`, on `tests/fixtures/binary/`. Playground: `/binary-viewer.html?case=image`.
 - `rerun/`: the package is pinned, its JS API changes between versions. Its WebAssembly is 75 MB. Headless Chromium needs
   SwiftShader for it (`e2e/recordings.spec.js`), and Playwright's emulated device scale factor breaks its UI: screenshots at
-  2x need a real one (`docs-media/standins/make.py`).
+  2x need a real one (`docs-media/shots/lib/window.ts`).
 - **The app of `qa mcp`** (`src/mcp-app/`) is one HTML file built apart (`npm run build:mcp-app`, part of `npm run build`): the
   build fails when it imports a file of the web app other than the standalone viewers and those listed in `vite.mcp-app.config.js`. What it shows is written by whoever sent
   the results, maybe with a `qa` of another version: render it as text (`text()` in `format.js`), never as HTML. Checked in a
@@ -136,11 +140,10 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
   batch of the commit (`sim-<input>-<run>`), whose runs are the history. The page's header is then about that run (`RunHeader.jsx`).
   Its look (`--sim-*` in `simulation.css`, `clean.css`: a second one by day) also covers the sidebar and header while it's open
   (`chrome.css`), and by day the sidebar's icons (`PixelIcons.jsx`: a new entry of the commit page needs its drawing).
-- **Parameters the project describes** (its `params()` hook): `components/tuning/ProjectParams.jsx` asks for them (again while
-  they're `pending`), `params.js` merges its configurations for suggestions and checks (`check_value` in `values.js`).
 - **File types** the viewers recognize: `viewers/fileTypes.js`.
 - **Run tests / tuning** (`components/tuning/`): the values to try have one model, `model.js`, and the form is filled from
   elsewhere only through `prefill.js`. What describes the input (crops, ROIs) isn't a parameter: `input_like` in `analysis.js`, `describes_input` in `utils/runArea.js`.
+  What the project's `params()` hook describes: `ProjectParams.jsx` asks for it, `params.js` says what it means, `check_value` (`values.js`) checks values.
   `LegacyTuningForm.jsx` is the previous form: don't add features to it.
 
 ## Release notes ("What's new")

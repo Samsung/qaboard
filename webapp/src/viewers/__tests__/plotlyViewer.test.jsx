@@ -122,6 +122,17 @@ describe('PlotlyViewer', () => {
     expect(new_.xaxis).not.toBe(ref.xaxis);
   });
 
+  it.each([['100%', 1000], ['50%', 500], ['600px', 600], [600, 600], ['auto', 840]])('draws figures of the width %s in a card of 1000px as %ipx', async (width, expected) => {
+    const room = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    try {
+      render({ style: { width } });
+      await screen.findByTestId('plot');
+      expect(layouts.at(-1).width).toBe(expected);
+    } finally {
+      room.mockRestore();
+    }
+  });
+
   it("on phones, draws figures no wider than the page, whatever width the configuration gives", async () => {
     vi.stubGlobal('innerWidth', 412);
     render({ style: { width: '1180px' } });

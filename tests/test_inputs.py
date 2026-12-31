@@ -121,6 +121,18 @@ class TestAdd(FakeServerTestCase):
     with mock.patch('qaboard.inputs.current_project', return_value='group/repo'), mock.patch('qaboard.config.get_default_database', return_value=Path('/mnt/data')):
       self.assertEqual(self.add_absolute(server, ['/mnt/data/night/1.raw'])[0], [('/mnt/data', 'night/1.raw')])
 
+  def test_absolute_paths_in_a_relative_database(self):
+    """`database: data`: a folder of the repository, that the project's runs name so"""
+    with tempfile.TemporaryDirectory() as tmp:
+      root = Path(tmp).resolve()
+      with mock.patch('qaboard.inputs.current_project', return_value='group/repo'), mock.patch('qaboard.config.get_default_database', return_value=Path('data')), \
+           mock.patch('qaboard.config.root_qatools', root):
+        self.assertEqual(self.add_absolute(self.serve(databases=['/']), [root / 'data/street/1.png'])[0], [('data', 'street/1.png')])
+        from qaboard.input_collections import CollectionInput
+        self.assertEqual(CollectionInput(id=1, database='data', path='street/1.png').absolute_path, root / 'data/street/1.png')
+    # another project's: we don't know where its repository is
+    self.assertEqual(self.add_absolute(self.serve(databases=['data']), ['/somewhere/data/1.png'])[0], [('/', 'somewhere/data/1.png')])
+
   def test_kinds_of_inputs(self):
     from qaboard.inputs import as_input
     self.assertEqual(as_input('/mnt/data/night/1.raw', '/mnt/data'), {"database": "/mnt/data", "path": "night/1.raw", "metadata": None})

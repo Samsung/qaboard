@@ -13,7 +13,7 @@ import { Button, Checkbox, Classes, Colors, Icon, Intent, Tag } from "@blueprint
 import { Link } from "../routing/router";
 import { useUser, useSiteConfig, useSharedPaths } from "../hooks/server";
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection, item_key } from "./gridSelection";
-import { labels_text, region_label } from "../utils/runArea";
+import { interval_words, is_box, is_interval, labels_text, region_label } from "../utils/runArea";
 import { input_name, thumbnail_url, full_path, in_repository, file_kind } from "./api";
 import { folder_words, folder_details } from "./folders";
 import FolderPicture, { useFolder } from "./FolderPicture";
@@ -412,15 +412,18 @@ export const ThumbnailNotice = ({ problems, onCheckFiles }) => {
 
 // A region of the input's image (a collection's member about a crop): the SVG viewBox that shows it over the input's
 // thumbnail, drawn at the input's size (the thumbnail has its aspect ratio: no pixel of the preview is needed).
-// null without the input's size.
+// null without the input's size, and for some time of an input, the whole picture.
 export const crop_view = (region, input) => {
   const width = input?.image_width, height = input?.image_height;
   if (!region || !width || !height || !(region.w > 0) || !(region.h > 0)) return null;
   return { viewBox: `${region.x} ${region.y} ${region.w} ${region.h}`, width, height };
 };
-const region_words = region => [labels_text(region.annotation), `x ${region.x}, y ${region.y}, ${region.w}×${region.h} px`].filter(Boolean).join(': ');
+const region_words = region => [labels_text(region.annotation), [
+  is_interval(region) && interval_words(region), is_box(region) && `x ${region.x}, y ${region.y}, ${region.w}×${region.h} px`,
+].filter(Boolean).join(', ')].filter(Boolean).join(': ');
 
-// The tile's image: the thumbnail, or for a crop the region of it (a bigger preview when the region is small)
+// The tile's image: the thumbnail, or for a crop the region of it (a bigger preview when the region is small). For some time of a
+// sound or a video, the input's: its badge says when (crop_badge)
 export const TileThumbnail = ({ project, input, onProblem, ...props }) => {
   const [failed, setFailed] = useState(false);
   // what's outside the region doesn't show, also where the tile's shape leaves room around it
@@ -428,7 +431,7 @@ export const TileThumbnail = ({ project, input, onProblem, ...props }) => {
   const view = crop_view(input?.region, input);
   if (!input?.region || !view || failed) {
     const whole = <Thumbnail project={project} input={input} onProblem={onProblem} {...props}/>;
-    return input?.region
+    return is_box(input?.region)
       ? <span className="qa-input-crop-unknown" title={`A region of the input (${region_words(input.region)}): ${failed ? 'its preview failed' : "the input's size isn't known yet"}, so the whole image is shown`}>{whole}</span>
       : whole;
   }
@@ -441,10 +444,10 @@ export const TileThumbnail = ({ project, input, onProblem, ...props }) => {
 };
 
 // On the tiles of collections' members about a region of their input: the labels its annotation had when the collection was saved,
-// else its size
-export const region_name = region => labels_text(region.annotation) || `${region.w}×${region.h}`;
+// else its time, or its size
+export const region_name = region => labels_text(region.annotation) || (is_interval(region) ? interval_words(region) : `${region.w}×${region.h}`);
 export const crop_badge = input => input?.region
-  ? <Tag icon="widget" className="qa-input-crop-label" title={`A region of the input: ${region_words(input.region)}`}>{region_name(input.region)}</Tag>
+  ? <Tag icon={is_interval(input.region) ? 'time' : 'widget'} className="qa-input-crop-label" title={`A region of the input: ${region_words(input.region)}`}>{region_name(input.region)}</Tag>
   : null;
 
 // On the tiles of inputs whose file the server found missing (shown with ?missing=show|only)
@@ -466,10 +469,11 @@ export const default_input_meta = (input, { folder = true } = {}) => [
 // `count`: how many inputs (some may not be loaded yet), `item_at(index)`: an input, undefined until loaded.
 // `loadMore`: asks for the next page, when rows near the end show. `removed`: ids shown as removed (edit mode).
 // `project`: the one the inputs are seen from, for their thumbnails.
+// `onHover(input)`: the pointer comes on a tile, it returns what to call when it leaves (preload.js).
 // `onCheckFiles`: offered when thumbnails say files are missing (ThumbnailNotice).
 export const InputGrid = ({
   count, item_at, loadMore, selection = empty_selection, onSelectionChange, onOpen, removed, badge, meta = default_input_meta,
-  label = 'Inputs', selectable = true, project, busy = false, onCheckFiles,
+  label = 'Inputs', selectable = true, project, busy = false, onCheckFiles, onHover,
 }) => {
   // TanStack Virtual's API isn't compatible with the React Compiler's memoization
   "use no memo";
@@ -540,6 +544,8 @@ export const InputGrid = ({
     virtualizer.scrollToIndex(Math.floor(index / columns), { align: 'auto' });
   };
 
+  const leave = useRef(null);
+  const onLeave = () => { leave.current?.(); leave.current = null; };
   const change = next => onSelectionChange?.(next);
   const onClick = (event, index) => {
     setFocused(index);
@@ -630,7 +636,7 @@ export const InputGrid = ({
             data-index={index}
             aria-colindex={column + 1}
             aria-selected={selectable ? is_selected : undefined}
-            aria-label={`${name}${is_removed ? ', removed' : ''}${input.facts > 0 ? `, ${input.facts} annotation${input.facts === 1 ? '' : 's'}` : ''}`}
+            aria-label={`${name}${is_removed ? ', removed' : ''}${input.annotations > 0 ? `, ${input.annotations} annotation${input.annotations === 1 ? '' : 's'}` : ''}`}
             // the rest of what it shows: what a folder has, its runs and folder, and e.g. that its file is missing
             aria-describedby={`${tile_id}-folder ${tile_id}-meta${tile_badge && !is_removed ? ` ${tile_id}-badge` : ''}`}
             tabIndex={index === focus_index ? 0 : -1}
@@ -638,6 +644,8 @@ export const InputGrid = ({
             title={input.path}
             onClick={event => onClick(event, index)}
             onDoubleClick={() => onOpen?.(index)}
+            onPointerEnter={onHover && (() => { leave.current = onHover(input); })}
+            onPointerLeave={onHover && onLeave}
             onFocus={() => setFocused(index)}
           >
             <div className="qa-input-thumb" style={{ height: Math.round(tile * 0.75) }}>

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.orm.exc import NoResultFound
 from sqlalchemy.exc import IntegrityError
 
-from qaboard.conventions import slugify_hash
+from qaboard.conventions import DATABASE_INPUT_DIR, slugify_hash
 from backend.database import Base
 from backend.public_ids import public_id_column
 
@@ -21,6 +21,8 @@ from backend.public_ids import public_id_column
 
 def input_output_folder(path):
   """The folder of a run's outputs, relative to its configuration's folder: the input's path without extension"""
+  if not Path(path).name: # ".": the database itself
+      return Path(DATABASE_INPUT_DIR)
   input_dir = Path(path).with_suffix('')
   if len(input_dir.as_posix()) > 70:
       input_dir = Path(slugify_hash(input_dir.as_posix(), maxlength=70))

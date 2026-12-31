@@ -20,6 +20,22 @@
   ],
   "start": null
  },
+ "annotations-all-corrected": {
+  "tone": "unknown",
+  "text": "24 runs aren't compared with main: their annotations are different.",
+  "failures": "",
+  "details": [],
+  "start": null
+ },
+ "annotations-corrected": {
+  "tone": "fine",
+  "text": "PSNR (+1.79 dB) improved. 8 runs aren't compared with main: their annotations are different.",
+  "failures": "",
+  "details": [
+   "PSNR improved on all 16 runs: 35.92 dB → 37.71 dB (+1.79 dB)"
+  ],
+  "start": null
+ },
  "crc-table": {
   "tone": "fine",
   "text": "test_crc16[256] (-87%), test_decode_frame[4096] (-86%) and 1 more improved.",

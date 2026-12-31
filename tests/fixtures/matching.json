@@ -204,6 +204,68 @@
       "differs": ["configurations"]
     },
     {
+      "name": "some time of the input: the same annotation, moved since, rather than the closest time",
+      "run": {"extra_parameters": {"input_region": {"type": "interval", "start": 12.4, "end": 15.0}}, "data": {"annotations": [{"id": "horn"}]}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "interval", "start": 12.4, "end": 15.1}}, "data": {"annotations": [{"id": "voice"}]}},
+        {"id": 2, "extra_parameters": {"input_region": {"type": "interval", "start": 60.0, "end": 61.0}}, "data": {"annotations": [{"id": "horn"}]}}
+      ],
+      "reference_id": 2,
+      "differs": ["region"]
+    },
+    {
+      "name": "the same time, in a collection saved again from another annotation",
+      "run": {"extra_parameters": {"input_region": {"type": "interval", "start": 12.4, "end": 15.0}}, "data": {"annotations": [{"id": "horn"}]}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "interval", "start": 12.4, "end": 16.0}}, "data": {"annotations": [{"id": "voice"}]}},
+        {"id": 2, "extra_parameters": {"input_region": {"type": "interval", "start": 12.4, "end": 15}}, "data": {"annotations": [{"id": "siren"}]}}
+      ],
+      "reference_id": 2,
+      "differs": []
+    },
+    {
+      "name": "another time, the same time with a box, the box alone, or the whole input: no reference run",
+      "run": {"extra_parameters": {"input_region": {"type": "interval", "start": 12.4, "end": 15.0}}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "interval", "start": 12.4, "end": 15.5}}},
+        {"id": 2, "extra_parameters": {"input_region": {"type": "interval", "start": 12.4, "end": 15.0, "x": 12, "y": 20, "w": 100, "h": 80}}},
+        {"id": 3, "extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}},
+        {"id": 4}
+      ],
+      "reference_id": null,
+      "differs": []
+    },
+    {
+      "name": "the same time and the same box",
+      "run": {"extra_parameters": {"input_region": {"type": "interval", "start": 12.4, "end": 15.0, "x": 12, "y": 20, "w": 100, "h": 80}}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "interval", "start": 12.4, "end": 15.0}}},
+        {"id": 2, "extra_parameters": {"input_region": {"type": "interval", "start": 12.4, "end": 15.0, "x": 12, "y": 20, "w": 90, "h": 80}}},
+        {"id": 3, "extra_parameters": {"input_region": {"type": "interval", "start": 12.4, "end": 15.0, "x": 12, "y": 20, "w": 100, "h": 80}}}
+      ],
+      "reference_id": 3,
+      "differs": []
+    },
+    {
+      "name": "the runs' batch gave them other annotations of the input (data.annotations): the one with the run's box is what it's about",
+      "run": {"extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "road", "region": {"type": "bbox", "x": 700, "y": 20, "w": 100, "h": 80}}, {"id": "sky", "region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}]}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "bbox", "x": 700, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "road", "region": {"type": "bbox", "x": 700, "y": 20, "w": 100, "h": 80}}, {"id": "sky", "region": {"type": "bbox", "x": 400, "y": 20, "w": 100, "h": 80}}]}},
+        {"id": 2, "extra_parameters": {"input_region": {"type": "bbox", "x": 400, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky", "region": {"type": "bbox", "x": 400, "y": 20, "w": 100, "h": 80}}, {"id": "road", "region": {"type": "bbox", "x": 700, "y": 20, "w": 100, "h": 80}}]}}
+      ],
+      "reference_id": 2,
+      "differs": ["region"]
+    },
+    {
+      "name": "...and a script made the run's box: none of them",
+      "run": {"extra_parameters": {"input_region": {"type": "bbox", "x": 12, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky", "region": {"type": "bbox", "x": 400, "y": 20, "w": 100, "h": 80}}]}},
+      "references": [
+        {"id": 1, "extra_parameters": {"input_region": {"type": "bbox", "x": 400, "y": 20, "w": 100, "h": 80}}, "data": {"annotations": [{"id": "sky", "region": {"type": "bbox", "x": 400, "y": 20, "w": 100, "h": 80}}]}}
+      ],
+      "reference_id": null,
+      "differs": []
+    },
+    {
       "name": "a project's own input_region, not a box: a parameter like others",
       "run": {"extra_parameters": {"input_region": "left"}},
       "references": [

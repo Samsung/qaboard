@@ -188,8 +188,9 @@ describe('ExplorePage tree', () => {
     expect(shown_projects()).toEqual(['old', 'one', 'two']);
   });
 
-  it('links to projects, with their full id', () => {
+  it("links to projects, with their full id, and to groups' pages", () => {
     renderProjects(tree);
+    expect(screen.getByRole('link', { name: 'kitefin' })).toHaveAttribute('href', '/kitefin');
     expect(screen.getByRole('link', { name: 'k5' })).toHaveAttribute('href', '/kitefin/k5');
     expect(screen.getByText('kitefin/k5')).toBeInTheDocument();
   });

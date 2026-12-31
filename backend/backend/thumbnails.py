@@ -26,7 +26,8 @@ only: it is often the server's state, not the file's, and must not read as "this
 Callers check that the user can read the file (api/inputs.py, with api/files.readable_file).
 
 The size of the input's image (its full size, as shown: EXIF orientation applied) is recorded when a decoder makes a
-thumbnail (`on_size`): Pillow reads it from the header before draft() downscales, videos give their frame size, site
+thumbnail (`on_size`): Pillow reads it from the header before draft() downscales, videos give their frame size as browsers
+show it (video_shown: rotated, square pixels), site
 decoders say it with `image.info['qaboard_size'] = (width, height)` (the image they return may be smaller: we don't
 guess it from that). image_size() reads it from the header alone, for inputs decoded before sizes were recorded.
 Annotations are in these pixels (docs/design/annotations.md); api/inputs.py stores them on the input.
@@ -34,19 +35,20 @@ Annotations are in these pixels (docs/design/annotations.md); api/inputs.py stor
 import io
 import os
 import time
+import struct
 import hashlib
 import logging
 import threading
 from pathlib import Path
 from functools import lru_cache
-from typing import Callable, List, Optional, Tuple
+from typing import Any, Callable, List, Optional, Tuple
 
 from qaboard.thumbnails import to_8bit_rgb, site_decoders, _stretch, from_pixels  # noqa: F401 (site decoders may import them from here)
 
 from . import decode_slots
 from .decode_slots import Busy
 from .hybrid_cache import hybrid_cache
-from .images import allow_big_images
+from .images import allow_big_images, MAX_PIXELS
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +90,18 @@ def extension(path: str) -> str:
 # Part of the disk cache's keys and of the thumbnails' ETags (api/inputs.py): changed when thumbnails of the same file
 # change. 2: EXIF orientation applied (with_pillow), so that thumbnails made before don't mix with rotated ones.
 THUMBNAILS_VERSION = 2
+# ...of videos only, not to make all the images' again. 3: their rotation and aspect ratio applied (video_shown)
+VIDEO_THUMBNAILS_VERSION = 3
+
+
+def is_video(path: str) -> bool:
+  return extension(path) in VIDEO_EXTENSIONS
+
+
+def version_of(*paths: str) -> int:
+  """The version of the thumbnails of a file, or of a folder's files"""
+  return VIDEO_THUMBNAILS_VERSION if any(map(is_video, paths)) else THUMBNAILS_VERSION
+
 
 # The key of PIL images' `info` where decoders give the input's full size, (width, height), as shown
 SIZE_INFO = 'qaboard_size'
@@ -118,7 +132,7 @@ def full_size_of(image) -> Optional[Tuple[int, int]]:
 
 
 def with_pillow(path: str, size: int):
-  if extension(path) in VIDEO_EXTENSIONS:
+  if is_video(path):
     return None
   from PIL import Image, ImageOps
   allow_big_images()
@@ -133,8 +147,33 @@ def with_pillow(path: str, size: int):
   return image
 
 
+# Files can say any shape of pixels: over this, or over MAX_PIXELS once applied, it's a mistake (or an attack), not a video
+MAX_PIXEL_RATIO = 10
+
+
+def video_shown(stream) -> Optional[Tuple[int, int, int]]:
+  """
+  (width, height, rotation) of a video's frames as browsers show them (`videoWidth`, `videoHeight`), from its header: annotations
+  are in these pixels. Pixels that aren't square make a frame wider or higher, never smaller, then it's turned by
+  `rotation` degrees counterclockwise, 0, 90, 180 or 270: phones film sideways, and write how to turn it.
+  """
+  width, height = stream.codec_context.width, stream.codec_context.height
+  if not width or not height:
+    return None
+  ratio = stream.sample_aspect_ratio
+  if ratio and ratio <= MAX_PIXEL_RATIO and ratio * MAX_PIXEL_RATIO >= 1:
+    square = (round(width * ratio), height) if ratio > 1 else (width, round(height / ratio))
+    if square[0] * square[1] <= MAX_PIXELS:
+      width, height = square
+  # a 3x3 matrix of 32-bit integers, [a b _ c d _ _ _ _]: a turn has either a and d, or b and c
+  matrix = (getattr(stream.codec_context, 'coded_side_data', None) or {}).get('display_matrix')
+  a, b = struct.unpack('=2i', matrix[:8]) if matrix else (1, 0)
+  rotation = {(1, 0): 0, (0, -1): 90, (-1, 0): 180, (0, 1): 270}.get(((a > 0) - (a < 0), (b > 0) - (b < 0)), 0)
+  return (height, width, rotation) if rotation in (90, 270) else (width, height, rotation)
+
+
 def with_av(path: str, size: int):
-  if extension(path) not in VIDEO_EXTENSIONS:
+  if not is_video(path):
     return None
   try:
     import av  # noqa: F401
@@ -142,11 +181,22 @@ def with_av(path: str, size: int):
     return None  # not installed: no decoder reads videos
   from .ffmpeg import open_media
   from qaboard.input_folders import interest
-  def image_of(frame):
-    image = frame.to_image()
-    image.info[SIZE_INFO] = (frame.width, frame.height)
-    return image
   with open_media(path) as container:
+    shown = video_shown(container.streams.video[0]) if container.streams.video else None
+    def image_of(frame):
+      image = frame.to_image()
+      if shown is None:
+        return image
+      width, height, rotation = shown
+      as_saved = (height, width) if rotation in (90, 270) else (width, height)
+      if image.size != as_saved:
+        # straight to the thumbnail's size: with square pixels, the full size can be 10 times the decoded frame
+        scale = min(1, size / max(as_saved))
+        image = image.resize((max(1, round(as_saved[0] * scale)), max(1, round(as_saved[1] * scale))))
+      if rotation:
+        image = image.rotate(rotation, expand=True)
+      image.info[SIZE_INFO] = (width, height)
+      return image
     first = next((image_of(frame) for frame in container.decode(video=0)), None)
     if first is None or not container.duration:
       return first
@@ -167,18 +217,88 @@ def image_size(path: str) -> Optional[Tuple[int, int]]:
   None when neither reads it (e.g. raw formats only a site decoder reads: their size comes with their thumbnail).
   """
   try:
-    if extension(path) in VIDEO_EXTENSIONS:
+    if is_video(path):
       from .ffmpeg import open_media
       with open_media(path) as container:
-        stream = container.streams.video[0]
-        width, height = stream.codec_context.width, stream.codec_context.height
-        return (width, height) if width and height else None
+        shown = video_shown(container.streams.video[0])
+        return shown[:2] if shown else None
     from PIL import Image
     allow_big_images()
     with Image.open(path) as image:
       return oriented_size(image)
   except Exception:
     return None
+
+
+# Where PNGs written with their EXIF after the pixels have it: near the end
+PNG_TAIL_BYTES = 256 * 1024
+
+
+@lru_cache(maxsize=4096)
+def _is_upright(path: str, mtime_ns: int) -> bool:
+  from PIL import Image
+  allow_big_images()
+  try:
+    with Image.open(path) as image:
+      # CMYK: the image server doesn't convert their colors like browsers do
+      if image.mode == 'CMYK':
+        return False
+      # Not image.getexif(): for PNGs without EXIF in their header it decodes the whole file, to look after the pixels
+      if Image.Image.getexif(image).get(0x0112, 1) != 1:
+        return False
+      if image.format != 'PNG':
+        return True
+    with open(path, 'rb') as file:
+      file.seek(max(0, os.stat(path).st_size - PNG_TAIL_BYTES))
+      return b'eXIf' not in file.read()
+  except Exception:
+    return False
+
+
+def is_upright(path: str) -> bool:
+  """
+  Whether the image's pixels are stored as browsers show them: no EXIF orientation. Read from its header, without
+  decoding it. The image server's tiles are only right for those: Cantaloupe 5.0.8 ignores the mirrored orientations
+  (2, 4, 5, 7) and those of PNGs, and refuses the tiles outside the unrotated image when it's on its side (6, 8).
+  """
+  try:
+    return _is_upright(path, os.stat(path).st_mtime_ns)
+  except OSError:
+    return False
+
+
+TIFF_EXTENSIONS = {'.tif', '.tiff'}
+# What Cantaloupe 5.0.8 shows right, tried on each. It answers 200 for the others, with something else: nothing for zstd and
+# LZMA, noise for 32-bit integers, wrong colors for CMYK and Lab, white over 1 for floats (e.g. depth in meters)
+TIFF_PHOTOMETRICS = {0, 1, 2, 3, 6}  # white or black is zero, RGB, palette, YCbCr
+TIFF_COMPRESSIONS = {1, 2, 3, 4, 5, 7, 8, 32773, 32946}  # none, CCITT, LZW, JPEG, deflate, PackBits, deflate's older number
+UNSIGNED = 1
+
+
+@lru_cache(maxsize=4096)
+def _is_plain_tiff(path: str, mtime_ns: int) -> bool:
+  import tifffile
+  try:
+    with tifffile.TiffFile(path) as tiff:
+      page: Any = tiff.pages.first
+      bits = page.bitspersample if isinstance(page.bitspersample, tuple) else (page.bitspersample,)
+      orientation = page.tags.get(274)
+      return ((orientation is None or orientation.value == 1) and page.photometric in TIFF_PHOTOMETRICS
+              and page.compression in TIFF_COMPRESSIONS and page.sampleformat == UNSIGNED
+              and max(bits) <= 16 and page.samplesperpixel in (1, 3, 4))
+  except Exception:
+    return False
+
+
+def is_plain_tiff(path: str) -> bool:
+  """
+  Whether the image server shows the TIFF as it is, all its pixels the right way up (is_upright, for a format browsers don't
+  decode). Read from its header.
+  """
+  try:
+    return _is_plain_tiff(path, os.stat(path).st_mtime_ns)
+  except OSError:
+    return False
 
 
 def decoders() -> List[Tuple[str, Callable]]:
@@ -302,7 +422,7 @@ class DiskCache:
   def key(self, path: str, mtime_ns: int, size: int) -> Path:
     # a new decoder (a site's, installed later) may read what none did: it's another key
     decoders_installed = ",".join(name for name, _ in site_decoders())
-    digest = hashlib.sha1(f"{THUMBNAILS_VERSION}|{decoders_installed}|{path}|{mtime_ns}|{size}".encode()).hexdigest()
+    digest = hashlib.sha1(f"{version_of(path)}|{decoders_installed}|{path}|{mtime_ns}|{size}".encode()).hexdigest()
     return self.root / digest[:2] / f"{digest}.jpg"
 
   def get(self, file: Path):

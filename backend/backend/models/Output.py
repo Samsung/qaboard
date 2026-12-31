@@ -95,8 +95,8 @@ def serialize_output(columns, test_input, batch_dir):
   test_input_database, test_input_path, test_input_metadata = test_input
   return {
     **{c: columns[c] for c in SERIALIZED_COLUMNS},
-    # the input's public id (null until the public_ids job gave it one): the web app asks for its facts
-    # (GET /inputs/<id>/facts) and opens it in the Inputs page. Not its integer id: servers that hide them would look
+    # the input's public id (null until the public_ids job gave it one): the web app asks for its annotations
+    # (GET /inputs/<id>/annotations) and opens it in the Inputs page. Not its integer id: servers that hide them would look
     # up the public id of each run's input (backend/integer_ids.py), and the history page has 25k runs.
     'test_input_public_id': columns.get('test_input_public_id'),
     'created_date': columns['created_date'].isoformat(),

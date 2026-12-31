@@ -1,8 +1,8 @@
 """
-What projects' `params(context)` describe for the tuning form (`qa batch --params`), kept in Redis for every worker.
+What projects' `params(context)` describe for the tuning form (`qa batch --list-params`), kept in Redis for every worker.
 
 Asking runs the project's own code, which takes minutes where it builds something first. So an answer is kept under
-everything it depends on (api/tuning_params.py `question_of`): when any of it changes it's another question, and
+everything it depends on (api/tuning_params.py `get_params`): when any of it changes it's another question, and
 nothing has to be invalidated here. Failures are kept too, for a moment: whoever waits for the same answer gets it.
 
 One request at a time computes an answer (`computing`), and agents compute those of their projects (params_agents.py):
@@ -28,8 +28,10 @@ from . import cache_values, hybrid_cache
 logger = logging.getLogger(__name__)
 
 ANSWER, LOCK, NO_HOOK = 'params:answer:{}', 'params:lock:{}', 'params:no-hook:{}:{}'
-# what an answer depends on is in its key: this only bounds how long those nobody asks for stay
-KEEP_SECONDS = 7 * 24 * 3600
+# most of what an answer depends on is in its key. Not all: files the hook reads elsewhere, inputs that appeared
+KEEP_SECONDS = 24 * 3600
+# in the key: change it when the same question gets another answer from this version of the server
+FORMAT = 2
 # failures, and answers that may change soon (`is_final`): long enough for those who wait for them to read them
 KEEP_BRIEFLY_SECONDS = 30
 # How long a request may take: uWSGI kills it after 300 s (uwsgi.ini `harakiri`), and nginx gives up then too. The
@@ -76,12 +78,10 @@ def key_of(question: dict) -> Optional[str]:
 
 def is_final(answer: dict) -> bool:
   """
-  Whether an answer stays true. Not when a batch lists no test (its inputs aren't there yet) or the hook raised: kept
-  for a week, "this batch has no tests" would outlive its reason.
+  Whether an answer stays true. Not when the entrypoint has a hook but importing it gave none, when a batch lists no test (its inputs aren't there yet) or the hook raised: kept
+  for a day, "this batch has no tests" would outlive its reason.
   """
-  if not answer["available"]:
-    return True
-  return bool(answer["configurations"]) and all(c["tests"] and not c.get("error") for c in answer["configurations"])
+  return answer["available"] and bool(answer["configurations"]) and all(c["tests"] and not c.get("error") for c in answer["configurations"])
 
 
 def keep(key: Optional[str], answer: dict, computed_at: str) -> None:
@@ -100,10 +100,20 @@ def kept(key: Optional[str]) -> Optional[dict]:
   return load(ANSWER.format(key)) if key is not None else None
 
 
+def forget(key: Optional[str]) -> None:
+  """Someone wants the project asked again"""
+  if key is not None:
+    in_redis(lambda client: client.delete(ANSWER.format(key)))
+
+
 # On an agent's machine only: here, reading the entrypoint says it (params_contract.has_params_hook)
 def remember_no_hook(project_id: str, hexsha: str) -> None:
   """The commit describes no parameters: its other batches don't need to ask an agent"""
   save(NO_HOOK.format(project_id, hexsha), True, KEEP_SECONDS)
+
+
+def forget_no_hook(project_id: str, hexsha: str) -> None:
+  in_redis(lambda client: client.delete(NO_HOOK.format(project_id, hexsha)))
 
 
 def has_no_hook(project_id: str, hexsha: str) -> bool:
@@ -122,13 +132,12 @@ def computing(key: Optional[str]):
   lock = None
   try:
     if key is not None:
-      lock = in_redis(lambda client: client.lock(LOCK.format(key), timeout=COMPUTE_SECONDS + 30, thread_local=False))
+      found = in_redis(lambda client: client.lock(LOCK.format(key), timeout=COMPUTE_SECONDS + 30, thread_local=False))
       # (None: Redis is down, everyone computes)
-      acquire = lock.acquire if lock is not None else None
-      if acquire is not None and in_redis(lambda _: acquire(blocking=False), default=None) is False:
-        lock = None
+      if found is not None and in_redis(lambda _: found.acquire(blocking=False), default=None) is False:
         yield False
         return
+      lock = found
     yield True
   finally:
     if lock is not None:

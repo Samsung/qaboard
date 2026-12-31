@@ -134,9 +134,10 @@ different readers.
   can write, or tags living in the project that added them with other projects' views including it. The first is
   simpler to explain and risks a mess of spellings; the second keeps ownership and needs views to be configured.
   Start with the first only if someone will curate the vocabulary.
-- **Metadata and annotations are one store.** A metadata key is an annotation of the whole input; a box is an
-  annotation with a region. One table of facts `(set, input, region?, key/label, value, author, time)`, one filter
-  engine, one permission model. Today's `data.metadata` becomes base plus each project's default set.
+- **Metadata and annotations are two stores** (decided in December 2026; this plan first had one). Metadata is a property
+  of the input; annotations are what people and tools say on top of it, with labels, a region and an author
+  (`docs/design/annotations.md`). The sets and views of this section are about metadata. If they are built, today's
+  `data.metadata` becomes base plus each project's default set.
 
 ### Challenges we know about
 1. **Splitting today's metadata**: which existing keys are base and which are a project's? Runs' `metadata()`
@@ -215,8 +216,7 @@ Design it with tuning sessions' lineage (`docs/rfcs/enterprise-roadmap.md`, "Dat
 ## Next
 1. **RFC: sets and views** (the section above made precise: schema, how runs' metadata moves, the filter SQL,
    the default view). The decision that everything else waits for.
-2. Then, in the order users ask: regions and `item.region`; tags, a box and a note in the viewer; a COCO importer
-   and the first hosted tool; lineage edges; `qa collections export`.
+2. Then, in the order users ask: regions and `item.region`; tags, a box and a note in the viewer; the first hosted tool (COCO files are imported since: `qa annotations import`); lineage edges; `qa collections export`.
 3. Small and independent: `qa collections create/save`, the web app's facets on `only`, who registered an input.
 
 Not planned: receiving or moving users' files, caches of derived data, a labeling editor, virtual filesystems,

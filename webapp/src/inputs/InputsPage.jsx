@@ -8,7 +8,7 @@
 //   &ask=<text> or &similar=<input id>: smart search, the inputs that match ranked by what they show (servers with an
 //   embeddings service: `smart_search` in /api/v1/config, backend/embeddings.py; and on for the project: `smart_search` in
 //   the inputs' answer, Admin → Settings → Smart search)
-//   &fact_set=<id>&label=<label>&has_facts=1: by their annotations, in sets (docs/rfcs/input-facts.md)
+//   &annotation_set=<id>&label=<label>&has_annotations=1: by their annotations, in sets (docs/rfcs/input-annotations.md)
 // Users see full paths (database/path joined): the folders start at the deepest one every input is in.
 //   &add_to=<collection id>: users came from a collection to add inputs to it
 // Selecting: by hand in the grid, "Select all loaded", or "Select all N matching" (the ids of every match, up to what a
@@ -21,7 +21,7 @@ import {
   PopoverNext, Switch, Tag, Tooltip,
 } from "@blueprintjs/core";
 
-import { Link } from "../routing/router";
+import { Link, history } from "../routing/router";
 import { useSelected, updateSelected } from "../routing/selection";
 import { useUrlText } from "../hooks/useUrlText";
 import { useSiteConfig, useSharedPaths } from "../hooks/server";
@@ -31,9 +31,10 @@ import { usePageTitle, join_title, project_name } from "../routing/pageTitle";
 import {
   inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults_of, inputs_sorts, folder_from, foldersQuery, folder_children, in_folder,
   meta_sort, parse_meta_sort, sort_label, facetsQuery,
-  database_label, input_name, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
+  database_label, input_name, annotation_sets_path, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
   max_collection_inputs, selection_provenance, stringify_meta, describe_meta, is_smart, looks_like_path,
 } from "./api";
+import { annotationGroupsQuery } from "./annotations";
 import { Metadata } from "./Metadata";
 import { Dates } from "./Dates";
 import { date_kinds, describe_days } from "./dates";
@@ -43,6 +44,7 @@ import { usePagedInputs } from "./usePaged";
 import { InputGrid } from "./InputGrid";
 import { CopyPathButtons } from "./CopyPaths";
 import { InputViewer } from "./InputViewer";
+import { usePreloadedViewer } from "./preload";
 import { input_address, no_input } from "./address";
 import { usePicked } from "./picked";
 import { PickedRegions } from "./PickedRegions";
@@ -429,8 +431,8 @@ const input_badges = input => {
   const badges = [annotations_badge(input), missing_badge(input)].filter(Boolean);
   return badges.length ? <>{badges.map((badge, i) => <span key={i} style={{ marginLeft: i ? 4 : 0 }}>{badge}</span>)}</> : null;
 };
-export const annotations_badge = input => input?.facts > 0
-  ? <Tag round intent={Intent.PRIMARY} icon="draw" title={`${plural_number(input.facts, 'annotation')} in the sets shown`}>{input.facts.toLocaleString('en')}</Tag>
+export const annotations_badge = input => input?.annotations > 0
+  ? <Tag round intent={Intent.PRIMARY} icon="draw" title={`${plural_number(input.annotations, 'annotation')} in the sets shown`}>{input.annotations.toLocaleString('en')}</Tag>
   : null;
 
 // Where the inputs are: a tree of the folders of their full paths, from the folder every input is in. The arrow opens a
@@ -525,23 +527,23 @@ const FacetRow = ({ name, count, pressed, onClick, icon, title }) => <li>
   </button>
 </li>;
 
-const AnnotationFacets = ({ filters, setFilters, sets, labels }) => {
-  const active = !!(filters.fact_set || filters.label || filters.has_facts);
+const AnnotationFacets = ({ project, filters, setFilters, sets, labels, set_name }) => {
+  const active = !!(filters.annotation_set || filters.label || filters.has_annotations);
   if (!active && sets.length === 0 && labels.length === 0) return null;
   // sets by their public id (their integer id in older links)
   const key = s => String(s.public_id ?? s.id);
-  const is_filtered = s => filters.fact_set === key(s) || filters.fact_set === String(s.id);
+  const is_filtered = s => filters.annotation_set === key(s) || filters.annotation_set === String(s.id);
   const set_listed = sets.some(is_filtered);
   const label_listed = labels.some(l => l.label === filters.label);
   return <section aria-label="Annotations" className="qa-annotation-facet">
-    <h2 className={`qa-facet-title ${Classes.TEXT_MUTED}`}>Annotations</h2>
+    <h2 className={`qa-facet-title ${Classes.TEXT_MUTED}`}>Annotations <Link to={annotation_sets_path(project)} style={{ float: 'right', fontWeight: 400, textTransform: 'none', letterSpacing: 0 }} title="Whose each set is, who sees it, rename it, archive it">Manage sets</Link></h2>
     <ul className="qa-facet-list">
       <FacetRow
         icon="draw"
         name="With annotations"
-        pressed={filters.has_facts}
+        pressed={filters.has_annotations}
         title="Inputs with annotations in the sets shown"
-        onClick={() => setFilters({ has_facts: filters.has_facts ? '' : '1' })}
+        onClick={() => setFilters({ has_annotations: filters.has_annotations ? '' : '1' })}
       />
       {sets.map(s => <FacetRow
         key={key(s)}
@@ -550,9 +552,9 @@ const AnnotationFacets = ({ filters, setFilters, sets, labels }) => {
         title={`Inputs with annotations in the set ${s.name}`}
         count={s.count}
         pressed={is_filtered(s)}
-        onClick={() => setFilters({ fact_set: is_filtered(s) ? '' : key(s) })}
+        onClick={() => setFilters({ annotation_set: is_filtered(s) ? '' : key(s) })}
       />)}
-      {filters.fact_set && !set_listed && <FacetRow icon="folder-close" name={`Set ${filters.fact_set}`} pressed onClick={() => setFilters({ fact_set: '' })}/>}
+      {filters.annotation_set && !set_listed && <FacetRow icon="folder-close" name={set_name} pressed onClick={() => setFilters({ annotation_set: '' })}/>}
     </ul>
     {(labels.length > 0 || filters.label) && <>
       <h3 className={`qa-facet-title ${Classes.TEXT_MUTED}`} style={{ marginTop: 8, fontSize: 11 }}>Labels</h3>
@@ -573,6 +575,25 @@ const AnnotationFacets = ({ filters, setFilters, sets, labels }) => {
 };
 
 
+// Nothing has the text typed in its path, but annotations have it as their label: people search for what they see too
+const max_labels_offered = 3;
+const useLabelsNamed = (project, filters, enabled) => {
+  const typed = filters.q.trim().toLowerCase();
+  // the labels of what the other filters match
+  const { data } = useQuery({ ...facetsQuery(project, { ...filters, q: '' }), enabled: enabled && !!project && !!typed });
+  const found = !enabled || !typed ? [] : (data?.labels ?? []).filter(({ label }) => label.toLowerCase().includes(typed));
+  // the very label first, then the most frequent
+  return found.sort((a, b) => (b.label.toLowerCase() === typed) - (a.label.toLowerCase() === typed)).slice(0, max_labels_offered);
+};
+
+
+// The regions ticked in the viewer, once it's closed. Apart from the page: they change with each region people draw in it
+const TickedRegions = ({ project }) => {
+  const ticks = usePicked(project);
+  if (ticks.picked.length === 0) return null;
+  return <SelectionBar className={Classes.DARK}><PickedRegions project={project} ticks={ticks} style={{ display: 'contents' }}/></SelectionBar>;
+};
+
 const InputsPage = () => {
   const { project, query } = useSelected();
   const { docs_root, smart_search: smart_on_server } = useSiteConfig();
@@ -582,7 +603,7 @@ const InputsPage = () => {
   const filters = inputs_filters_from_query(query, { shared_paths });
   const setFilters = (changes, { replace = false } = {}) => updateSelected(changes, {
     replace,
-    defaults: { ...inputs_defaults_of({ shared_paths }), meta: '', live: '1', ...no_input, ask: '', similar: '', has_facts: '' },
+    defaults: { ...inputs_defaults_of({ shared_paths }), meta: '', live: '1', ...no_input, ask: '', similar: '', has_annotations: '' },
   });
   const setMissing = missing => setFilters({ missing });
   const setUnreachable = unreachable => setFilters({ unreachable });
@@ -628,9 +649,14 @@ const InputsPage = () => {
   // the folder shown: the server's, deeper than the filter when it skipped single folders
   const location = counted?.location ?? filters.folder;
   // the annotation facets come with the metadata's (facets=metadata)
-  const fact_sets = facets.data?.fact_sets ?? [];
+  const annotation_sets = facets.data?.annotation_sets ?? [];
   const labels = facets.data?.labels ?? [];
-  const fact_set_name = fact_sets.find(s => String(s.id) === filters.fact_set || s.public_id === filters.fact_set)?.name;
+  const filtered_set = sets => sets?.find(s => String(s.id) === filters.annotation_set || s.public_id === filters.annotation_set)?.name;
+  // not in the facets when no input matches, or when it's archived
+  const facet_set_name = filtered_set(annotation_sets);
+  const { data: all_sets, isPending: naming_set } = useQuery({ ...annotationGroupsQuery(project, { archived: true }), enabled: !!project && !!filters.annotation_set && !facets.isPending && !facet_set_name });
+  const annotation_set_name = facet_set_name ?? filtered_set(all_sets?.groups);
+  const set_name = annotation_set_name ?? (naming_set ? 'a set' : "a set you don't see");
   const collections = useCollections(project);
 
   const [selection, setSelection] = useState(empty_selection);
@@ -642,7 +668,7 @@ const InputsPage = () => {
   const key = filters_key(filters);
   const current_key = useRef(key);
   useEffect(() => { current_key.current = key; }, [key]);
-  const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, recorded: filters.recorded, modified: filters.modified, live: filters.live, missing: filters.missing, unreachable: filters.unreachable, origin: filters.origin, fact_set: filters.fact_set, fact_set_name, label: filters.label, has_facts: filters.has_facts, ask: filters.ask, similar: filters.similar } };
+  const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, recorded: filters.recorded, modified: filters.modified, live: filters.live, missing: filters.missing, unreachable: filters.unreachable, origin: filters.origin, annotation_set: filters.annotation_set, annotation_set_name, label: filters.label, has_annotations: filters.has_annotations, ask: filters.ask, similar: filters.similar } };
   const all_loaded = !!counted && !isPending && !isPlaceholderData && count > 0 && items.length >= count;
   // A selection of every input the filters match, whichever way users made it (Ctrl+A when all are loaded): says so
   const changeSelection = next => {
@@ -687,7 +713,6 @@ const InputsPage = () => {
   // the viewer: ?input=<path>
   const opened = useOpenedInput({ project, query, items, write: setFilters });
   const viewed_index = opened.index;
-  const ticks = usePicked(project);
   // annotated in the viewer: new sets and labels are in the filters once it's closed
   const queryClient = useQueryClient();
   const viewer_open = opened.is_open;
@@ -695,23 +720,20 @@ const InputsPage = () => {
     if (!viewer_open) queryClient.refetchQueries({ queryKey: ['inputs', project], type: 'active', predicate: query => query.state.isInvalidated });
   }, [viewer_open, project, queryClient]);
   usePageTitle(join_title(opened.input && input_name(opened.input), 'Inputs', project_name(project)));
+  const preload = usePreloadedViewer(project, count > 0);
   const openViewer = index => {
     const input = item_at(index);
     if (input) setFilters(input_address(input), { replace: true });
   };
-  const closeViewer = () => {
-    setFilters(no_input, { replace: true });
-    // back to where users were in the grid
-    requestAnimationFrame(() => document.querySelector(`[role="gridcell"][data-index="${viewed_index}"]`)?.focus());
-  };
+  const closeViewer = () => setFilters(no_input, { replace: true });
 
   const meta_filters = Object.entries(filters.meta);
   // the metadata keys to sort by: those that tell inputs apart
   const sorted_by = parse_meta_sort(filters.sort)?.key;
   const sort_keys = [...new Set([...metadata.filter(f => f.distinct > 1).map(f => f.key).sort((a, b) => a.localeCompare(b)), ...(sorted_by ? [sorted_by] : [])])];
-  const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length || filters.recorded || filters.modified || filters.missing === 'only' || filters.unreachable === 'only' || filters.origin || filters.fact_set || filters.label || filters.has_facts || smart);
+  const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length || filters.recorded || filters.modified || filters.missing === 'only' || filters.unreachable === 'only' || filters.origin || filters.annotation_set || filters.label || filters.has_annotations || smart);
   const clearFilters = () => setFilters({
-    q: '', folder: '', database: '', meta: '', recorded: '', modified: '', origin: '', fact_set: '', label: '', has_facts: '', ask: '', similar: '',
+    q: '', folder: '', database: '', meta: '', recorded: '', modified: '', origin: '', annotation_set: '', label: '', has_annotations: '', ask: '', similar: '',
     missing: filters.missing === 'only' ? 'hide' : filters.missing,
     unreachable: filters.unreachable === 'only' ? 'hide' : filters.unreachable,
   });
@@ -725,9 +747,13 @@ const InputsPage = () => {
   const check = useCheckFiles(project, filters);
   // on the tiles: where the input is, from the folder shown
   const tile_meta = input => [middle(folder_from(full_path(input), location), 36), default_input_meta(input, { folder: false })].filter(Boolean).join(' · ');
+  const labels_named = useLabelsNamed(project, filters, !isPending && !error && count === 0);
+  // people came from a run (runInput.js): where to go back once they annotated its input. The address is written anew as inputs open: not from it
+  const [from_run] = useState(() => history.location.state?.from_run);
   const show_guide = !guide_hidden && !collections.isPending && collections.list.length === 0 && count > 0;
 
   return <Page>
+    {!!from_run && <Link data-after-viewer="" to={from_run} style={{ alignSelf: 'flex-start' }}><Icon icon="arrow-left"/> Back to the run</Link>}
     <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
       <div style={{ flex: '1 1 420px', minWidth: 0 }}>
         <h1 className={Classes.HEADING}>Inputs</h1>
@@ -776,7 +802,7 @@ const InputsPage = () => {
         <Folders project={project} filters={filters} setFilters={setFilters}/>
         <Dates dates={facets.data?.dates} filters={filters} setFilters={setFilters}/>
         <Metadata metadata={metadata} project={project} filters={filters} setFilters={setFilters} loading={facets.isPending} docs_root={docs_root}/>
-        <AnnotationFacets filters={filters} setFilters={setFilters} sets={fact_sets} labels={labels}/>
+        <AnnotationFacets project={project} filters={filters} setFilters={setFilters} sets={annotation_sets} labels={labels} set_name={set_name}/>
       </aside>
 
       <div className="qa-inputs-main">
@@ -824,9 +850,9 @@ const InputsPage = () => {
           {smart && <SmartNote smart={counted?.smart}/>}
           {filters.folder && <Tag minimal icon="folder-close" onRemove={() => setFilters({ folder: '' })} title={`In ${filters.folder}`}>{middle(filters.folder, 40)}</Tag>}
           {filters.database && <Tag minimal icon="database" onRemove={() => setFilters({ database: '' })} title={filters.database}>{database_label(filters.database)}</Tag>}
-          {filters.fact_set && <Tag minimal icon="draw" onRemove={() => setFilters({ fact_set: '' })} title="Inputs with annotations in this set">{fact_set_name ?? `set #${filters.fact_set}`}</Tag>}
+          {filters.annotation_set && <Tag minimal icon="draw" onRemove={() => setFilters({ annotation_set: '' })} title="Inputs with annotations in this set">{set_name}</Tag>}
           {filters.label && <Tag minimal icon="tag" onRemove={() => setFilters({ label: '' })} title="Inputs with an annotation with this label">{filters.label}</Tag>}
-          {filters.has_facts && <Tag minimal icon="draw" onRemove={() => setFilters({ has_facts: '' })} title="Inputs with annotations in the sets shown">with annotations</Tag>}
+          {filters.has_annotations && <Tag minimal icon="draw" onRemove={() => setFilters({ has_annotations: '' })} title="Inputs with annotations in the sets shown">with annotations</Tag>}
           {meta_filters.map(([key, filter]) => <Tag key={key} minimal icon="tag" onRemove={() => setFilters({ meta: stringify_meta({ ...filters.meta, [key]: [] }) })} title={describe_meta(key, filter)}>{describe_meta(key, filter)}</Tag>)}
           {date_kinds.filter(({ kind }) => filters[kind]).map(({ kind, words }) => <Tag key={kind} minimal icon="calendar" onRemove={() => setFilters({ [kind]: '' })}>{words} {describe_days(filters[kind])}</Tag>)}
           {filters.missing === 'only' && <Tag minimal icon="search" intent={Intent.WARNING} onRemove={() => setMissing('hide')} title="Only the inputs whose file the server found missing">file missing</Tag>}
@@ -875,10 +901,11 @@ const InputsPage = () => {
         {error ? <ViewError error={error} refetch={refetch} what="the inputs"/> : !isPending && count === 0 ? (filtered || filters.live === false || hidden_count > 0
           ? <NonIdealState
               icon="search"
-              title="No inputs match"
+              title={labels_named.length > 0 ? <>No path has “{filters.q.trim()}”</> : 'No inputs match'}
               // the filters are the tags above, and what's hidden the buttons below: no sentence that lists them again
-              description={smart && counted?.smart ? <>None of the {plural_number(counted.smart.matches, 'matching input')} is indexed for smart search yet: the server indexes inputs in the background.</> : filtered ? 'Try fewer filters.' : hidden_count > 0 ? 'Every input is hidden.' : undefined}
+              description={smart && counted?.smart ? <>None of the {plural_number(counted.smart.matches, 'matching input')} is indexed for smart search yet: the server indexes inputs in the background.</> : labels_named.length > 0 ? 'Annotations have it as their label.' : filtered ? 'Try fewer filters.' : hidden_count > 0 ? 'Every input is hidden.' : undefined}
               action={<div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                {labels_named.map(({ label }) => <Button key={label} icon="tag" intent={Intent.PRIMARY} text={`Show the inputs labeled ${label}`} onClick={() => setFilters({ q: '', label })}/>)}
                 {filtered && <Button icon="filter-remove" text="Clear the filters" onClick={clearFilters}/>}
                 {filters.live && <Button text="Show inputs whose runs were deleted" onClick={() => setLive(false)}/>}
                 {filters.missing === 'hide' && missing_count > 0 && <Button text={`Show the ${missing_count.toLocaleString('en')} whose file is missing`} onClick={() => setMissing('show')}/>}
@@ -912,6 +939,7 @@ const InputsPage = () => {
               selection={selection}
               onSelectionChange={changeSelection}
               onOpen={openViewer}
+              onHover={preload}
               meta={tile_meta}
               badge={input_badges}
               onCheckFiles={check.running || !shared_paths ? undefined : check.start}
@@ -938,7 +966,7 @@ const InputsPage = () => {
               </>}
         </SelectionBar>}
         {/* ticked in the viewer: they stay when it's closed */}
-        {!opened.is_open && ticks.picked.length > 0 && <SelectionBar className={Classes.DARK}><PickedRegions project={project} ticks={ticks} style={{ display: 'contents' }}/></SelectionBar>}
+        {!opened.is_open && <TickedRegions project={project}/>}
       </div>
     </Layout>
 

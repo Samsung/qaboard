@@ -36,6 +36,12 @@ export interface ImageDescriptor {
   name?: string;
   /** A link to the original file, offered in the copy menu */
   href?: string;
+  /**
+   * A small version of the image, e.g. its thumbnail, shown in its place until its pixels are there. larger: another one,
+   * asked for when the image takes more than a moment. width, height: the image's own, when they're known: the viewer
+   * then has its proportions from the start
+   */
+  placeholder?: { url: string; larger?: string; width?: number; height?: number };
   /** With more than two images: false when users can't make it the baseline by clicking its name */
   canAnchor?: boolean;
   /**
@@ -239,6 +245,8 @@ export interface EditableRegion extends Region {
   id: string | number;
   /** Shown, and selectable, without handles: users can't move or resize it */
   readOnly?: boolean;
+  /** Picked with others, e.g. to delete or label them together (see `onRegionToggle`): marked on the image */
+  ticked?: boolean;
 }
 
 /** A rectangle drawn by users, in the pixels of the image shown, whose size it says */
@@ -547,6 +555,8 @@ export interface ImageViewerProps {
   onLayersReset?: () => void;
   /** What the menu calls it. Default: "Back to the default" */
   layersResetText?: string;
+  /** What the layers' button says, e.g. "3 sets of annotations". Default: how many show, "Layers 1/3" */
+  layersText?: string;
   /** The labels and scores hidden, controlled with onLayerFiltersChange, or not */
   layerFilters?: LayerFilters;
   defaultLayerFilters?: LayerFilters;
@@ -555,37 +565,73 @@ export interface ImageViewerProps {
   regionActions?: RegionAction[];
 
   /**
-   * Editable regions (opt-in), on the first image: users select one with a click, move it by dragging, resize it by its
-   * 8 handles, move it with the arrows (Shift: 10 pixels), delete it with Delete, unselect it with Esc. Read-only ones
-   * show without handles. The viewer doesn't keep them: update them from the callbacks.
+   * Editable regions (opt-in), on the first image: users select one with a click (again: the next one under it), move it by dragging,
+   * resize it by its handles or sides, move it with the arrows (Shift: 10 pixels), delete it with Delete, unselect it with Esc.
+   * Read-only ones show without handles. The viewer doesn't keep them: update them from the callbacks.
    */
   editableRegions?: EditableRegion[];
   /** The id of the selected editable region (null: none), controlled with onRegionSelect, or not */
   selectedRegion?: string | number | null;
   defaultSelectedRegion?: string | number | null;
   onRegionSelect?: (id: string | number | null) => void;
+  /** The region your app points at, e.g. the row under the mouse in a list: it's highlighted on the image */
+  hoveredRegion?: string | number | null;
+  /** The region under the mouse on the image (null: none) */
+  onRegionHover?: (id: string | number | null) => void;
   /**
-   * Whether users draw a rectangle by dragging on the image (r, or the Draw button, toggles it; Esc stops), controlled
-   * with onDrawingChange, or not. Needs onRegionCreate.
+   * Whether users draw a rectangle by dragging on the image, or with two clicks (r, or the Draw button, toggles it; Esc stops),
+   * controlled with onDrawingChange, or not. Needs onRegionCreate.
    */
   drawing?: boolean;
   defaultDrawing?: boolean;
   onDrawingChange?: (drawing: boolean) => void;
   /** Drawing goes on after a rectangle. Default: false, it stops */
   keepDrawing?: boolean;
-  /** A rectangle drawn, in the pixels of the image shown (whole, inside it). With it, the toolbar has a Draw button */
-  onRegionCreate?: (region: DrawnRegion) => void;
+  /** What the next rectangle will be: shown next to the pointer while drawing, and on what's drawn */
+  drawingLabel?: { text: string; color?: string } | null;
   /**
-   * A region moved or resized, in its own pixels (whole, inside its image): once users release it, or stop pressing
-   * the arrows for a moment
+   * A rectangle drawn, in the pixels of the image shown (whole, inside it). With it, the toolbar has a Draw button. Return the new region's id,
+   * if you know it: it's selected (you do it when you control `selectedRegion`), and the rectangle stays until `editableRegions` has it.
+   */
+  onRegionCreate?: (region: DrawnRegion) => string | number | null | void;
+  /**
+   * A region moved or resized, in its own pixels (whole, inside its image): once users release it, stop pressing the arrows for a
+   * moment or do something else
    */
   onRegionChange?: (id: string | number, rect: RegionRect, details: { reason: 'move' | 'resize' | 'nudge' }) => void;
   /** Users pressed Delete on the selected region */
   onRegionDelete?: (id: string | number) => void;
-  /** Users pressed Ctrl+Z (or Cmd+Z): undo the last change of the regions. A move with the arrows not reported yet comes first, with onRegionChange */
+  /** Ctrl+D, or Alt+drag: a copy of the region goes at `rect`, in the region's pixels. Select it if you control `selectedRegion` */
+  onRegionDuplicate?: (id: string | number, rect: RegionRect) => string | number | null | void;
+  /** Ctrl+C on the selected region. Not when text is selected: the browser copies it */
+  onRegionCopy?: (id: string | number) => void;
+  /** Ctrl+V. Return false when there's nothing to paste */
+  onRegionPaste?: () => boolean | void;
+  /** Shift+click on a region: tick it, or not (its `ticked`) */
+  onRegionToggle?: (id: string | number) => void;
+  /** Enter, or a double-click: users want to edit what's said of the region */
+  onRegionEdit?: (id: string | number) => void;
+  /** The keys 1 to 9: return true when you use it, e.g. to label the selected region. Else 1 to 4 pick the mode */
+  onRegionLabelKey?: (digit: number) => boolean;
+  /**
+   * What shows next to the selected region, e.g. its label or a field to edit it. Placed by the viewer: under the region, else above, beside,
+   * or in a corner; hidden during drags. Give a stable function: it's called again when it or the region changes. The content stays mounted when
+   * another region is selected, or when the region gets another id (what's typed isn't lost): give it a `key` to start afresh.
+   */
+  renderSelectedRegion?: (region: EditableRegion) => ReactNode;
+  /** Shows a region: zooms and pans to it. Give a new object to do it again */
+  focusRegion?: { id: string | number } | null;
+  /** Users pressed Ctrl+Z (or Cmd+Z), or the button: undo the last change of the regions. A move with the arrows not reported yet comes first, with onRegionChange */
   onUndo?: () => void;
+  /** Ctrl+Shift+Z, Ctrl+Y, or the button */
+  onRedo?: () => void;
+  /** Whether the buttons are enabled. Default: true */
+  canUndo?: boolean;
+  canRedo?: boolean;
   /** The size of the first image, once known and when it changes */
   onImageSize?: (size: { width: number; height: number }) => void;
+  /** Why the first image doesn't show, when it fails: e.g. to show another version of it */
+  onImageError?: (error: { message: string; url?: string; details?: string }) => void;
 
   /** The reference shows first (left, or in single mode), controlled with onSwappedChange, e.g. for every viewer of a page */
   swapped?: boolean;

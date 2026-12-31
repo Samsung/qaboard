@@ -135,6 +135,10 @@ class TestSchemas(unittest.TestCase):
       },
       'b': {'inputs': {'d.jpg': None, 'e.jpg': ['tuned']}, 'type': 'movie', 'globs': '*.mp4'},
       'c': {'inputs': 'folder/*.jpg', 'only': {'iso': '>=800'}},
+      'd': {'collections': 'night/hard-cases@2'},
+      'e': {'collections': ['night/hard-cases@2', {'name': 'hdr/regression', 'configurations': [{'gain': 2}], 'lsf': {'queue': 'long'}}], 'inputs': ['a.jpg']},
+      'f': {'inputs': ['a.jpg'], 'annotations': {'sets': 'labels/cars', 'labels': ['car', 'van']}, 'one_run_per': 'annotation'},
+      'g': {'inputs': ['a.jpg'], 'annotations': {'sets': ['noise/*']}},
       'aliases': {'nightly': ['a', 'b'], 'single': 'c'},
       'pipeline': {
         'type': 'pipeline',
@@ -155,6 +159,15 @@ class TestSchemas(unittest.TestCase):
       {'a': {'inpts': ['a.jpg']}},
       {'a': {'inputs': [1]}},
       {'a': {'matrix': {'size': 320}}},
+      {'a': {'collections': []}},
+      {'a': {'collections': [{'configurations': ['base']}]}},
+      {'a': {'collections': [{'name': 'night/hard-cases', 'database': '/data'}]}},
+      {'a': {'annotations': 'labels/cars'}},
+      {'a': {'annotations': {'set': 'labels/cars'}}},
+      {'a': {'annotations': {'sets': 'labels/cars', 'labels': []}}},
+      {'a': {'annotations': {}}},
+      {'a': {'annotations': {'labels': 'car'}}},
+      {'a': {'one_run_per': 'frame'}},
       {'a': {'runner': 'lfs'}},
       {'a': {'lsf': {'max_memmory': 1}}},
       {'a': ['a.jpg']},
@@ -166,6 +179,12 @@ class TestSchemas(unittest.TestCase):
     for value in invalid:
       with self.subTest(value):
         self.assertNotEqual(self.errors('batches.schema.json', value), [])
+
+  def test_collections_settings(self):
+    # those `qa batch` accepts (parse_collections)
+    from qaboard.iterators import COLLECTION_SETTINGS, _runner_names
+    as_mapping = self.schemas['batches.schema.json']['$defs']['collection']['anyOf'][1]
+    self.assertEqual(set(as_mapping['properties']), {'name', *COLLECTION_SETTINGS, *_runner_names()})
 
   def test_qaboard_config(self):
     self.assertEqual(self.errors('qaboard.schema.json', {

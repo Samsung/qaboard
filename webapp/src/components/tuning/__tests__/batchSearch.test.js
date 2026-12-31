@@ -42,5 +42,6 @@ describe('batchSearch', () => {
     expect(closest_name('cu', names)).toBe('ci');
     expect(closest_name('release', names)).toBeUndefined();
     expect(closest_name('ci', names)).toBeUndefined();
+    expect(closest_name('CI', names)).toBe('ci');
   });
 });

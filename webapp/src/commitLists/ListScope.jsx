@@ -3,9 +3,9 @@
 // The three choices are independent: picking one never changes another. The project page remembers them (prefs).
 // With ?user=alice (links from /~alice), whose is alice's: a third choice, until users pick another.
 // Searches look at all the commits: the choices are hidden meanwhile.
-import { useQuery } from "@tanstack/react-query";
-import { Classes, SegmentedControl, Switch, Tooltip } from "@blueprintjs/core";
-import styled from "styled-components";
+import { useIsFetching, useQuery } from "@tanstack/react-query";
+import { Classes, SegmentedControl, Spinner, Switch, Tooltip } from "@blueprintjs/core";
+import styled, { keyframes } from "styled-components";
 
 import { commitCountsQuery } from "../api/queries";
 import { updateSelected } from "../routing/selection";
@@ -18,20 +18,41 @@ import { useCommitListDensity, usePrefsStore } from "../stores/prefs";
 import { plural } from "../utils/plural";
 
 
+const appear = keyframes`from { opacity: 0; } to { opacity: 1; }`;
 const Toolbar = styled.div`
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
   margin-bottom: 12px;
-  .qa-scope-counts { margin-right: auto; }
+  .qa-scope-counts { margin-right: auto; position: relative; }
+  /* in the gap after the counts: it takes no room, nothing moves. Quick refreshes don't show it. */
+  .qa-scope-refreshing {
+    position: absolute;
+    left: calc(100% + 2px);
+    top: 50%;
+    margin-top: -6px;
+    animation: ${appear} 150ms 400ms both;
+  }
   .${Classes.CONTROL} { margin-bottom: 0; }
 `;
 
 
+// The list shows what we had from an earlier visit, or for other dates, while the server answers. The refreshes every
+// minute don't count: what they replace is recent.
+const old_after = 2 * 60 * 1000;
+const Refreshing = ({ project, is_placeholder }) => {
+  const nb_old = useIsFetching({
+    predicate: ({ queryKey: [resource, of_project], state }) => (resource === 'commits' || resource === 'batches') && of_project === project
+      && state.data !== undefined && Date.now() - state.dataUpdatedAt > old_after,
+  });
+  if (nb_old === 0 && !is_placeholder) return null;
+  return <Spinner className="qa-scope-refreshing" size={12} aria-label="Refreshing the list"/>;
+};
+
 // How many commits the list has in the dates picked. Switching to the other scope is the Yours / Everyone toggle's job.
-const Counts = ({ counts, scope, hide_ci, someone }) => {
-  if (typeof counts?.all !== 'number') return <span className={`qa-scope-counts ${Classes.TEXT_MUTED}`}>&nbsp;</span>;
+const Counts = ({ counts, scope, hide_ci, someone, children }) => {
+  if (typeof counts?.all !== 'number') return <span className={`qa-scope-counts ${Classes.TEXT_MUTED}`}>&nbsp;{children}</span>;
   const everyone = hide_ci ? counts.without_ci : counts.all;
   // servers from before mine_without_ci
   const mine = hide_ci ? counts.mine_without_ci ?? counts.mine : counts.mine;
@@ -39,6 +60,7 @@ const Counts = ({ counts, scope, hide_ci, someone }) => {
     {scope === 'mine' ? `${someone ? `${someone}'s` : 'Your'} ${plural(mine ?? 0, 'commit')}` : plural(everyone, 'commit')}
     {hide_ci && ' with batches outside the CI'}
     <span className={Classes.TEXT_MUTED}> in these dates</span>
+    {children}
   </span>;
 };
 
@@ -88,9 +110,10 @@ export const ListScopeToolbar = ({ list, branch, committer, view, children }) =>
       <span className="qa-scope-counts"/>
       {children}
     </Toolbar>;
+  const refreshing = <Refreshing project={project} is_placeholder={list.isPlaceholderData && list.commits.length > 0}/>;
   return <Toolbar>
     {view && <ProjectViews value={view} has_runs={has_runs} onView={onView}/>}
-    {counted ? <Counts counts={counts} scope={scope} hide_ci={hide_ci} someone={someone}/> : <span className="qa-scope-counts"/>}
+    {counted ? <Counts counts={counts} scope={scope} hide_ci={hide_ci} someone={someone}>{refreshing}</Counts> : <span className="qa-scope-counts">{refreshing}</span>}
     {show_scope && <SegmentedControl
       aria-label="Whose commits"
       size="small"

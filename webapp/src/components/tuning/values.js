@@ -2,7 +2,7 @@
 // When the project describes the parameter (its params() hook, params.js), the same function checks the value against
 // that description: {type, min, max, categories, shape, readonly}.
 
-import { is_number } from "../../utils/types";
+import { is_number } from '../../utils/types';
 
 const number_pattern = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
 export const is_number_text = text => number_pattern.test(String(text).trim());
@@ -23,9 +23,25 @@ const register_list = trimmed => {
  * refuses has an `error` too (check_value).
  */
 export const parse_value = (text, description = undefined) => {
-  const read = read_value(text);
+  const read = typed_value(text, description);
   if (read.error || !description) return read;
   return { value: read.value, error: check_value(read.value, description) };
+};
+
+/**
+ * parse_value without the project's checks: {value, error}. The description only says how to read what looks like a
+ * number: 2.0 is text for a String, and the option "2.0" of a Categorical.
+ */
+export const typed_value = (text, description = undefined) => {
+  const read = read_value(text);
+  const { type, categories, shape, mixed } = description ?? {};
+  // as Python writes them
+  if (type === 'Bool' && !mixed && !shape?.length && /^(True|False)$/.test(read.value)) return { value: read.value === 'True', error: null };
+  if (read.error || mixed || shape?.length || !['number', 'boolean'].includes(typeof read.value)) return read;
+  const trimmed = String(text).trim();
+  if (type === 'String') return { value: trimmed, error: null };
+  const option = type === 'Categorical' ? categories?.find(c => String(c) === trimmed) : undefined;
+  return option === undefined ? read : { value: option, error: null };
 };
 
 const read_value = text => {
@@ -50,6 +66,8 @@ const read_value = text => {
   return { value: trimmed, error: null };
 };
 
+const known_types = ['Integer', 'Real', 'Bool', 'String', 'Categorical'];
+
 const cells = (value, shape) => {
   if (shape.length === 0) return [value];
   if (!Array.isArray(value)) return null;
@@ -65,8 +83,10 @@ const cells = (value, shape) => {
  * shape, read-only parameters. Basic checks only: whether values go together is the project's code to say.
  */
 export const check_value = (value, description) => {
-  const { type, min, max, categories, shape, readonly } = description ?? {};
+  const { type, min, max, categories, shape, readonly, mixed } = description ?? {};
   if (readonly) return 'read-only: the project sets it';
+  // (a type for a later version of this page)
+  if (mixed || (type && !known_types.includes(type))) return null;
   if (shape?.length) {
     const flat = cells(value, shape);
     if (flat === null) return `${compact_json(value)} is not a ${shape.join('×')} matrix`;
@@ -82,7 +102,7 @@ export const check_value = (value, description) => {
   if (type === 'Bool' && typeof value !== 'boolean') return `${shown} is not true or false`;
   if (type === 'String' && typeof value !== 'string') return `${shown} is not text`;
   if (type === 'Categorical' && Array.isArray(categories) && !categories.some(c => c === value || String(c) === String(value)))
-    return `${shown} is not one of ${categories.join(', ')}`;
+    return `${shown} is not one of ${categories.length > 8 ? `the ${categories.length} options: ${categories.slice(0, 6).join(', ')}…` : categories.join(', ')}`;
   if (is_number(value) && is_number(min) && value < min) return `${shown} is below the minimum, ${min}`;
   if (is_number(value) && is_number(max) && value > max) return `${shown} is above the maximum, ${max}`;
   return null;

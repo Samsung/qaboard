@@ -32,8 +32,9 @@ from .base import (
 from .base import sign_test  # noqa: F401 (imported from here)
 from ..metric_directions import undeclared_definition
 from ..key_metrics import chosen_metrics, key_metrics, with_owners_definitions, with_key_metrics
-from ..matching import area_label, is_other_area, with_area, without_region
+from ..matching import area_label, is_comparable, is_other_area, with_area, without_region
 from ..metrics import DEFAULT_AGGREGATION, aggregation_of
+from ..run_annotations import NOT_COMPARED, change_words, kind_of_change
 from ..results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
 from ..targets import count_text, describe as describe_missed, missed_targets
 from ..tolerance import tolerance_of, within_tolerance
@@ -326,11 +327,11 @@ def misses_targets(run: Dict[str, Any]) -> bool:
 
 def missed_in_reference(test: Dict[str, Any]) -> Optional[bool]:
   """
-  Whether the reference's run misses the same targets, for the same reasons, None without one: like the web app
+  Whether the reference's run misses the same targets, for the same reasons, None without one or when it didn't get the same annotations: like the web app
   (`reference_misses` in webapp/src/selectors/attention.js).
   Runs from before servers saved it don't say: their values do, for the targets of metrics.
   """
-  if not test.get('reference_id'):
+  if not test.get('reference_id') or not is_comparable(test):
     return None
   reference = test.get('reference_missed') or []
   targets = {m['metric']: {**m, 'target_passfail': True} for m in test['missed'] if 'metric' in m}
@@ -384,7 +385,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   tested = len([m for m in order[:max_metrics] if infos[m].get('smaller_is_better') is not None]) or 1
   # failed runs are left out of the averages by the server, unless the project counts them. Older servers don't say, and count them
   counts_failed = data.get('count_failed_runs') is not False
-  counted = [t for t in tests if (counts_failed or not (t.get('is_failed') or t.get('reference_is_failed'))) and not is_other_area(t)]
+  counted = [t for t in tests if (counts_failed or not (t.get('is_failed') or t.get('reference_is_failed'))) and is_comparable(t)]
   rows: List[Dict[str, Any]] = []
   for name in order:
     info = infos[name]
@@ -467,7 +468,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
   missing = [t for t in tests if misses_targets(t)]
   definitions = {**metric_definitions(api.project(project)), **infos} if missing else {}
   misses_data: List[Dict[str, Any]] = [{'run_id': run_ref(t), 'test': test_name(t, index), 'missed': t['missed'], 'reason': describe_missed(t['missed'], definitions),
-                                        'reference_missed': missed_in_reference(t),
+                                        'reference_missed': missed_in_reference(t), **({} if is_comparable(t) else {'other_annotations': True}),
                                         'url': api.run_url(project, commit_id, selection.label, run_ref(t), ref_id, ref_label)} for t in missing[:MAX_ITEMS]]
   new_misses = [t for t in missing if missed_in_reference(t) is False]
   unmatched = [t for t in tests if not t.get('reference_id')]
@@ -580,7 +581,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     lines.append(f"### {len(missing)} run(s) that miss their targets")
     lines.append(MISSED_MEANS)
     for miss in misses_data[:top]:
-      in_reference = {False: 'new', True: 'also in the reference', None: 'no reference run'}[miss['reference_missed']]
+      in_reference = {False: 'new', True: 'also in the reference', None: "not compared with the reference's" if miss.get('other_annotations') else 'no reference run'}[miss['reference_missed']]
       lines.append(f"- {code(miss['test'])} (run {miss['run_id']}): {code(miss['reason'])}, {in_reference}")
     if len(missing) > top:
       lines.append(f"- … and {len(missing) - top} more.")
@@ -594,6 +595,10 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     lines.append(f"{len(others)} test(s) are compared with a reference run that isn't exactly the same test (other configuration or platform).")
   if redrawn:
     lines.append(f"{len(redrawn)} test(s) aren't about the same area as their reference run (the annotation was redrawn since, or one of the two never read its region and ran on the whole input): their numbers aren't compared.")
+  if relabeled := [t for t in tests if t.get('annotations_changed') is not None]:
+    for kind, (_, why, advice) in NOT_COMPARED.items():
+      if some := [t for t in relabeled if kind_of_change(t['annotations_changed']) == kind]:
+        lines.append(f"{len(some)} test(s) aren't compared with their reference run: {why}. {advice}. E.g. {code(test_name(some[0], index))}: {change_words(some[0]['annotations_changed'])}.")
   lines.append('')
   lines.append("QA-Board doesn't measure noise: without a tolerance, don't call a small change of a noisy metric (latency...) an improvement "
                "without repeated runs. To look at outputs: `look_at_output` with a run id and its `reference_run_id`.")
@@ -912,11 +917,11 @@ def find_reference_run(api: Api, run: Dict[str, Any], reference: Optional[str]) 
 
 def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, reference_run_id: Optional[RunRef] = None, compare_with_reference: bool = True,
                    reference: Optional[str] = None, where: str = 'differences', region: Optional[Sequence[int]] = None, max_size: int = 768,
-                   top: int = 10) -> Answer:
+                   top: int = 10, layout: Optional[str] = None) -> Answer:
   """
   A run's file next to the reference run's, by its type, like the web app's viewers: images as PNG (crops of where
   they differ), benchmarks, flame graphs, series, test reports, Plotly figures, logged media and events compared
-  (evidence/outputs.py: `top` rows), text as a diff, logs' end. Without `path`, the run's files and their types.
+  (evidence/outputs.py: `top` rows), text as a diff, logs' end; binary files by what they may be, or read as `layout` says (evidence/binaries.py). Without `path`, the run's files and their types.
   """
   try:
     run = api.get(f"output/{run_id}")
@@ -1011,6 +1016,24 @@ def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, referen
   ext = extension(path)
   base = {'version': 1, 'run_id': run_id, 'reference_run_id': reference_run_id if ref_run else None, 'path': path, 'links': links}
   kind = evidence_outputs.output_type(path, visualizations)
+  file_size: int = meta.get('st_size') or 0
+
+  file = path
+
+  def as_binary(layout: Optional[str] = layout) -> Optional[Answer]:
+    from . import binaries
+    try:
+      new, reference = (binaries.Source(part_reader(api, r, file)) if r else None for r in (run, ref_run))
+      return binaries.look(new, reference, header, notes, base, path=file, layout=layout, where=where, region=region, max_size=max_size, top=top)  # ty: ignore[invalid-argument-type]: there is a run
+    except ResultsError as e:
+      raise EvidenceError(f"Can't read {path}: {e}") from e
+  # raw frames that no image server reads
+  raw_frame = ext == 'raw' and not any('raw' in extensions.split(',') for extensions in api.config().get('image_servers') or {})
+  if layout or kind.declared == 'binary' or raw_frame:
+    options = evidence_outputs.declared_view(path, visualizations) or {}
+    answer = as_binary(layout or next((str(options[key]) for key in ('layout', 'struct') if options.get(key)), None))
+    if answer:
+      return answer
   if kind.kind in evidence_outputs.FORMATS:
     try:
       return evidence_outputs.look_at(api, kind, run, ref_run, path, header, notes, base, top)
@@ -1023,14 +1046,16 @@ def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, referen
       return api.post('output/image/diff', {'output_dir_url_new': run['output_dir_url'], 'output_dir_url_ref': ref_run['output_dir_url'], 'path': path, 'count': 3})  # ty: ignore[not-subscriptable]: asked with a ref_run only
     return images_answer(header, notes, data, Image(api, run, path), Image(api, ref_run, path) if ref_run else None, differences, where, region, max_size)
 
-  file_size: int = meta.get('st_size') or 0
-  if ext in TEXTS or file_size < 64_000:
+  answer = None if ext in TEXTS else as_binary()
+  if answer:
+    return answer
+  if ext in TEXTS or file_size < 64_000 or kind.kind == 'binary':
     try:
       new_text = decode_text(api.fetch(api.file_path(run['output_dir_url'], path), max_bytes=TEXT_BYTES))
     except ResultsError as e:
       raise EvidenceError(f"Can't read {path} of run {run_id}: {e}") from e
     if new_text is None:
-      return Answer('\n'.join([header, *notes, f"A binary file ({format_bytes(file_size)}): open it from {links['file']}"]), {**data, 'view': 'binary'})
+      return as_binary() or Answer('\n'.join([header, *notes, f"A binary file ({format_bytes(file_size)}): open it from {links['file']}"]), {**data, 'view': 'binary'})
     truncated = file_size > TEXT_BYTES
     lines = [header, *notes]
     if ref_run:
@@ -1046,6 +1071,11 @@ def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, referen
     lines.append(f"File: {links['file']}")
     return Answer('\n'.join(lines), {**data, 'view': 'text'})
   return Answer('\n'.join([header, *notes, f"{format_bytes(file_size)}, not an image or text QA-Board can show here: {links['file']}"]), {**data, 'view': 'binary'})
+
+
+def part_reader(api: Api, run: Dict[str, Any], path: str) -> Callable[[int, int], Tuple[bytes, int]]:
+  url = api.file_path(run['output_dir_url'], path)
+  return lambda start, end: api.fetch_part(url, start, end)
 
 
 def decode_text(content: bytes) -> Optional[str]:
@@ -1068,9 +1098,50 @@ def is_log(path: str) -> bool:
   return path in NOT_IN_MANIFESTS or bool(re.fullmatch(r'log\.attempt\d+\.txt', path))
 
 
+# What a visualization of `type: binary` can say in qaboard.yaml (webapp/src/viewers/binary-viewer.jsx)
+BINARY_OPTIONS = ('layout', 'struct', 'skip', 'lens', 'colormap', 'frame')
+
+
+def binary_sizes(readers: Sequence[Callable[[int, int], Tuple[bytes, int]]], surely: bool) -> Optional[Tuple[int, Optional[int]]]:
+  """(the file's size, the reference's or None), or None when the file is text. surely: its type says it's binary"""
+  from ..binary import is_text
+  try:
+    content, size = readers[0](0, 65536)
+  except ResultsError as e:
+    raise EvidenceError(f"Can't read the file: {e}") from e
+  if not surely and (not size or is_text(content)):
+    return None
+  try:
+    return size, readers[1](0, 1)[1] if len(readers) > 1 else None
+  except ResultsError:  # only the new run made it
+    return size, None
+
+
 # Files browsers play: the app gets them as `data:` URLs, the only ones that its frame may always play
 PLAYED = {'wav': 'audio/wav', 'mp3': 'audio/mpeg', 'ogg': 'audio/ogg', 'oga': 'audio/ogg', 'opus': 'audio/ogg', 'flac': 'audio/flac', 'm4a': 'audio/mp4', 'aac': 'audio/aac',
           'mp4': 'video/mp4', 'm4v': 'video/mp4', 'webm': 'video/webm', 'mov': 'video/quicktime'}
+
+
+def bytes_answer(content: bytes, size: int, start: int) -> Answer:
+  return Answer("Some bytes of the file, for QA-Board's app. To look at a file, call `look_at_output`.",
+                {'view': 'bytes', 'version': 1, 'start': start, 'size': size, 'bytes': base64.b64encode(content).decode()})
+
+
+def asked_part(part: Sequence[int]) -> Tuple[int, int]:
+  start, end = int(part[0]), int(part[1])
+  if not 0 <= start < end <= start + APP_BYTES:
+    raise EvidenceError(f"`part` is [start, end], in bytes, at most {format_bytes(APP_BYTES)} at once.")
+  return start, end
+
+
+def output_part(api: Api, run_id: RunRef, path: str, part: Sequence[int]) -> Answer:
+  """Some bytes of a run's file, for the app's viewer of binary files: it reads what people look at, files can have gigabytes"""
+  start, end = asked_part(part)
+  try:
+    content, size = api.fetch_part(api.file_path(run_with_files(api, run_id)['output_dir_url'], path), start, end)
+  except ResultsError as e:
+    raise EvidenceError(f"Can't read {path} of run {run_id}: {e}") from e
+  return bytes_answer(content, size, start)
 
 
 def output_content(api: Api, run_id: RunRef, path: str, reference_run_id: Optional[RunRef] = None) -> Answer:
@@ -1078,13 +1149,26 @@ def output_content(api: Api, run_id: RunRef, path: str, reference_run_id: Option
   A run's file and the reference run's, whole, as text: what the viewers of the app (webapp/src/mcp-app/) read, like
   the web app's viewers. Not an answer for models: look_at_output is. The runs are the ones look_at_output answered
   with: without `reference_run_id`, no reference. Files larger than APP_BYTES are errors, but text and logs, cut.
+  Of binary files, only their sizes: the app reads the parts it shows (output_part).
   """
   run = run_with_files(api, run_id)
-  kind = evidence_outputs.output_type(path, evidence_outputs.visualizations_of(api.project(run['project'])) if run.get('project') else [])
+  visualizations = evidence_outputs.visualizations_of(api.project(run['project'])) if run.get('project') else []
+  kind = evidence_outputs.output_type(path, visualizations)
   mime = PLAYED.get(extension(path))
   # formats are parsed whole; text can be cut, logs to their end
   cut = kind.kind not in evidence_outputs.FORMATS and kind.kind != 'other' and not mime
   truncated = False
+  links = {'file': api.file_url(run['output_dir_url'], path)}
+  if run.get('project') and run.get('commit_id'):
+    links['run'] = api.run_url(run['project'], run['commit_id'], run.get('batch_label') or 'default', run_id)
+  said = f"The content of {code(path)} of run {run_id} is in this answer's data, for QA-Board's app. To read an output, call `look_at_output`."
+  if kind.kind in ('binary', 'image') or (kind.kind == 'other' and not mime):
+    sizes = binary_sizes([part_reader(api, r, path) for r in (run, run_with_files(api, reference_run_id) if reference_run_id is not None else None) if r], kind.kind != 'binary' or kind.declared == 'binary')
+    if sizes:
+      view = evidence_outputs.declared_view(path, visualizations) or {}
+      return Answer(said, {'view': 'content', 'version': 1, 'run_id': run_id, 'reference_run_id': reference_run_id if sizes[1] is not None else None, 'path': path, 'kind': 'binary',
+                           'declared': kind.declared, 'sizes': {'new': sizes[0], 'reference': sizes[1]}, 'options': {key: view[key] for key in BINARY_OPTIONS if view.get(key) is not None}, 'notes': [], 'links': links})
+    cut = True
 
   def content_of(run: Dict[str, Any]) -> str:
     nonlocal truncated
@@ -1123,11 +1207,8 @@ def output_content(api: Api, run_id: RunRef, path: str, reference_run_id: Option
         reference = reading.result()
       except EvidenceError as e:
         notes.append(f"Without the reference's: {e}")
-  links = {'file': api.file_url(run['output_dir_url'], path)}
-  if run.get('project') and run.get('commit_id'):
-    links['run'] = api.run_url(run['project'], run['commit_id'], run.get('batch_label') or 'default', run_id)
   return Answer(
-    f"The content of {code(path)} of run {run_id} is in this answer's data, for QA-Board's app. To read an output, call `look_at_output`.",
+    said,
     {'view': 'content', 'version': 1, 'run_id': run_id, 'reference_run_id': reference_run_id if reference is not None else None, 'path': path,
      'kind': mime.split('/')[0] if mime else kind.kind, 'declared': kind.declared, 'new': new, 'reference': reference, 'truncated': truncated, 'notes': notes, 'links': links})
 
@@ -1186,6 +1267,16 @@ def direction_of(definition: Dict[str, Any]) -> Optional[bool]:
   return bool(value)
 
 
+def other_annotations(before: Dict[str, Any], after: Dict[str, Any]) -> bool:
+  """Whether the runs of two points of a history ran the same tests with other annotations. Older servers don't say"""
+  used, used_before = after['annotations_used'], before['annotations_used']
+  if not used and not used_before:
+    return False
+  if not used or not used_before:
+    return (before['runs'], before['failed'], before['unfinished']) == (after['runs'], after['failed'], after['unfinished'])
+  return used['digest'] != used_before['digest'] and all(used[key] == used_before[key] for key in ('tests', 'versions'))
+
+
 def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = None, branch: Optional[str] = None, label: str = 'default',
                    limit: int = 30, days: int = 90, steps: int = 3) -> Answer:
   project_data = api.project(project)
@@ -1207,7 +1298,7 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
   since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
   params = {'project': project, 'batch': label, 'metrics': json.dumps({m: (definitions.get(m) or {}).get('target') for m in metrics}),
             # `limit` counts commits with any batch: most may not have this label, ask for many and keep the latest
-            'limit': 1000, 'from': since}
+            'limit': 1000, 'from': since, 'annotations': 'true'}
   try:
     commits = api.get(f"commits/{quote(branch, safe='')}" if branch else 'commits', params)
   except ResultsError as e:
@@ -1221,7 +1312,7 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
     points.append({
       'commit': c['id'], 'date': c.get('authored_datetime'), 'message': one_line(c.get('message'), 72), 'committer': c.get('committer_name'),
       'branch': c.get('branch'), 'runs': batch.get('valid_outputs', 0) + batch.get('failed_outputs', 0) + batch.get('pending_outputs', 0), 'failed': batch.get('failed_outputs', 0),
-      'missed': batch.get('missed_outputs') or 0, 'unfinished': batch.get('pending_outputs', 0),
+      'missed': batch.get('missed_outputs') or 0, 'unfinished': batch.get('pending_outputs', 0), 'annotations_used': batch.get('annotations_used'),
       'values': {m: aggregated.get(f"{m}_{aggregation_of(definitions.get(m))}") for m in metrics},
       'url': api.page(project, 'commit', c['id'], batch=label),
     })
@@ -1239,7 +1330,9 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
       changes.append({'commit': after['commit'], 'from_commit': before['commit'], 'before': a, 'after': b, 'delta_relative': finite(relative),
                       'verdict': verdict(relative, direction, within_tolerance(b, a, definition)), 'message': after['message'], 'url': after['url'],
                       # a number over other tests: runs failed or were added
-                      'runs_changed': (before['runs'], before['failed']) != (after['runs'], after['failed'])})
+                      'runs_changed': (before['runs'], before['failed']) != (after['runs'], after['failed']),
+                      # scored against another ground truth: maybe not the commit
+                      'annotations_changed': other_annotations(before, after)})
     by_size = sorted(changes, key=lambda c: -abs(change_of(c['after'], c['before']) or 0))
     adverse = [c for c in by_size if c['verdict'] == 'worse'][:steps]
     favorable = [c for c in by_size if c['verdict'] == 'better'][:steps]
@@ -1291,7 +1384,8 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
       if steps_list:
         lines.append(f"{title}: " + '; '.join(
           f"{c['commit'][:8]} {format_number(c['before'])} → {format_number(c['after'])} ({format_change(c['delta_relative'])}) {code(one_line(c['message'], 50))}"
-          + (' (other runs: some failed or were added)' if c['runs_changed'] else '') for c in steps_list))
+          + (' (other runs: some failed or were added)' if c['runs_changed'] else '')
+          + (" (the inputs' annotations changed too: maybe not the commit)" if c['annotations_changed'] else '') for c in steps_list))
   lines.append("\nTo see what a step changed: `compare` with the commit and `reference` set to the commit before it.")
   return Answer('\n'.join(lines), data)
 

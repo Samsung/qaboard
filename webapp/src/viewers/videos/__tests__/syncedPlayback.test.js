@@ -195,6 +195,49 @@ describe('SyncedPlayback', () => {
     expect(leader.frameTime()).toBeCloseTo(1 / 24);
   });
 
+  describe('while it learns the frame duration', () => {
+    const wait = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms));
+    test('goes back to where it was', async () => {
+      const { leader, playback } = setup({ fps: 25, autoSeek: true });
+      playback.seek(4.02);
+      await wait();
+      const learning = playback.learnFrames();
+      // people don't see it move
+      expect(playback.getSnapshot().time).toBeCloseTo(4.02);
+      await learning;
+      await wait();
+      expect(playback.getSnapshot().frameDuration).toBeCloseTo(1 / 25);
+      expect(leader.currentTime).toBeCloseTo(4.02);
+    });
+
+    test('goes where people ask meanwhile, and learns from there', async () => {
+      const { leader, playback } = setup({ fps: 25, autoSeek: true });
+      leader.present();
+      const learning = playback.learnFrames();
+      playback.seek(7.02);
+      await learning;
+      await wait();
+      expect(playback.getSnapshot().frameDuration).toBeCloseTo(1 / 25);
+      expect(leader.currentTime).toBeCloseTo(7.02);
+      expect(playback.getSnapshot().time).toBeCloseTo(7.02);
+    });
+
+    test.each([false, true])('stops when people play, from where they were (Firefox: %s)', async echo => {
+      const { leader, playback } = setup({ fps: 25, autoSeek: true, echo });
+      playback.seek(3.02);
+      await wait();
+      const learning = playback.learnFrames();
+      // in Firefox: once it plays the first frames
+      for (let i = 0; echo && leader.paused && i < 50; i++) await wait(2);
+      playback.play();
+      await learning;
+      await wait();
+      expect(leader.paused).toBe(false);
+      expect(leader.currentTime).toBeCloseTo(3.02);
+      expect(playback.getSnapshot().playing).toBe(true);
+    });
+  });
+
   describe('in Firefox, that says the time asked for after a seek, not the timestamp of the frame', () => {
     test('says which frame shows', async () => {
       const { leader, follower, playback } = setup({ fps: 25, echo: true });
@@ -527,5 +570,39 @@ describe('SyncedPlayback', () => {
     leader.play();
     expect(follower.paused).toBe(true);
     expect(leader.callbacks.size).toBe(0);
+  });
+});
+
+describe('playing some frames once', () => {
+  test('stops on the last one, and plays on from there', () => {
+    const { leader, follower, playback } = setup();
+    playback.setFps(25);
+    playback.playOnce({ start: 25, end: 30 });
+    leader.finishSeek();
+    follower.finishSeek();
+    expect(playback.playing).toBe(true);
+    playBoth(leader, follower, 0.1);
+    expect(playback.playing).toBe(true);
+    playBoth(leader, follower, 0.4);
+    leader.finishSeek();
+    follower.finishSeek();
+    expect(playback.playing).toBe(false);
+    expect(playback.frameAt(leader.currentTime)).toBe(30);
+    playback.play();
+    playBoth(leader, follower, 0.5);
+    expect(playback.playing).toBe(true);
+  });
+
+  test('seeking elsewhere forgets it', () => {
+    const { leader, follower, playback } = setup();
+    playback.setFps(25);
+    playback.playOnce({ start: 25, end: 30 });
+    leader.finishSeek();
+    follower.finishSeek();
+    playback.seek(1.1);
+    leader.finishSeek();
+    follower.finishSeek();
+    playBoth(leader, follower, 1);
+    expect(playback.playing).toBe(true);
   });
 });

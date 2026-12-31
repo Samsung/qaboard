@@ -157,6 +157,32 @@ describe('SimulationView', () => {
     expect(usePrefsStore.getState().simulationMetrics).toEqual({});
   });
 
+  it("keeps a block's parameters while the project describes another version of it", async () => {
+    const [configuration] = answer.configurations;
+    const at_version = version => ({ ...answer, configurations: [{ ...configuration, params: [
+      { key: 'denoise.version', type: 'Categorical', categories: ['1', '2', '3'], value: version, structural: true },
+      ...(version === '1' ? [] : [{ key: 'denoise.extra', type: 'Real', value: 7 }]),
+    ] }] });
+    let asked_3 = false;
+    fetch.mockImplementation((url, options) => {
+      if (!String(url).includes('/tests/params')) return json({});
+      const version = JSON.parse(options.body).changes['denoise.version'] ?? '1';
+      if (version !== '3') return json(at_version(version));
+      asked_3 = true;
+      return new Promise(() => {});
+    });
+    show(commit_with());
+    fireEvent.click(await screen.findByRole('button', { name: 'denoise' }));
+    // (an option's value is its position)
+    expect(screen.queryByLabelText('extra')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('version'), { target: { value: '1' } });
+    expect(await screen.findByLabelText('extra')).toHaveValue('7');
+    fireEvent.change(screen.getByLabelText('version'), { target: { value: '2' } });
+    await waitFor(() => expect(asked_3).toBe(true));
+    expect(screen.getByLabelText('extra')).toBeInTheDocument();
+    expect(screen.getByTestId('simulation-run')).toBeDisabled();
+  });
+
   describe('with blocks that can be skipped', () => {
     beforeEach(() => {
       const [configuration] = answer.configurations;

@@ -17,8 +17,9 @@ from .config import (
   is_pattern, matches, names_of_label, parse_config, parse_percentile, runs_text, section_label
 )
 from .report import format_percent, format_value, names_text, rule_label, rule_limit, rule_settings, runs_that, scope_text
-from ..matching import settings_key, with_area
+from ..matching import is_comparable, settings_key, with_area
 from ..metric_directions import guessed_direction
+from ..run_annotations import NOT_COMPARED, kind_of_change
 from ..targets import describe
 from ..tolerance import in_own_unit, within_tolerance
 from ..words import plural
@@ -289,8 +290,13 @@ def as_compared(tests: list[Test], metric: str) -> list[Test]:
   - when a run's series ends NaN or infinite, its metric is the last finite value, that isn't its result. The server says which
     (`not_finite`, `reference_not_finite`: {metric: since which step})
   - new tests have no reference run
+  - runs whose annotations people changed since the reference's, or redrew, didn't measure the same thing (is_comparable). They still count in limits on
+    the values themselves
   """
   def seen(test: Test) -> Test:
+    if not is_comparable(test):
+      # nor what they lost: without anything left to find, there's no recall
+      test = {**without_ref(test, metric), 'lost_metrics': None}
     if not (test.get('not_finite') or test.get('reference_not_finite') or 'new_test' in test):
       return test
     if metric in (test.get('not_finite') or {}):
@@ -302,6 +308,19 @@ def as_compared(tests: list[Test], metric: str) -> list[Test]:
       test = {**without_ref(test, metric), **dict.fromkeys(of_the_reference)}
     return test
   return [seen(test) for test in tests]
+
+
+def by_kind_of_change(tests: list[Test]) -> list[tuple[str, list[Test]]]:
+  """The runs that aren't comparable, by why (NOT_COMPARED)"""
+  kinds = [kind_of_change(t.get('annotations_changed')) for t in tests]
+  return [(kind, [t for t, its in zip(tests, kinds, strict=True) if its == kind]) for kind in NOT_COMPARED if kind in kinds]
+
+
+def note_other_annotations(check: Check, tests: list[Test], what: str) -> None:
+  """For what counts whatever the annotations: that they, and not the commit, can be why. `what`: "can miss their targets for that"..."""
+  for kind, some in by_kind_of_change([t for t in tests if not is_comparable(t)]):
+    one, several, _ = NOT_COMPARED[kind]
+    add_note(check, f"{plural(len(some), 'run')} may {what} because {one if len(some) == 1 else several}, not because of the code: {first_names(some)}")
 
 
 def diverged_tests(rule: Rule, tests: list[Test]) -> list[Test]:
@@ -609,6 +628,13 @@ def check_rule(rule: Rule, data: Data, tests: list[Test], local_metrics: dict[st
   if rule.needs_reference and only_reference_missing(data):
     return {**check, 'status': 'unknown', 'message': NO_REFERENCE}
 
+  if rule.needs_reference and (others := [t for t in tests if not is_comparable(t)]):
+    check['not_comparable'] = counted_list(others)
+    for kind, some in by_kind_of_change(others):
+      one, several, advice = NOT_COMPARED[kind]
+      why = runs_that(len(some), f"isn't compared, {one}", f"aren't compared, {several}")
+      add_note(check, f"{why}: {first_names(some)}. {advice}")
+
   counted = tests if counts_failed_runs(data, rule) else counted_tests(tests, rule.metric, data)
   if not tests_values(counted, rule.metric)[0]:
     where = f"the runs {runs_text(rule)}" if rule.only_some_runs else "the new runs"
@@ -802,7 +828,12 @@ def check_changes(rule: Rule, check: Check, counted: list[Test], tests: list[Tes
   pairs = [(new, ref, test) for new, ref, test in values if new is not None and ref is not None]
   if not pairs:
     # the values are gone wherever the reference has some: check_rule says it, and fails
-    return check if check.get('lost_values') else nothing_to_compare(rule, check, tests, data)
+    if check.get('lost_values'):
+      return check
+    if check.get('not_comparable'):
+      # the notes say why, for each
+      return {**check, 'status': 'unknown', 'message': "no run can be compared, they didn't get the same annotations as the reference's"}
+    return nothing_to_compare(rule, check, tests, data)
   if no_limit:
     return {**check, 'status': 'unknown', 'message': no_limit}
   if either_way and not both_ways:
@@ -952,6 +983,7 @@ def check_missed_runs(limit: int, data: Data, definitions: dict[str, Any], from_
       check.update(new=missed, by_reference=by_reference)
   if missed <= limit:
     return {**check, 'status': 'pass'}
+  note_other_annotations(check, [t for t in valid if t.get('missed') or (from_project and missed_by_reference_only(t))], "miss their targets")
   missed_tests = []
   for test in valid:
     own, theirs = test.get('missed') or [], missed_by_reference_only(test) if from_project else []
@@ -993,6 +1025,7 @@ def check_bit_accuracy(data: Data, required: bool | str, source: str | None) -> 
       gone = [f"{name} (missing)" for name in test.get('bit_accuracy_missing') or []]
       return [*changed, *gone] if strict or not changed else changed
     check.update(status='fail', differing=len(differ), differing_tests=named(differ, files=files))
+    note_other_annotations(check, differ, "write other files")
   elif counts.get('mismatched'):
     # a server that doesn't say which
     check['status'] = 'fail'

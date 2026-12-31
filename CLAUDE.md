@@ -84,6 +84,7 @@ change one side, run `uv run green tests.test_same_names tests.test_same_answers
   | Logged media | `qaboard/media.py` | `viewers/media/media.js` | `media/` |
   | Events | `qaboard/events.py` | `viewers/events/events.js` | `events/` |
   | Trajectories | `qaboard/trajectories.py` | `viewers/slam/poses.js` | `trajectories/` |
+  | Binary files: what they may be, what changed in words, layouts, structs | `qaboard/binary.py`, `binary_diff.py` | `viewers/binary/` | `binary/` |
   | Tests' reports | `qaboard/junit.py`, `test_reports.py` | `viewers/junit/parse.js`, `formats.js` | `junit/`, `test-reports/` |
   | Files' names | what reads metrics from them | `viewers/fileTypes.js` | `file-types.json` |
   | Metrics shown first; what owners choose wins (`with_key_metrics`) | `qaboard/key_metrics.py` | `keyMetrics.js` | `key-metrics.json` |
@@ -91,6 +92,7 @@ change one side, run `uv run green tests.test_same_names tests.test_same_answers
   | Changes too small to matter | `qaboard/tolerance.py` | `utils/tolerance.js` | `tolerance.json` |
   | Comparisons; how runs make one number (the gate's default is the median: `aggregate_of`, `qaboard/gate/checks.py`) | `backend/backend/compare.py`, `aggregation_of` in `qaboard/metrics.py` | `utils/compare.js`, `trends/model.js` | `metrics-compare.json` |
   | Which reference run a run is compared with; also `api/export_to_folder.py`, `qaboard/bit_accuracy.py` | `matching_output` in `backend/backend/compare.py`, `area_rank` in `qaboard/matching.py` | `matching/match.js`, `utils/runArea.js` | `matching.json` |
+  | How the annotations a run used changed since its reference's run | `annotations_change` in `qaboard/run_annotations.py` | `utils/annotationsChange.js` | `annotations-change.json` |
   | What to call the region of its input a run is about | `area_labels` in `qaboard/matching.py` | `utils/runArea.js` | `area-labels.json` |
   | What a gate rule says, its keys. A new key also goes in `qaboard/schemas/`, `openapi.yaml`, `website/docs/quality-gate-reference.mdx`, `skills/`. Design: `docs/rfcs/gate-like-with-like.md` | `qaboard/gate/config.py`, `gate_sentences.py` | `projectAdmin/rules.js` | `gate-sentences.json` |
   | Which runs a filter keeps | `qaboard/filters.py` | `filter_batch` | `filters.json` |
@@ -122,12 +124,11 @@ No test compares these:
 - **What a folder input is** (240 frames, 4 cameras) and the picture that shows it: `qaboard/input_folders.py`, for the
   server (`backend/backend/inputs/folders.py`: disks and buckets) and the previews `qa` sends (`qaboard/input_previews.py`).
 - **Inputs in buckets**: `qaboard/bucket_inputs.py` calls `backend/backend/api/input_buckets.py`. Design: `docs/design/bucket-inputs.md`.
-- **Parameters projects describe** (`params(context)`): the contract is `qaboard/params_contract.py`, used by `qa batch --params`,
-  the server (`backend/backend/api/tuning_params.py`) and agents (`qaboard/agent.py`, `kind: "params"`; server side:
-  `backend/backend/params_agents.py`), and read by `webapp/src/components/tuning/params.js`. The `pending` of a `202`:
-  `ProjectParams.jsx`. Its `blocks`, `label` and `flag` are for the simulation of a run (`webapp/src/simulation/`).
-  Example project: `examples/tuning-params`.
 - **Levels applied to images' tiles**, the same tone in the same order: `backend/backend/api/value_tiles.py` / `webapp/src/image-viewer/adjustments.js`.
+- **Parameters projects describe** (`params(context)`): the contract is `qaboard/params_contract.py`, for `qa batch --list-params`, the
+  server (`api/tuning_params.py`, `params_answers.py`) and agents (`qaboard/agent.py` / `backend/backend/params_agents.py`), read by
+  `webapp/src/components/tuning/params.js`. Example: `examples/tuning-params`.
+  Its `blocks`, `label`, `flag` and `stop` are for the simulation of a run (`webapp/src/simulation/`).
 
 ## Design docs, to-do lists
 - Design: `docs/design/` (ingest/upload/SDK, people's pages, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management, a host for users' files, smart search of inputs, inputs in buckets, robots' recordings...), `docs/rfcs/`

@@ -104,36 +104,39 @@ def db(request, monkeypatch):
         value_id integer NOT NULL, type smallint NOT NULL, PRIMARY KEY (test_input_id, key_id) INCLUDE (value_id, type)
       ) ON COMMIT DROP;
 
-      -- the migrations a6c8e0f2b4d6 and b8d0f2a4c6e8 (docs/rfcs/input-facts.md)
-      CREATE TEMPORARY TABLE fact_sets (
-        id serial PRIMARY KEY, public_id varchar(32) UNIQUE, project_id text REFERENCES projects (id) ON DELETE CASCADE, name text NOT NULL,
-        kind text NOT NULL DEFAULT 'personal', shared boolean NOT NULL DEFAULT false, others_can_edit boolean NOT NULL DEFAULT false, description text NOT NULL DEFAULT '', color text,
+      -- as the migration a9c1e3f5b7d8 leaves them (docs/rfcs/input-annotations.md)
+      CREATE TEMPORARY TABLE annotation_sets (
+        id serial PRIMARY KEY, public_id varchar(32) UNIQUE, project_id text REFERENCES projects (id) ON DELETE CASCADE, scope text NOT NULL DEFAULT '', name text NOT NULL,
+        visibility text NOT NULL DEFAULT 'personal', shared boolean NOT NULL DEFAULT false, editors text NOT NULL DEFAULT 'creator', description text NOT NULL DEFAULT '', color text,
         created_by integer REFERENCES users (id) ON DELETE SET NULL,
         created_at timestamp NOT NULL, updated_at timestamp NOT NULL, archived_at timestamp,
-        CONSTRAINT ck_fact_sets_kind CHECK (kind IN ('base', 'project', 'everyone', 'personal') AND (kind = 'personal') = (NOT shared)
-          AND (kind = 'everyone') = (shared AND project_id IS NULL))
+        CONSTRAINT ck_annotation_sets_visibility CHECK (visibility IN ('project', 'everyone', 'personal') AND (visibility = 'personal') = (NOT shared)
+          AND (visibility = 'everyone') = (shared AND project_id IS NULL))
       ) ON COMMIT DROP;
-      CREATE UNIQUE INDEX ON fact_sets (name) WHERE shared AND project_id IS NULL;
-      CREATE UNIQUE INDEX ON fact_sets (project_id, name) WHERE shared AND project_id IS NOT NULL;
-      CREATE UNIQUE INDEX ON fact_sets (created_by, (coalesce(project_id, '')), name) WHERE NOT shared;
-      CREATE TEMPORARY TABLE facts (
-        id bigserial PRIMARY KEY, public_id varchar(32) UNIQUE, set_id integer NOT NULL REFERENCES fact_sets (id) ON DELETE CASCADE,
+      CREATE UNIQUE INDEX ON annotation_sets (scope, name);
+      CREATE TEMPORARY TABLE annotation_set_names (
+        id serial PRIMARY KEY, set_id integer NOT NULL REFERENCES annotation_sets (id) ON DELETE CASCADE, scope text NOT NULL DEFAULT '', name text NOT NULL,
+        since timestamp NOT NULL, until timestamp
+      ) ON COMMIT DROP;
+      CREATE UNIQUE INDEX ON annotation_set_names (scope, name) WHERE until IS NULL;
+      CREATE TEMPORARY TABLE annotations (
+        id bigserial PRIMARY KEY, public_id varchar(32) UNIQUE, set_id integer NOT NULL REFERENCES annotation_sets (id) ON DELETE CASCADE,
         input_id integer NOT NULL REFERENCES test_inputs (id) ON DELETE CASCADE,
-        region jsonb, key text NOT NULL DEFAULT '', value jsonb, method text NOT NULL DEFAULT 'manual',
+        region jsonb, labels text[] NOT NULL DEFAULT '{}', description text NOT NULL DEFAULT '', color varchar, attributes jsonb, method text NOT NULL DEFAULT 'manual',
         output_id integer REFERENCES outputs (id) ON DELETE SET NULL,
         created_by integer REFERENCES users (id) ON DELETE SET NULL, created_at timestamp NOT NULL,
         updated_by integer REFERENCES users (id) ON DELETE SET NULL, updated_at timestamp NOT NULL,
-        deleted_at timestamp, version integer NOT NULL DEFAULT 1
+        deleted_at timestamp, version integer NOT NULL DEFAULT 1, external_id text, imported_version integer
       ) ON COMMIT DROP;
-      CREATE INDEX ON facts (input_id) WHERE deleted_at IS NULL;
-      CREATE INDEX ON facts (set_id, input_id);
-      CREATE INDEX ON facts (set_id, key);
-      CREATE TEMPORARY TABLE fact_changes (
-        id bigserial PRIMARY KEY, fact_id bigint NOT NULL REFERENCES facts (id) ON DELETE CASCADE,
+      CREATE INDEX ON annotations (input_id) WHERE deleted_at IS NULL;
+      CREATE INDEX ON annotations (set_id, input_id);
+      CREATE UNIQUE INDEX ON annotations (set_id, input_id, external_id) WHERE external_id IS NOT NULL;
+      CREATE TEMPORARY TABLE annotation_changes (
+        id bigserial PRIMARY KEY, annotation_id bigint NOT NULL REFERENCES annotations (id) ON DELETE CASCADE,
         version integer NOT NULL, action text NOT NULL, changed_by integer REFERENCES users (id) ON DELETE SET NULL,
         changed_at timestamp NOT NULL, before jsonb, after jsonb NOT NULL
       ) ON COMMIT DROP;
-      CREATE INDEX ON fact_changes (fact_id, version);
+      CREATE INDEX ON annotation_changes (annotation_id, version);
     """)
     # the triggers that fill input_metadata (backend/inputs/metadata_sync.py), on the temporary test_inputs
     cursor.execute(sync_sql('pg_temp.'))
@@ -239,6 +242,30 @@ def test_what_versions_changed(db, inputs, people):
   changes = catalog.version_changes(collection)
   assert {version: tuple(row[key] for key in keys) for version, row in changes.items()} == {
     1: (3, 2, None, None, None), 2: (2, 2, 0, 1, 0), 3: (3, 2, 1, 1, 1), 4: (0, 0, 0, 3, 0), 5: (2, 1, 2, 0, 0)}
+
+
+def test_what_versions_changed_in_time(db, inputs, people):
+  """Intervals of an input without a box: told apart by their times"""
+  time = lambda start, end: {'type': 'interval', 'start': start, 'end': end}
+  collection = catalog.create_collection('a', 'x', '', [(inputs.street, time(1.5, 2.0)), (inputs.street, time(3.0, 4.0))], '', 1)
+  catalog.add_version(collection, 1, [(inputs.street, time(1.5, 2.0)), (inputs.street, time(3.0, 4.5))], '', 1)
+  row = catalog.version_changes(collection)[2]
+  assert [row[key] for key in ('regions', 'region_inputs', 'added', 'removed', 'changed')] == [2, 1, 1, 1, 0]
+
+
+def test_how_many_regions_collections_have(db, inputs, people, monkeypatch):
+  region = lambda x: {'type': 'bbox', 'x': x, 'y': 0, 'w': 9, 'h': 9}
+  a, b = inputs.street, inputs.rain1
+  empty = catalog.create_collection('a', 'empty', '', [], '', 1)
+  whole = catalog.create_collection('a', 'whole', '', [a], '', 1)
+  crops = catalog.create_collection('a', 'crops', '', [(b, region(1))], '', 1)
+  catalog.add_version(crops, 1, [a, (b, region(1)), (b, region(2))], '', 1)  # the latest version
+  none = {'regions': 0, 'region_inputs': 0}
+  assert catalog.region_counts([empty, whole, crops]) == {empty: none, whole: none, crops: {'regions': 2, 'region_inputs': 1}}
+  assert catalog.region_counts([]) == {}
+  # too many to count: the smallest ones only
+  monkeypatch.setattr(catalog, 'MAX_COMPARED_MEMBERS', 3)
+  assert catalog.region_counts([empty, whole, crops]) == {empty: none, whole: none}
 
 
 def test_what_versions_changed_in_a_big_collection(db, inputs, people, monkeypatch):

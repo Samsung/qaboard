@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from typing import get_args
 
-from qaboard import input_folders, metrics, results
+from qaboard import input_folders, matching, metrics, results
 
 ROOT = Path(__file__).resolve().parent.parent
 NAMES = json.loads((ROOT / 'tests' / 'fixtures' / 'same-names.json').read_text())
@@ -48,6 +48,13 @@ class TestSameNames(unittest.TestCase):
     self.assertSame(results.STATUSES, 'runs_statuses')
     self.assertSame(results.MAX_DAYS, 'runs_max_days')
     self.assertSame(results.MAX_DAYS_WITH_CI, 'runs_max_days_with_ci')
+
+  def test_regions(self):
+    self.assertSame(matching.REGION_TYPES, 'region_types')
+    self.assertSame([matching.INPUT_REGION, matching.INPUT_ANNOTATIONS], 'input_parameters')
+    region = {'x': 0, 'y': 1, 'w': 2, 'h': 3, 'start': 1.5, 'end': 2.0}
+    for kind in NAMES['region_types']['value']:
+      self.assertTrue(matching.is_region({**region, 'type': kind}), kind)
 
   def test_folder_inputs(self):
     source = (ROOT / 'qaboard' / 'input_folders.py').read_text()

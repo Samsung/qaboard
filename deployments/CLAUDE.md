@@ -10,6 +10,7 @@ theirs goes back here; `sirc/cli/` is only a stub for old requirements of the SI
 ```bash
 # Zero-downtime deploys, one env file per environment (compose files, project, replicas, QABOARD_IMAGE...)
 deployments/deploy.py deployments/production.env up [--version X] [--build] [--init]
+deployments/deploy.py <env file> pull [--version X]   # only the images, ahead of `up`
 deployments/deploy.py <env file> status|rollback|restore-db|seed-db|maintenance on/off|compose ...
 docker compose --env-file deployments/production.env ps
 ```

@@ -5,7 +5,8 @@
 const starts_with = (path, prefix) => prefix.length <= path.length && prefix.every((part, i) => path[i] === part);
 
 // Where a parameter belongs: what the project says, else its key's parts: "denoise.strength" => ["denoise"]
-const path_of = param => param.path?.length ? param.path : param.key.split('.').slice(0, -1);
+// (`group`: a name, or a list of them)
+const path_of = param => param.group?.length ? [param.group].flat() : param.key.split('.').slice(0, -1);
 const id_of = path => path.join('/');
 
 /** The name to show: the project's, else the key without its block: "denoise.strength" => "strength" */
@@ -15,7 +16,7 @@ export const param_label = param => param.label ?? param.key.split('.').pop();
  * {blocks: [{id, path, name, inputs, outputs, enabled, bypass, sections: [{name, params}]}], flags: [param], stop, has_streams}.
  * `bypass`: the key of the parameter that makes runs skip the block, `stop`: of the one that says after which block they
  * stop. Undefined when the project doesn't have them: the list then doesn't offer it.
- * `inputs` and `outputs` are null when the project doesn't say. Without `blocks`, they come from the parameters' paths,
+ * `inputs` and `outputs` are null when the project doesn't say. Without `blocks`, they come from the parameters' groups,
  * in the order they're described. Parameters of no listed block get their own, at the end.
  */
 export const chain_from = (described_blocks, params) => {

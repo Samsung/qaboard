@@ -24,6 +24,8 @@ const files = {
     ['results/cat.png', 'results/frames/frame_000.png', 'results/frames/frame_001.png', 'system.series.json'].map(path => [path, { md5: path, st_size: 1 }])
   )),
 };
+// viewers load on demand: not in the time of the test that comes first, whichever it is
+beforeAll(() => Promise.all([import('../media/LoggedMedia'), import('../series')]), 60_000);
 const requested = () => fetch.mock.calls.map(([url]) => new URL(String(url?.url ?? url), 'http://localhost').pathname);
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async url => {

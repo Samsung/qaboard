@@ -27,6 +27,14 @@ What each section means: [README.md](README.md).
 - The web app's gate settings keep the project's `accept` and don't show it: only the API sets it (`webapp/src/projectAdmin/rules.js`). [S, behaviour]
 
 ### CLI
+- **`qa` can crash, and maybe hang, as it exits** while its daily check for a new version (`check_for_updates.py`) is in a TLS handshake: the
+  check runs in a daemon thread, and `exit()` frees OpenSSL's memory under it. Seen with Python 3.11.5 and OpenSSL 3.0 (conda) in a script that
+  does only that: 1% of exits ended with SIGSEGV or SIGABRT ("double free"), in `OPENSSL_cleanup`. Never seen with `qa` itself, but two tests whose
+  `qa` made the check hung in a CI (December 2026). Tests don't make it anymore. Fix: check in a separate process, which `qa` doesn't wait
+  for either. `analytics.py` has the same thread, waited for 1 s: a slower server leaves it running. [S]
+- Runs that send their log to the server sleep at least 0.1 s each time they send it before they end (`wait_for_the_log` in `qa.py`, called
+  by `reporting.py`; twice in a short run, a third of its time): they wait for the log's size to stop changing. The thread that
+  copies what the run prints (`fd_tee.py`) could say when it wrote everything instead. Seen against a stub server. [S]
 - `qa batch` with two batches that list the same run (same input, configurations and label, e.g. `--batch images
   --batch one-image` where both have `a.jpg`) starts it twice. Where runs done again get a new folder (CI, shared
   runs), the second goes to `_attempt2` while the first one's job is checked in the first folder, and fails ("no
@@ -122,6 +130,13 @@ Design: `docs/design/recordings.md`. Code: `qaboard/recordings.py`.
   branches keep running in CI. The web app shows every pipeline's steps either way. [S, behaviour]
 
 ### CLI
+- **Parameters projects describe** (`params(context)`, `qaboard/params_contract.py`), before a release makes it public:
+  - What its types can't say: values that may be `null`, lists of any length and dictionaries, bounds that are excluded, a log scale. [S each]
+  - `qa batch --list-params` exits with 0 when the hook fails or there is none, as QA-Board reads the errors in its answer. An
+    option for CI, that exits with 1 on what it warns about? [S]
+  - A helper that describes a dataclass or a pydantic model (`qaboard.params.from_model`): it's most of the code of such hooks. [M]
+  - `qa batch` could say when a tuned name is described for no test: a typo runs the whole grid for nothing. [S]
+  - One run's parameters can't be asked: `--list-params` needs a batch, and ignores `--runs-file`. Tuning one run live needs it. [S]
 - `qa check-bit-accuracy --batch <batch>` warns and passes when the batch exists but none of its inputs do ("There are
   no runs to compare"), like `qa batch` does. Failing would break the CI jobs that pass this way today. [S, behaviour]
 - Batches from a computer are named after the login on it (`@$USER| <label>`, `QA_USER` overrides, qa.py's

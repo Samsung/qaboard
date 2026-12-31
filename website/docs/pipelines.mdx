@@ -32,7 +32,7 @@ QA-Board's pipelines are new: turn them on for your project in *qaboard.yaml*, a
 
 <Shot
   id="commit/pipeline"
-  caption="On the commit's page, a calibration pipeline: images, then a script that fits the sensor's noise from them, an evaluation with that calibration, and a report. The metrics and the plot on its card are the report's."
+  caption="On the commit's page, a calibration pipeline: images, then a script that fits the sensor's noise from them, an evaluation with that calibration, and a report. The metrics on its card are the report's, its plot shows the fit."
 />
 
 ## Your first pipeline {/* #first-pipeline */}
@@ -109,7 +109,7 @@ if you don't have one yet.
    QA_BATCH_RUNNER=local qa --share batch my-pipeline
    ```
 
-   The pipeline is the first card of the page, with its steps. See [In the web app](#web-app).
+   The pipeline has a card on the page, with its steps. See [In the web app](#web-app).
 
 If a step fails, the pipeline stops there and is failed. The steps after it don't run.
 
@@ -449,7 +449,8 @@ calibration:
 ## In the web app {/* #web-app */}
 With `qa --share`, or in CI, the pipeline shows on its commit's page:
 
-- **Pipelines come first**, before the other runs of the batch, however you sort them.
+- **Pipelines come first in their section**, however you sort the runs. Their section depends on their own metrics: a pipeline that
+  regressed is with the runs that regressed. Without sections, pipelines are before all the runs.
 - **The card shows the steps** in order. Each has its status, how long it took, and for a batch its number of runs,
   how many failed and how many were reused. The card updates while the pipeline runs.
 - **Click a step** for the command it ran. For a batch, **Show its N runs** opens them. A failed step has a button
@@ -682,7 +683,7 @@ pipelines:
 
 `QABOARD_PIPELINES_ENGINE=builtin` (or `entrypoint`) chooses for one command, to try QA-Board's pipelines one at a
 time. Your `run()` can also hand a pipeline over: `from qaboard.pipelines import run_pipeline`, then
-`return run_pipeline(context)`. Either way, the web app shows pipelines first, with their steps: those your code runs
+`return run_pipeline(context)`. Either way, the web app shows pipelines with their steps: those your code runs
 take each step's status from what it returns, like `"step 2: {...}": "SUCCESS"`, or from the pipeline's status.
 
 What changes when you move to QA-Board's pipelines. Definitions and scripts keep working: steps in `configurations`,

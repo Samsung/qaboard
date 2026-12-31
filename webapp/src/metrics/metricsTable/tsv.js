@@ -1,4 +1,5 @@
 // The metrics tables as tab-separated values, that paste into spreadsheets: the numbers in full, not rounded
+import { compared_run } from "../../utils/annotationsChange";
 import { diff_cell } from "../../utils/compare";
 import { configurationSummary } from "../../configurations/tokens";
 import { misses_targets } from "../missed";
@@ -61,7 +62,8 @@ export const diff_tsv = ({ rows, metrics, labels, name }) => {
     ...runs.cells(output, name),
     ...metrics.flatMap(m => {
       const value = output.metrics?.[m.key];
-      const value_ref = output_ref?.metrics?.[m.key];
+      // as the table: nothing to compare with when they aren't about the same area, or didn't get the same annotations
+      const value_ref = compared_run(output, output_ref)?.metrics?.[m.key];
       if (!is_number(value) || !is_number(value_ref))
         return [raw_value(value, m), raw_value(value_ref, m), '', ''];
       const { delta, delta_relative } = diff_cell(value, value_ref);

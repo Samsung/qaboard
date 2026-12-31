@@ -8,6 +8,7 @@ Deploys QA-Board with docker compose, with zero-downtime rolling updates of the 
 
 Usage (from anywhere: compose runs in the root of this repository):
     deployments/deploy.py [--site-dir DIR] ENV_FILE up [--version VERSION] [--build]
+    deployments/deploy.py ENV_FILE pull [--version VERSION]   # only download the images, ahead of `up`
     deployments/deploy.py ENV_FILE rollback
     deployments/deploy.py ENV_FILE status
     deployments/deploy.py ENV_FILE restore-db [DUMP|latest]
@@ -38,7 +39,12 @@ The deployed versions, for `rollback` and `status`, are kept next to ENV_FILE to
    point nginx at them, wait until the old ones answered the requests they received, then stop them gracefully.
    If the new replicas are not healthy, they are removed and the old ones keep serving.
 5. Update the frontend/docs bundles (old bundles are kept, so clients with an old version keep working)
-6. Record the version for `rollback`/`status`, remove old images to keep the disk from filling up.
+6. Record the version for `rollback`/`status`, remove old images to keep the disk from filling up: those of versions
+   deployed before the last few, and of older ones that were pulled or built but never deployed (a failed deploy...).
+
+`pull` does the slow part of step 1 while the previous version serves and e.g. CI tests the new one on staging: `up` then
+finds the images. Nothing that runs changes. When CI builds on a host it deploys to, it also tells deploy.py which
+images are there, to remove them if their version is never deployed.
 
 No dependencies: runs with `python3` or `uv run`.
 """
@@ -59,7 +65,10 @@ from typing import Dict, List, Optional
 ROOT = Path(__file__).resolve().parent.parent
 # Bundles copied to volumes by one-shot containers, updated after the backend
 STATIC_SERVICES = ["frontend", "website"]
+# Where the proxy reads its configuration: compose mounts services/nginx there, over the image's copy
+PROXY_CONFIG_DIR = "/tmp/etc/nginx"
 KEEP_IMAGES = 3  # versions kept locally for fast rollbacks
+KEEP_FETCHED = 100  # versions we remember to have pulled or built, to remove their images if they're never deployed
 DRAIN_SECONDS = 5  # after switching nginx to the new replicas, before stopping the old ones
 DRAIN_TIMEOUT = 60  # then at most this long, until the old replicas answered all the requests they received
 UWSGI_PORT = 3000  # the backend's uwsgi socket, where nginx sends the requests (backend/uwsgi.ini)
@@ -85,6 +94,12 @@ def log(msg: str) -> None:
 def die(msg: str) -> None:
     print(f"\033[31m[deploy] ERROR: {msg}\033[0m", file=sys.stderr, flush=True)
     sys.exit(1)
+
+
+def log_slow(command: str, start: float) -> None:
+    """What a deploy waits for: on a slow host it's rarely what you'd guess"""
+    if time.time() - start >= 5:
+        log(f"`{command}` took {time.time() - start:.0f}s")
 
 
 def is_relative_to(path: Path, other: Path) -> bool:
@@ -195,6 +210,12 @@ class Deployment:
                 return json.loads(legacy.read_text())
         return {"history": []}
 
+    def write_state(self) -> None:
+        # Whole or not at all: `pull` can run during a deploy
+        tmp = self.state_path.with_name(f"{self.state_path.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(self.state, indent=2))
+        tmp.replace(self.state_path)
+
     # --- helpers ---
     def compose_cmd(self, *args: str) -> List[str]:
         return ["docker", "compose", "--project-directory", str(ROOT), "--env-file", str(self.env_file), *args]
@@ -205,13 +226,17 @@ class Deployment:
             # Don't print passwords from database URLs in CI logs
             shown = re.sub(r"://([^:/@\s]+):[^@\s]+@", r"://\1:***@", " ".join(shlex.quote(a) for a in args))
             print("+ docker compose " + shown, flush=True)
+        start = time.time()
         r = subprocess.run(cmd, cwd=ROOT, env=self.env, text=True, capture_output=capture)
+        log_slow(f"docker compose {args[0]}", start)
         if check and r.returncode:
             die(f"`docker compose {' '.join(args)}` failed{': ' + r.stderr.strip() if capture else ''}")
         return r
 
     def docker(self, *args: str, check=True) -> str:
+        start = time.time()
         r = subprocess.run(["docker", *args], text=True, capture_output=True)
+        log_slow(f"docker {args[0]}", start)
         if check and r.returncode:
             die(f"`docker {' '.join(args)}` failed: {r.stderr.strip()}")
         return r.stdout.strip()
@@ -239,18 +264,28 @@ class Deployment:
     def proxy_running(self, services: List[str]) -> bool:
         return "proxy" in services and bool(self.containers("proxy", all_states=False))
 
-    def set_upstream(self, services: List[str], containers: List[str]) -> bool:
+    def switch_proxy(self, services: List[str], containers: List[str]) -> bool:
         """
-        Points nginx at specific backend containers. Returns whether nginx was switched to them.
+        Applies nginx config changes, and points nginx at specific backend containers. Returns whether it was switched.
         Old replicas must stop receiving new requests *before* they are stopped: during a graceful shutdown
         uwsgi still accepts connections but never answers them, and nginx can't retry non-idempotent requests.
         """
         if not self.proxy_running(services):
             return False
         ips = [self.docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", c).split()[0] for c in containers]
-        servers = "".join(f"server {ip}:{UWSGI_PORT} max_fails=1 fail_timeout=5s;\n" for ip in ips)
+        servers = " ".join(f"server {ip}:{UWSGI_PORT} max_fails=1 fail_timeout=5s;" for ip in ips)
+        r = self.compose("exec", "-T", "proxy", "sh", "/tmp/etc/nginx/configure.sh", "--reload", servers, check=False)
+        if r.returncode == 0:
+            return True
+        if r.returncode == 2:
+            log("The nginx configuration is valid but nginx couldn't reload: restarting the proxy")
+            self.compose("restart", "proxy")
+            self.wait_proxy()
+        else:
+            log("WARNING: the new nginx configuration is invalid (see above)")
+        # With the configuration it has, then
         r = self.compose("exec", "-T", "proxy", "sh", "-c",
-                         'printf "%s" "$1" > /etc/nginx/upstreams/backend.conf && nginx -t -q && nginx -s reload',
+                         'printf "%s\\n" "$1" > /etc/nginx/upstreams/backend.conf && nginx -t -q && kill -HUP "$(cat /tmp/nginx.pid)"',
                          "_", servers, check=False)
         if r.returncode:
             log("WARNING: could not point nginx at the new replicas: requests to the old ones may fail while they stop")
@@ -263,24 +298,41 @@ class Deployment:
         return any(f[1].endswith(f":{UWSGI_PORT:04X}") and f[3] in ("01", "03")
                    for f in (line.split() for line in r.stdout.splitlines()) if len(f) > 3)
 
-    def reconfigure_proxy(self, services: List[str], fatal: bool = True) -> None:
-        """Applies nginx config changes, and points nginx at the "backend" DNS name (all running replicas)."""
+    def reconfigure_proxy(self, services: List[str]) -> bool:
+        """
+        Applies nginx config changes, and points nginx at the "backend" DNS name (all running replicas).
+        Returns whether there is a proxy to configure.
+        """
         if not self.proxy_running(services):
-            return
+            return False
         r = self.compose("exec", "-T", "proxy", "sh", "/tmp/etc/nginx/configure.sh", "--reload", check=False)
         if r.returncode == 0:
-            return
+            return True
         if r.returncode == 2:
             log("The nginx configuration is valid but nginx couldn't reload: restarting the proxy")
             self.compose("restart", "proxy")
             self.wait_proxy()
-            return
+            return True
         # Invalid configuration: restarting nginx would take everything down. It keeps the previous configuration,
         # but must still re-resolve the backend replicas.
         self.compose("exec", "-T", "proxy", "nginx", "-s", "reload", check=False)
-        if fatal:
-            die("The new nginx configuration is invalid (see above): nginx still runs with the previous one.")
-        log("WARNING: the new nginx configuration is invalid (see above)")
+        die("The new nginx configuration is invalid (see above): nginx still runs with the previous one.")
+
+    def same_image(self, running: str, new: str, service: dict) -> bool:
+        """
+        Whether the containers of both images would be the same. The proxy's image ends with a copy of its configuration
+        (services/nginx/Dockerfile), for Kubernetes: any change there makes another image. Compose mounts the folder
+        over that copy, and nginx reloads it: recreating the proxy would only make requests fail for a few seconds.
+        """
+        if running == new:
+            return True
+        if not any(v.get("target") == PROXY_CONFIG_DIR for v in service.get("volumes") or []):
+            return False
+        images = [json.loads(self.docker("image", "inspect", "-f", "{{json .}}", i, check=False) or "null") for i in (running, new)]
+        if not all(images):
+            return False
+        before, after = ((i["RootFS"]["Layers"][:-1], {**i["Config"], "Labels": None, "Image": None}) for i in images)
+        return before == after
 
     def only_tag_changed(self, service: str, config: dict) -> bool:
         """
@@ -293,7 +345,8 @@ class Deployment:
             return False
         running_image, running_id, running_hash = self.docker(
             "inspect", "-f", '{{.Config.Image}} {{.Image}} {{index .Config.Labels "com.docker.compose.config-hash"}}', running[0]).split()
-        if running_id != self.docker("image", "inspect", "-f", "{{.Id}}", image, check=False):
+        new_id = self.docker("image", "inspect", "-f", "{{.Id}}", image, check=False)
+        if not new_id or not self.same_image(running_id, new_id, config["services"][service]):
             return False
         prefix = image[: -len(self.version) - 1]  # repo:service
         env = {**self.env}
@@ -324,6 +377,48 @@ class Deployment:
             log(f"Running pre-deploy hook: {hook}")
             subprocess.run(hook, shell=True, cwd=ROOT, env=self.env, check=True)
 
+    # --- images ---
+    def our_services(self, config: dict) -> List[str]:
+        """The services that run images we build: the others' (postgres...) are upstream's"""
+        built = [name for name, s in config["services"].items() if s.get("build")]
+        built_images = {config["services"][name]["image"] for name in built}
+        return [name for name, s in config["services"].items() if name in built or s.get("image") in built_images]
+
+    def record_fetched(self) -> None:
+        """Before the images come: a deploy that fails, or never happens, must not leave them on the disk forever"""
+        if not self.version:
+            return
+        self.state = self.read_state()
+        fetched = [v for v in self.state.get("fetched", []) if v != self.version]
+        self.state["fetched"] = [*fetched, self.version][-KEEP_FETCHED:]
+        self.write_state()
+
+    def pull_images(self, config: dict, ours: List[str]) -> None:
+        # We only pull our images, so that a new upstream release of e.g. postgres doesn't restart the database.
+        # Versioned tags never change: no need to contact the registry if we have them (e.g. fast rollbacks)
+        # (like `pull --policy missing`, which older docker compose versions don't have)
+        to_pull = [s for s in ours if not (self.version and self.image_exists(config["services"][s]["image"]))]
+        if to_pull:
+            self.compose("pull", *to_pull)
+
+    def check_images(self, config: dict, ours: List[str]) -> None:
+        """Without its image, `docker compose run` would start to build it here, and fail much later for another reason"""
+        missing = sorted({config["services"][s]["image"] for s in ours if not self.image_exists(config["services"][s]["image"])})
+        if missing:
+            die(f"These images aren't on this host: {', '.join(missing)}. Were they built and pushed? "
+                "Is the disk full (`docker system df`)? Nothing running was changed.")
+
+    def pull(self) -> None:
+        if not self.version:
+            die("Which version? Pass --version, or set $QABOARD_VERSION")
+        log(f"Pulling the images of {self.project} version={self.version}")
+        config = self.config()
+        ours = self.our_services(config)
+        self.record_fetched()
+        self.pull_images(config, ours)
+        self.check_images(config, ours)
+        log(f"✅ The images of {self.version} are ready to deploy")
+
     # --- deploy ---
     def up(self, build: bool = False, pull: bool = True, init: bool = False) -> None:
         log(f"Deploying {self.project} version={self.version or '(untagged)'} with {self.env_file}")
@@ -342,18 +437,13 @@ class Deployment:
         self.run_hook()
 
         # 1. Images
-        built = [name for name, s in config["services"].items() if s.get("build")]
-        built_images = {config["services"][name]["image"] for name in built}
-        ours = [name for name, s in config["services"].items() if name in built or s.get("image") in built_images]
+        ours = self.our_services(config)
+        self.record_fetched()
         if build:
-            self.compose("build", *built)
+            self.compose("build", *[name for name in ours if config["services"][name].get("build")])
         elif pull:
-            # We only pull our images, so that a new upstream release of e.g. postgres doesn't restart the database.
-            # Versioned tags never change: no need to contact the registry if we have them (e.g. fast rollbacks)
-            # (like `pull --policy missing`, which older docker compose versions don't have)
-            to_pull = [s for s in ours if not (self.version and self.image_exists(config["services"][s]["image"]))]
-            if to_pull:
-                self.compose("pull", *to_pull)
+            self.pull_images(config, ours)
+        self.check_images(config, ours)
 
         # 2. Migrations
         if "db" in services:
@@ -368,16 +458,24 @@ class Deployment:
             self.up_services(infra, config, "--remove-orphans")
 
         # 4. Backend
-        self.rolling_update("backend", replicas, services)
+        configured = self.rolling_update("backend", replicas, services)
 
-        # 5. Proxy (after the backend: nginx doesn't start if "backend" can't be resolved) and static bundles
-        last = [s for s in ("proxy", *STATIC_SERVICES) if s in services]
-        if last and "proxy" not in self.up_services(last, config):
-            self.reconfigure_proxy(services)  # the proxy wasn't recreated: apply nginx config changes
-        elif "proxy" in last:
-            self.wait_proxy()
+        # 5. Static bundles, then the proxy (after the backend: nginx doesn't start if "backend" can't be resolved). Alone:
+        # when it's recreated nothing answers until it's back, it must not wait for the others
+        static = [s for s in STATIC_SERVICES if s in services]
+        if static:
+            self.up_services(static, config)
+        if "proxy" in services:
+            before, start = self.containers("proxy", all_states=False), time.time()
+            if self.up_services(["proxy"], config):
+                self.wait_proxy()
+                if before and before != self.containers("proxy", all_states=False):
+                    log(f"The proxy was recreated, its image or settings changed: requests failed for up to {time.time() - start:.0f}s")
+            elif not configured:
+                self.reconfigure_proxy(services)  # neither recreated nor reloaded yet: apply nginx config changes
 
-        # 6. Bookkeeping
+        # 6. Bookkeeping. Read again: `pull` may have recorded the next version meanwhile
+        self.state = self.read_state()
         if self.version and self.version != self.state.get("current"):
             if self.state.get("current"):
                 self.state["previous"] = self.state["current"]
@@ -388,11 +486,12 @@ class Deployment:
             "by": os.environ.get("GITLAB_USER_LOGIN") or os.environ.get("USER"),
             "pipeline": os.environ.get("CI_PIPELINE_URL"),
         }])[-50:]
-        self.state_path.write_text(json.dumps(self.state, indent=2))
+        self.write_state()
         self.cleanup_images(config, ours)
         log(f"✅ Deployed {self.project} {self.version or ''}")
 
-    def rolling_update(self, service: str, replicas: int, services: List[str]) -> None:
+    def rolling_update(self, service: str, replicas: int, services: List[str]) -> bool:
+        """Returns whether the proxy got its new configuration on the way"""
         for c in self.containers(service):
             if self.health(c).startswith(("exited", "dead", "created")):
                 self.docker("rm", "-f", c)
@@ -404,7 +503,7 @@ class Deployment:
         up_to_date = [c for c in old if self.docker("inspect", "-f", '{{.Image}} {{index .Config.Labels "com.docker.compose.config-hash"}}', c) == f"{image_id} {config_hash}"]
         if old and len(up_to_date) == len(old) == replicas:
             log(f"{service} is up to date ({replicas} replicas)")
-            return
+            return False
 
         log(f"Starting {replicas} new {service} replicas next to the {len(old)} running")
         self.compose("up", "-d", "--no-deps", "--no-build", "--no-recreate", "--scale", f"{service}={len(old) + replicas}", service)
@@ -424,9 +523,7 @@ class Deployment:
             die(f"{service} failed its healthcheck")
 
         if old:
-            # A proxy started before deploy.py existed doesn't have /etc/nginx/upstreams/ yet
-            self.reconfigure_proxy(services, fatal=False)
-            switched = self.set_upstream(services, new)  # new requests only go to the new replicas
+            switched = self.switch_proxy(services, new)  # new requests only go to the new replicas
             # nginx's reload is asynchronous: its old workers can still send requests they accepted to the old replicas
             time.sleep(DRAIN_SECONDS)
             # uwsgi's graceful shutdown only finishes the requests its workers accepted: those still queued are reset (502),
@@ -440,7 +537,7 @@ class Deployment:
             log(f"Stopping the {len(old)} old {service} replicas (they finish in-flight requests)")
             self.docker("stop", "-t", "60", *old)
             self.docker("rm", *old)
-        self.reconfigure_proxy(services)  # back to the "backend" DNS name, that now resolves to the new replicas
+        return self.reconfigure_proxy(services)  # back to the "backend" DNS name, that now resolves to the new replicas
 
     def wait_proxy(self, timeout: int = 30) -> None:
         """A new proxy container takes a moment before nginx serves requests."""
@@ -471,11 +568,14 @@ class Deployment:
     def cleanup_images(self, config: dict, ours: List[str]) -> None:
         """
         Every version has its own tags: remove the images of versions we deployed in the past,
-        so we don't fill the disk. We keep the last few for fast rollbacks, and never touch versions we didn't deploy.
+        so we don't fill the disk. We keep the last few for fast rollbacks. Also those we fetched before this version and
+        never deployed (what's fetched after it may be deployed next), and never versions we know nothing about.
         """
         history = [h["version"] for h in self.state.get("history", []) if h.get("version")]
         keep = set(history[-KEEP_IMAGES:])
-        old_versions = set(history) - keep
+        fetched = self.state.get("fetched", [])
+        skipped = fetched[:fetched.index(self.version)] if self.version in fetched else []
+        old_versions = {*history, *skipped} - keep
         if not self.version or not old_versions:
             return
         for name in ours:
@@ -568,6 +668,8 @@ def main() -> None:
     up.add_argument("--build", action="store_true", help="build the images instead of pulling them")
     up.add_argument("--no-pull", action="store_true", help="use the local images")
     up.add_argument("--init", action="store_true", help="allow deploying a new environment (empty database)")
+    pull = sub.add_parser("pull", help="only download the images of a version, so that `up` finds them: nothing running changes")
+    pull.add_argument("--version", help="image version (default: $QABOARD_VERSION, else the deployed version)")
     rollback = sub.add_parser("rollback", help="redeploy the previous version")
     rollback.add_argument("--no-pull", action="store_true", help="use the local images")
     sub.add_parser("status", help="show the deployed version and containers")
@@ -586,6 +688,8 @@ def main() -> None:
     deployment = Deployment(args.env_file, version=getattr(args, "version", None), site_dir=args.site_dir)
     if args.command == "up":
         deployment.up(build=args.build, pull=not args.no_pull, init=args.init)
+    elif args.command == "pull":
+        deployment.pull()
     elif args.command == "rollback":
         deployment.rollback(pull=not args.no_pull)
     elif args.command == "status":

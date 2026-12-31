@@ -7,7 +7,7 @@ import { automatic_metrics } from "../metrics/keyMetrics";
 import { missed_of } from "../metrics/missed";
 import { metric_info } from "../metrics/metricDefinitions";
 import { is_number } from "../utils/types";
-import { compared_run } from "../utils/runArea";
+import { compared_run } from "../utils/annotationsChange";
 
 /** @import { AttentionKind, Attention, ComparedRun, MetricChange, MetricInfo, Metrics, NoRun, Run } from "../api/types" */
 /** @typedef {NonNullable<Attention["reasons"]>[number]} Reason */
@@ -25,6 +25,8 @@ export const attention_kinds = {
   improved: { label: 'Improved' },
   // its area was redrawn since the reference ran, or it's another one: the numbers are about two crops
   area: { label: 'Not the same area' },
+  // someone changed the annotations since the reference ran, or it got others: the numbers are against two ground truths
+  annotations: { label: 'Not the same annotations' },
   // no matching run in the reference: a new test, another configuration...
   unmatched: { label: 'Without a reference run' },
   // they have a reference run, but no metric in common: nothing says whether they changed
@@ -139,7 +141,7 @@ export const attention_of = (output, output_ref, keys, available_metrics = {}) =
   const reasons = missed_of(output);
   if (reasons.length > 0) return missed_result(result, { reasons, output, output_ref: compared_run(output, output_ref), keys, available_metrics });
   if (!output_ref || output_ref.id === undefined) return result('unmatched');
-  if (!compared_run(output, output_ref)) return result('area');
+  if (!compared_run(output, output_ref)) return result(output.reference_mismatch?.region ? 'area' : 'annotations');
   // it works again
   if (output_ref.is_failed) return result('improved', { fixed: true });
   if (output_ref.is_pending || output_ref.is_running) return result('uncompared');

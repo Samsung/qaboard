@@ -126,3 +126,13 @@ def test_answers_are_what_is_documented(client, storage):
   found = [difference for schema, answer in answers for difference in differences(schema, answer)]
   assert not found, "\n".join(sorted(set(found)))
   assert get(f'/output/{saved.id}/manifest') == {"image.png": {"st_size": 10}}
+
+
+def test_the_types_of_regions():
+  """What a region is, by its `type`: for annotations, and for collections' members, which say where theirs came from"""
+  box, time = {"x": 1, "y": 2, "w": 3, "h": 4}, {"type": "interval", "start": 1.5, "end": 4.0}
+  said = {"annotation": {"id": "a" * 16, "labels": ["horn"], "version": 1}}
+  for region in (box, {**box, "type": "bbox", "image_width": 10, "image_height": 10}, time, {**time, **box}):
+    assert differences('AnnotationRegion', region) == differences('Region', {**region, **said}) == [], region
+  for region in ({"type": "interval", "start": 1.5}, {"x": 1}, {**box, "type": "polygon"}, {**time, "start": "1"}):
+    assert differences('AnnotationRegion', region) and differences('Region', region), region

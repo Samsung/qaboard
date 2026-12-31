@@ -206,6 +206,38 @@ def test_the_summary_leaves_out_areas_redrawn_since():
   assert comparison['tests'][1]['metrics']['m']['ref'] == 30
 
 
+def used(digest, *annotations):
+  return {'data': {'annotations': list(annotations), 'annotations_used': {'version': 1, 'digest': digest, 'count': len(annotations)}}}
+
+
+def test_the_summary_leaves_out_annotations_changed_since():
+  relabeled = FIXTURE['expected']['relabeled']
+  outputs = lambda side: [{'id': i, 'test_input_path': f'{i}.png', 'metrics': {'m': value}, **used(label, {'id': 'ab'[i], 'labels': [label]})}
+                          for i, (label, value) in enumerate(zip(relabeled[f'labels_{side}'], relabeled[side]))]
+  for aggregation in ('average', 'sum'):
+    metric = compare_outputs(outputs('new'), outputs('ref'), {'m': {'aggregation': aggregation}})['metrics']['m']
+    assert {side: metric[side]['value'] for side in ('new', 'ref')} == relabeled[aggregation]
+    assert metric['compared'] == relabeled['compared']
+
+
+def test_annotations_that_changed_since_the_reference():
+  run = lambda id, path, data: {'id': id, 'test_input_path': path, 'metrics': {'m': id}, **data}
+  car, van = {'id': 'a', 'labels': ['car']}, {'id': 'a', 'labels': ['van']}
+  comparison = compare_outputs([run(1, 'x', used('new', van)), run(2, 'y', used('same', car)), run(3, 'z', used('new', car))],
+                               [run(4, 'x', used('old', car)), run(5, 'y', used('same', car))], {'m': {}})
+  assert [test.get('annotations_changed') for test in comparison['tests']] == [{'added': 0, 'removed': 0, 'changed': 1}, None, None]
+  # the same test all the same: the run still says which run it was, with its numbers
+  assert comparison['tests'][0]['reference_mismatch'] is None and comparison['tests'][0]['metrics']['m']['ref'] == 4
+  # but not how they changed
+  assert [(test['metrics']['m']['delta'], test['metrics']['m']['delta_relative']) for test in comparison['tests'][:2]] == [(None, None), (-3, -0.6)]
+  metric = comparison['metrics']['m']
+  assert (metric['delta'], metric['compared'], metric['new']['count'], metric['ref']['count']) == (2.5 - 5, 1, 3, 2)
+  # nothing left to compare
+  alone = compare_outputs([run(1, 'x', used('new', van))], [run(4, 'x', used('old', car))], {'m': {'tolerance': 1}})
+  assert (alone['metrics']['m']['delta'], alone['metrics']['m']['delta_relative'], alone['metrics']['m']['compared']) == (None, None, 0)
+  assert alone['metrics']['m']['within_tolerance'] is False and 'within_tolerance' not in alone['tests'][0]['metrics']['m']
+
+
 def test_the_summary_uses_matched_runs_and_the_gate_all_those_on_the_same_inputs():
   run = lambda id, config, value: {'id': id, 'test_input_path': 'a', 'configurations': [config], 'metrics': {'m': value}}
   # int8 only, against a reference that ran fp32 too

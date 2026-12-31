@@ -61,7 +61,7 @@ const rawValue = (image, x, y) => {
 const RAW_SENSOR = { cfa: { pattern: 'GBRG', block: 1 }, bit_depth: 10, white_level: 1023, black_level: 64, fields: { pattern: 'GBRG', imageType: 'UI10', pedestal: 64 } };
 
 // metadata: of the runs' inputs, or run => its own. slow: ms before some paths are answered, by the end of the path
-const setup = async (page, { metadata = {}, manifests, qatools_config = default_config, runs, differences = {}, diff_delay = 0, eight_bit = false, raw = false, signed_in = true, annotations = null, facts = {}, media = null, slow = {} } = {}) => {
+const setup = async (page, { metadata = {}, manifests, qatools_config = default_config, runs, differences = {}, diff_delay = 0, eight_bit = false, raw = false, signed_in = true, annotations = null, own_annotations = {}, media = null, slow = {} } = {}) => {
   const api = {
     '/api/v1/config': annotations ? { annotation_sources: [{ id: 'iqe', label: 'IQE', group_noun: 'workspace' }] } : {},
     ...(annotations ? { '/api/v1/output/image/annotations/iqe': annotations } : {}),
@@ -72,12 +72,12 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
     '/api/v1/commit/new': commit('new', 1, 'New', metadata, qatools_config, runs),
     '/api/v1/commit/ref': commit('ref', 2, 'Reference', metadata, qatools_config, runs),
     // QA-Board's annotations, by input
-    '/api/v1/inputs/annotated': { inputs: Object.keys(facts) },
-    ...Object.fromEntries(Object.entries(facts).map(([input, answer]) => [`/api/v1/inputs/${input}/facts`, answer])),
+    '/api/v1/inputs/annotated': { inputs: Object.keys(own_annotations) },
+    ...Object.fromEntries(Object.entries(own_annotations).map(([input, answer]) => [`/api/v1/inputs/${input}/annotations`, answer])),
   };
   const pixel_requests = [];
   const diff_requests = [];
-  const fact_requests = [];
+  const annotation_requests = [];
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
   const wait = async ({ pathname }) => {
     const slow_path = Object.keys(slow).find(end => pathname.endsWith(end));
@@ -128,7 +128,7 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
     // like a server that doesn't analyze images: the viewer reads their pixels
     if (url.pathname === '/api/v1/output/image/analysis' || url.pathname === '/api/v1/output/image/highlight')
       return route.fulfill({ status: 404, json: { error: 'Not Found' } });
-    if (url.pathname.endsWith('/facts')) fact_requests.push(url.pathname.split('/')[4]);
+    if (url.pathname.endsWith('/annotations')) annotation_requests.push(url.pathname.split('/')[4]);
     const key = Object.keys(api).sort((a, b) => b.length - a.length).find(k => url.pathname.startsWith(k));
     return route.fulfill({ json: key ? api[key] : {} });
   });
@@ -153,7 +153,7 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
     return route.fulfill({ body: tile(request.join('/'), image), contentType: 'image/png' });
   });
   await page.goto(`/${project}/commit/new?reference=ref&selected_views=output-list`);
-  return { pixel_requests, diff_requests, fact_requests };
+  return { pixel_requests, diff_requests, annotation_requests };
 };
 
 // Another page of the app, without reloading it
@@ -738,7 +738,7 @@ test("another app's annotations: a layer per workspace, remembered", async ({ pa
   await setup(page, { annotations: ANNOTATIONS });
   // the layers button says there are some
   const button = page.getByRole('button', { name: /^Layers/ });
-  await expect(button).toHaveText('Layers 0/2');
+  await expect(button).toHaveText('2 sets of annotations');
   await button.click();
   const menu = page.getByRole('group', { name: 'Layers' });
   await menu.getByRole('checkbox', { name: 'Halo review yours 2' }).check();
@@ -764,15 +764,15 @@ test("another app's annotations: a layer per workspace, remembered", async ({ pa
 
 // The sets of annotations on the inputs of runs A and B; C has none
 const set = (id, name, fields) => ({ id, public_id: `set${name.replace(/[^a-z]/g, '')}`.padEnd(16, 'x').slice(0, 16), name, kind: 'everyone', shared: true, mine: false, color: null, color_index: id, created_by: { id: 2, user_name: 'bob', full_name: 'Bob B' }, ...fields });
-const fact = (id, set_id, x, key, value = null) => ({ id, public_id: `fact${id}`.padEnd(16, 'x'), set_id, region: { type: 'bbox', x, y: 60, w: 60, h: 60, image_width: 512, image_height: 384 }, key, value, version: 1 });
+const annotation = (id, set_id, x, label, description = '') => ({ id, public_id: `annotation${id}`.padEnd(16, 'x'), set_id, region: { type: 'bbox', x, y: 60, w: 60, h: 60, image_width: 512, image_height: 384 }, labels: [label], description, version: 1 });
 const FLAT = set(1, 'noise/flat'), TEXTURE = set(2, 'noise/texture'), TRUTH = set(3, 'truth/objects', { color: '#ff0000' });
-const FACTS = {
-  inputaxxxxxxxxxx: { sets: [FLAT, TRUTH], facts: [fact(1, 1, 20, 'sky', { description: 'Any grain is noise' }), fact(2, 3, 120, 'car')] },
-  inputbxxxxxxxxxx: { sets: [FLAT, TEXTURE], facts: [fact(3, 1, 20, 'wall'), fact(4, 2, 200, 'bark')] },
+const OWN_ANNOTATIONS = {
+  inputaxxxxxxxxxx: { sets: [FLAT, TRUTH], annotations: [annotation(1, 1, 20, 'sky', 'Any grain is noise'), annotation(2, 3, 120, 'car')] },
+  inputbxxxxxxxxxx: { sets: [FLAT, TEXTURE], annotations: [annotation(3, 1, 20, 'wall'), annotation(4, 2, 200, 'bark')] },
 };
 
 test('layers: turned on in one run, a set shows on all of them, and stays', async ({ page }) => {
-  const { fact_requests } = await setup(page, { runs: ['A', 'B', 'C'], facts: FACTS });
+  const { annotation_requests } = await setup(page, { runs: ['A', 'B', 'C'], own_annotations: OWN_ANNOTATIONS });
   const card = id => page.locator(`.output-card[data-output-id="${id}"]`);
   const outlines = id => card(id).locator('.qiv-pane').first().locator('.qiv-outline-line');
   const menu_of = async id => {
@@ -780,7 +780,7 @@ test('layers: turned on in one run, a set shows on all of them, and stays', asyn
     return card(id).getByRole('group', { name: 'Layers' });
   };
   // nothing about the runs themselves: nothing shows, the list says what there is
-  await expect(card(100).getByRole('button', { name: /^Layers/ })).toHaveText('Layers 0/2');
+  await expect(card(100).getByRole('button', { name: /^Layers/ })).toHaveText('2 sets of annotations');
   await expect(outlines(100)).toHaveCount(0);
 
   // one set, on every run at once
@@ -791,7 +791,7 @@ test('layers: turned on in one run, a set shows on all of them, and stays', asyn
   // a run whose input has none of it: listed with 0, and the server isn't asked
   await card(102).scrollIntoViewIfNeeded();
   await expect((await menu_of(102)).getByRole('checkbox', { name: 'noise/flat 0' })).toBeChecked();
-  expect([...new Set(fact_requests)].sort()).toEqual(['inputaxxxxxxxxxx', 'inputbxxxxxxxxxx']);
+  expect([...new Set(annotation_requests)].sort()).toEqual(['inputaxxxxxxxxxx', 'inputbxxxxxxxxxx']);
   await page.keyboard.press('Escape');
 
   // the whole namespace: the sets of the other runs too
@@ -1082,6 +1082,89 @@ test("compares with the reference's other files, instead of the same file or nex
   for (const card of [first, second]) await expect.poll(() => labelsOf(card)).toEqual(['new', 'ref']);
 });
 
+// The picture copied last: its size, and its colors at places given as shares of its width and height
+const copiedPicture = (page, places) => page.evaluate(async places => {
+  const bitmap = await createImageBitmap(await window.copied_picture);
+  const canvas = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height });
+  const context = canvas.getContext('2d');
+  context.drawImage(bitmap, 0, 0);
+  return {
+    width: bitmap.width, height: bitmap.height,
+    colors: places.map(([x, y]) => [...context.getImageData(Math.floor(x * bitmap.width), Math.floor(y * bitmap.height), 1, 1).data].slice(0, 3)),
+  };
+}, places);
+
+test('copies any of three images, their differences, or all of them as shown', async ({ page }) => {
+  // what browsers let pages read from the clipboard differs: we keep what's written
+  await page.addInitScript(() => {
+    window.ClipboardItem = class { constructor(items) { this.items = items; } };
+    Object.defineProperty(navigator, 'clipboard', { value: { write: async ([item]) => { window.copied_picture = item.items['image/png']; await window.copied_picture; } } });
+  });
+  const files = { 'image.png': { st_size: 1000, md5: 'a' }, 'stages/denoise.png': { st_size: 1000, md5: 'b' } };
+  await setup(page, { runs: ['A'], manifests: { new: files, ref: { ...files, 'image.png': { st_size: 1000, md5: 'd' } } } });
+  const card = page.locator('.output-card[data-output-id="100"]');
+  await expect.poll(() => labelsOf(card)).toEqual(['new', 'ref']);
+  await card.getByRole('button', { name: /vs ref/ }).click();
+  await card.getByRole('radio', { name: 'new', exact: true }).click();
+  await card.getByRole('option', { name: /denoise/ }).click();
+  // it closes once a file is picked
+  await card.getByRole('button', { name: /vs new · stages/ }).click();
+  await card.getByRole('radio', { name: 'Next to it' }).click();
+  await page.keyboard.press('Escape');
+  await expect(card.locator('.qiv-tile')).toHaveCount(2);
+  await expect(card.locator('.qiv-tile-note')).toHaveCount(2);
+
+  const menu = card.getByRole('group', { name: 'Copy or save the images' });
+  const copy = async (role, name) => {
+    await card.getByRole('button', { name: 'Copy or save the images' }).click();
+    await menu.getByRole(role, { name }).click();
+    await expect(menu).toHaveCount(0);
+    await expect(card.locator('.qiv-toast')).toContainText('Copied the');
+  };
+  const near = (color, expected) => color.forEach((value, i) => expect(Math.abs(value - expected[i])).toBeLessThan(12));
+  // the square of the new image is at 120, 120 (images, above)
+  const square_at = [120 / size.width, 120 / size.height];
+  await copy('button', /^Copy the ref.* image$/);
+  near((await copiedPicture(page, [square_at])).colors[0], [60, 60, 128]);
+  // the third image: the new one, inverted
+  await copy('button', /^Copy the .*denoise.* image$/);
+  const third = await copiedPicture(page, [square_at]);
+  near(third.colors[0], [235, 235, 235]);
+
+  // all: as large as what shows, each image in its place
+  const stage = await card.locator('.qiv-stage').boundingBox();
+  const places = await card.locator('.qiv-stage').evaluate((element, [x, y]) => {
+    const all = element.getBoundingClientRect();
+    return [element.querySelector('.qiv-pane'), ...element.querySelectorAll('.qiv-tile')].map(tile => {
+      const box = tile.getBoundingClientRect();
+      return [(box.left - all.left + x * box.width) / all.width, (box.top - all.top + y * box.height) / all.height];
+    });
+  }, square_at);
+  await copy('menuitem', 'Copy all, as shown');
+  const all = await copiedPicture(page, places);
+  expect(Math.abs(all.width / all.height - stage.width / stage.height)).toBeLessThan(0.02);
+  near(all.colors[0], [20, 20, 20]);
+  near(all.colors[1], [60, 60, 128]);
+  near(all.colors[2], [235, 235, 235]);
+
+  // the differences have their own
+  await card.getByRole('radio', { name: 'Difference' }).click();
+  await expect(card.locator('.qiv-tile canvas.qiv-diff')).toHaveCount(2);
+  await copy('button', /^Copy the difference .*ref/);
+  expect((await copiedPicture(page, [square_at])).width).toBe(third.width);
+  // and all of them come with the legend of their colors: the two ends of its bar
+  const bar = await card.locator('.qiv-legend-bar').evaluate(element => {
+    const all = element.closest('.qiv-stage').getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    const colors = getComputedStyle(element).backgroundImage.match(/rgb\([^)]*\)/g).map(color => color.match(/\d+/g).map(Number));
+    const y = (box.top - all.top + box.height / 2) / all.height;
+    return { places: [box.left + 1.5, box.right - 1.5].map(x => [(x - all.left) / all.width, y]), colors: [colors[0], colors.at(-1)] };
+  });
+  await copy('menuitem', 'Copy all, as shown');
+  const with_legend = await copiedPicture(page, bar.places);
+  with_legend.colors.forEach((color, i) => color.forEach((value, c) => expect(Math.abs(value - bar.colors[i][c])).toBeLessThan(40)));
+});
+
 test("compares with each run's input", async ({ page }) => {
   const inputs = new Set();
   page.on('request', request => {
@@ -1152,4 +1235,39 @@ test('shows one image when the reference is the same file', async ({ page }) => 
   await expect(page.getByText('same image as the reference')).toBeVisible();
   await expect(page.getByRole('radiogroup', { name: 'Compare' })).toHaveCount(0);
   await expect(page.locator('.qiv-readout')).toContainText('512×384');
+});
+
+test("a run's menu stays inside the window and scrolls, its submenus out of it", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await setup(page, { runs: ['A', 'B'], own_annotations: OWN_ANNOTATIONS });
+  const inside = async locator => {
+    const box = await locator.boundingBox();
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(420);
+  };
+  const card = page.locator('.output-card[data-output-id="100"]');
+  const origin = page.getByRole('menuitem', { name: /^Batch & database in names/ });
+  const opened = async () => {
+    const menu = page.getByRole('menu').filter({ has: page.getByRole('menuitem', { name: /^Annotate this input/ }) });
+    await inside(menu);
+    expect(await menu.evaluate(e => e.scrollHeight > e.clientHeight)).toBe(true);
+    // the last items are a scroll away, and what opens from them isn't cut
+    await origin.scrollIntoViewIfNeeded();
+    await origin.hover();
+    const always = page.getByRole('option', { name: 'Always' });
+    await expect(always).toBeVisible();
+    await always.hover();
+    await page.waitForTimeout(600);
+    await expect(menu).toBeVisible();
+    await inside(always);
+    return always;
+  };
+  await card.getByRole('button', { name: 'Run actions' }).click();
+  await (await opened()).click();
+  await expect(page.locator('.run-origin').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(origin).toHaveCount(0);
+  // the same menu, on the run's name
+  await card.locator('.run-name').first().hover();
+  await opened();
 });

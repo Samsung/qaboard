@@ -29,13 +29,13 @@ import warnings
 from pathlib import Path
 from typing import Any
 
-import yaml
+from .yaml_files import safe_load
 
 
 def site_entry_points(group):
     """Installed entry points in a group, e.g. qaboard.site or qaboard.hooks."""
-    from importlib.metadata import entry_points
-    return entry_points(group=group)
+    from .installed import entry_points
+    return entry_points(group)
 
 
 def ignores_site() -> bool:
@@ -75,8 +75,11 @@ def _load_secrets(path, check_permissions=False):
       import sys
       print(f"WARNING: {path} contains secrets but is readable by other users. Run: chmod 600 {path}", file=sys.stderr)
     with path.open() as f:
-      return yaml.load(f, Loader=yaml.SafeLoader) or {}
-  except (OSError, yaml.YAMLError) as e:
+      return safe_load(f) or {}
+  except Exception as e:
+    from yaml import YAMLError
+    if not isinstance(e, (OSError, YAMLError)):
+      raise
     import sys
     print(f"WARNING: Could not read {path}: {e}", file=sys.stderr)
     return {}
@@ -171,10 +174,13 @@ def site_qaboard_config() -> dict[str, Any]:
         if not path:
             return {}
         with path.open() as f:
-            site_qaboard = yaml.load(f, Loader=yaml.SafeLoader) or {}
+            site_qaboard = safe_load(f) or {}
         if not isinstance(site_qaboard, dict):
             raise ValueError("expected a mapping at the top level")
-    except (OSError, yaml.YAMLError, ValueError) as e:
+    except Exception as e:
+        from yaml import YAMLError
+        if not isinstance(e, (OSError, YAMLError, ValueError)):
+            raise
         from .ui import error
         error(f"Could not read the site's base qaboard.yaml (QABOARD_SITE_CONFIG={site_config('QABOARD_SITE_CONFIG')}): {e}")
         return {}

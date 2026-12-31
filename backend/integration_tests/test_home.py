@@ -147,13 +147,15 @@ def test_projects_that_didnt_choose_a_metric(logged_in, client):
 def test_my_projects(logged_in, client):
   alice = logged_in('alice', email='alice@example.com')
   run(client, batch_label='@alice| try', user='alice')
-  # a commit alice wrote, the CI ran
-  run(client, project=OTHER, commit_sha='c' * 40, commit_author_email='alice@example.com', user='qaboard', job_type='ci')
+  # a commit alice wrote, the CI ran. Lately: only the last 90 days count
+  written = clock.utcnow() - datetime.timedelta(days=2)
+  run(client, project=OTHER, commit_sha='c' * 40, commit_author_email='alice@example.com', user='qaboard', job_type='ci',
+      commit_authored_datetime=f"{written:%Y-%m-%dT%H:%M:%S}+00:00")
   run(client, project='third/repo', user='bob')
 
   projects = alice.get('/api/v1/projects?summary=true').get_json()
   assert projects[PROJECT]['my_latest_activity'] is not None
-  assert projects[OTHER]['my_latest_activity'].startswith('2026-10-01')
+  assert projects[OTHER]['my_latest_activity'].startswith(f'{written:%Y-%m-%d}')
   assert projects['third/repo']['my_latest_activity'] is None
   # only for signed-in users
   assert 'my_latest_activity' not in client.get('/api/v1/projects?summary=true').get_json()[PROJECT]

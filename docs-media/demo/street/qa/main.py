@@ -37,7 +37,8 @@ def run(context):
     flags = {**FLAGS, 'model': 'fp32', 'score_threshold': 0.25, 'nms_iou': 0.5,
              **json.loads((BUILD / 'flags.json').read_text())}
     photo = Image.open(context.input_path).convert('RGB')
-    if region := context.input_region:
+    region = context.annotation['region'] if context.annotation else None
+    if region:
         photo = photo.crop((region['x'], region['y'], region['x'] + region['w'], region['y'] + region['h']))
     if flags['model'] == 'int8':
         calibration = sorted((EXAMPLE / 'inputs' / 'slices' / 'calib').glob('*.jpg'))
@@ -58,6 +59,6 @@ def run(context):
     }
     (context.output_dir / 'media.jsonl').write_text(json.dumps(line) + '\n')
 
-    labels = labels_in(context.input_path.name, context.input_region)
+    labels = labels_in(context.input_path.name, region)
     missed = missed_labels(labels, [{'category_id': c, 'score': score, 'box': box} for c, score, box in found])
     return {'recall': round(1 - len(missed) / len(labels), 3) if labels else None, 'detections': len(found)}

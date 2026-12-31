@@ -518,9 +518,16 @@ def run_dir_in_commit(batch_label, platform, configurations, extra_parameters, r
     output_dirs_for_input_part(Path(rel_input_path), Path(database), config)
   )
 
+# The folder of runs whose input is the database itself (`--input .`, `use_parent_folder` with a file directly in the
+# database...). Never the configuration's folder: it has the runs on every other input, that a run cleaning its folder would
+# delete. The "_" can't come from another input's name (slugify_hash). Also used by the server (backend/models/TestInput.py)
+DATABASE_INPUT_DIR = '_database'
+
 def output_dirs_for_input_part(input_path, database, config):
-    input_dir = input_path.with_suffix('')
-    input_dir = Path(slugify_hash(input_dir.as_posix(), maxlength=70))
+    if input_path.name: # not Path('.'), that has no suffix to remove either
+        input_dir = Path(slugify_hash(input_path.with_suffix('').as_posix(), maxlength=70))
+    else:
+        input_dir = Path(DATABASE_INPUT_DIR)
     if config.get('outputs', {}).get('output_dir_uses_database'):
         url = bucket_inputs.url_of(database)
         if url:

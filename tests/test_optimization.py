@@ -3,10 +3,13 @@ The search space / solver YAML dialect is a user-facing contract: users write it
 web UI and it is saved with their batches. These tests pin the dialect down so it does
 not drift with the optimization engine underneath.
 """
+import json
+import os
 import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 from optuna.distributions import CategoricalDistribution, FloatDistribution, IntDistribution
@@ -526,6 +529,26 @@ class TestResume(unittest.TestCase):
     self.assertIsNone(check_resumable(study, {**signature, 'search_space': [{'Real': {'name': 'x', 'low': 0, 'high': 2}}]}))
     self.assertIn('objective', check_resumable(study, {**signature, 'objective': {'map': {'weight': 2}}}))
     self.assertIn('objective', check_resumable(study, {**signature, 'pareto': True}))
+
+
+class TestAnnotations(unittest.TestCase):
+  def test_the_search_keeps_those_it_started_with(self):
+    from qaboard.optimize import init_optimization
+    from qaboard.run_annotations import KEPT_ENV
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ):
+      config, checkpoint, kept = Path(tmp) / 'search.yaml', Path(tmp) / 'search.log', Path(tmp) / 'search.log.annotations'
+      def start(**options):
+        config.write_text(json.dumps({'search_space': [{'Real': {'name': 'x', 'low': 0, 'high': 1}}], 'objective': {'map': 'max'}, 'evaluations': 2, **options}))
+        init_optimization(config, checkpoint, None)
+      # left by a search whose checkpoint someone removed
+      kept.mkdir()
+      start()
+      self.assertEqual((os.environ[KEPT_ENV], kept.exists()), (str(kept.resolve()), False))
+      kept.mkdir()  # its first iteration saves them
+      start()
+      self.assertTrue(kept.exists())
+      start(resume=False)
+      self.assertFalse(kept.exists())
 
 
 class TestSummary(unittest.TestCase):

@@ -8,7 +8,7 @@ import { vi } from 'vitest';
 import { TableCompare, TableKpi } from '../../tables';
 import { distribution, changes, column_decimals, format_fixed, to_tsv, unshown_changes } from '../stats';
 import { ChangesSummary } from '../columns';
-import { sides_tsv } from '../tsv';
+import { diff_tsv, sides_tsv } from '../tsv';
 import { renderWithProviders } from '../../../test-utils';
 import { copyWithToast } from '../../../utils/clipboard';
 
@@ -113,6 +113,13 @@ describe('column statistics', () => {
       ['Run', 'Failed', 'PSNR [dB] new', 'PSNR [dB] develop', 'PSNR [dB] v2.3', 'Time [ms] new', 'Time [ms] develop', 'Time [ms] v2.3'],
       ['a.png', '', '32', '31', '', '500', '', ''],
     ]);
+  });
+
+  it('copies the Metrics diff as it shows: nothing next to runs that got other annotations than their reference', () => {
+    const run = (path, psnr, label) => ({ test_input_path: path, configurations: [], metrics: { psnr }, data: { annotations: [{ id: 'a', labels: [label] }], annotations_used: { version: 1, digest: label, count: 1 } } });
+    const rows = [{ output: run('a.png', 32, 'car'), output_ref: run('a.png', 40, 'car') }, { output: run('b.png', 10, 'van'), output_ref: run('b.png', 40, 'car') }];
+    const tsv = diff_tsv({ rows, metrics: [metric('psnr', { label: 'PSNR' })], labels: ['new', 'main'], name: o => o.test_input_path });
+    expect(tsv.split('\n').slice(1)).toEqual(['a.png\t\t32\t40\t-8\t-20', 'b.png\t\t10\t\t\t']);
   });
 
   it('says which runs miss their targets, when some do', () => {

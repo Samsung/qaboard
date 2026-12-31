@@ -31,7 +31,7 @@ batches with or without tuning values, and [automated tunings](/docs/auto-optimi
   ends, next to the other batches. Its search is saved in QA-Board as it goes: starting the same tuning again with a
   bigger budget continues it, whichever agent takes it.
 - When the project [describes its parameters](/docs/tuning-from-the-webapp#describe-your-parameters), the form asks an
-  agent for them: it runs `qa batch --params` in its copy of the commit, before the batches that wait. Nothing else runs.
+  agent for them: it runs `qa batch --list-params` in its copy of the commit, before the batches that wait. Nothing else runs.
 - **Redo** on a batch or a run asks an agent to do those runs again, from its copy of the commit. Their inputs must be
   where the commit's *qaboard.yaml* says the project's inputs are (`inputs.database`); allow other folders with
   `--databases`.

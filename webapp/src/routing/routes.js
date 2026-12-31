@@ -18,6 +18,7 @@ const RunsPage = page(() => import("../runs/RunsPage"));
 const ProjectHome = page(() => import("../runs/ProjectHome"));
 const InputsPage = page(() => import("../inputs/InputsPage"));
 const CollectionPage = page(() => import("../inputs/CollectionPage"));
+const AnnotationSetsPage = page(() => import("../inputs/AnnotationSetsPage"));
 const CollectionsPage = page(() => import("../inputs/CollectionsPage"));
 const AccessPage = page(() => import("../access/AccessPage"));
 const ProjectAdminPage = page(() => import("../projectAdmin/ProjectAdminPage"));
@@ -35,7 +36,7 @@ const ChooseNamePage = page(() => import("../login/ChooseNamePage"));
 const PersonPage = page(() => import("../people/PersonPage"));
 
 // The pages most clicks lead to are fetched ahead of time (App.jsx): the first click shows them at once
-export const preloadMainPages = () => Promise.all([CiCommitList.preload(), CiCommitResults.preload()]);
+export const preloadMainPages = () => Promise.all([ProjectHome.preload(), CiCommitList.preload(), CiCommitResults.preload()]);
 
 /** @type {Record<string, any>} */
 const pages = {
@@ -57,6 +58,7 @@ const pages = {
   inputs: InputsPage,
   collection: CollectionPage,
   collections: CollectionsPage,
+  annotations: AnnotationSetsPage,
   // the commits, or the runs for projects that only have those (src/runs/home.js)
   project: ProjectHome,
 };

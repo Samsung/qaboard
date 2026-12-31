@@ -5,7 +5,7 @@
  */
 import { side_color } from '../../../design/sideColors';
 import { qaboardAnnotationsToRegions, set_color } from '../regionProviders';
-import { annotation_layers, box_filters, filters_of, hidden_groups, is_layer_on, logged_layers, missing_layers, shown_groups, with_choice, with_filters, without_hidden } from '../runLayers';
+import { annotation_layers, box_filters, filters_of, hidden_groups, is_layer_on, layers_words, logged_layers, missing_layers, shown_groups, with_choice, with_filters, without_hidden } from '../runLayers';
 
 // how different two colors look (Oklab)
 const channel = value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
@@ -23,9 +23,9 @@ const bob = { id: 2, user_name: 'bob', full_name: 'Bob B' };
 // what the server has now
 const found = (x = 5) => qaboardAnnotationsToRegions({
   sets: [{ id: 1, public_id: 'flatflatflatflat', name: 'noise/flat', color_index: 1, created_by: bob }, { id: 2, name: 'review', mine: true, color: 'tomato' }, { id: 3, name: 'noise/texture', created_by: bob }],
-  facts: [
-    { id: 10, public_id: sky.id, set_id: 1, key: 'sky', region: box(x) }, { id: 11, public_id: 'roadroadroadroad', set_id: 1, key: 'road', region: box(60) },
-    { id: 12, set_id: 2, key: 'flare', region: box(80), value: { description: 'Look at the edge', color: 'red' } }, { id: 13, set_id: 3, region: box(90) },
+  annotations: [
+    { id: 10, public_id: sky.id, set_id: 1, labels: ['sky'], region: box(x) }, { id: 11, public_id: 'roadroadroadroad', set_id: 1, labels: ['road'], region: box(60) },
+    { id: 12, set_id: 2, labels: ['flare'], region: box(80), description: 'Look at the edge', color: 'red' }, { id: 13, set_id: 3, region: box(90) },
   ],
   image_width: 100, image_height: 50,
 });
@@ -118,7 +118,7 @@ describe('what people choose', () => {
 describe('colors that hold', () => {
   const set = (id, fields) => ({ id, public_id: `set${id}`, name: `s${id}`, color_index: id % 10, created_by: bob, ...fields });
   const colors_of = (...sets) => Object.fromEntries(layers_of(run(), {
-    sets: qaboardAnnotationsToRegions({ sets, facts: sets.map(({ id }) => ({ id: id * 100, set_id: id, region: box(id) })), image_width: 100, image_height: 50 }),
+    sets: qaboardAnnotationsToRegions({ sets, annotations: sets.map(({ id }) => ({ id: id * 100, set_id: id, region: box(id) })), image_width: 100, image_height: 50 }),
   }).map(layer => [layer.label, layer.color]));
 
   test('a set has one color, whatever else the image has, the one of the Inputs page', () => {
@@ -179,4 +179,16 @@ describe('the boxes runs log', () => {
     expect(hidden_groups(choices)).toEqual({ hidden: new Set(['ground truth']), hidden_ref: new Set(['ground truth']) });
     expect(hidden_groups({ logged: off, 'logged-ref:prediction': off, 'set:1': off })).toEqual({ hidden: new Set(['']), hidden_ref: new Set(['prediction']) });
   });
+});
+
+test("the viewer's button names what doesn't show, when it's sets of annotations", () => {
+  const layer = (id, section, regions = [box(1)]) => ({ id, section, regions });
+  const layers = [layer('logged', 'This run'), layer('a', 'Annotations'), layer('b', 'IQE'), layer('empty', 'Annotations', [])];
+  expect(layers_words(layers, ['logged'])).toBe('2 sets of annotations');
+  expect(layers_words(layers, ['logged', 'a'])).toBe('1 of 2 sets of annotations');
+  expect(layers_words(layers.slice(0, 2), ['logged'])).toBe('1 set of annotations');
+  // all of them show, or something of the run doesn't: how many
+  expect(layers_words(layers, ['logged', 'a', 'b'])).toBeUndefined();
+  expect(layers_words(layers, ['a'])).toBeUndefined();
+  expect(layers_words([], [])).toBeUndefined();
 });

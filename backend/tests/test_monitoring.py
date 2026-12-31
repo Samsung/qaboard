@@ -3,6 +3,7 @@ Tests for backend/monitoring.py: /metrics for Prometheus. Who can read it, what 
 how the processes of a container add up (forked processes here, a real uWSGI with several workers at the end),
 and the cache of the metrics that need the database.
 """
+import contextlib
 import json
 import os
 import re
@@ -643,7 +644,9 @@ def test_uwsgi_workers(tmp_path):
     workers = subprocess.run(['pgrep', '-P', str(server.pid)], capture_output=True, text=True).stdout.split()
     assert workers
     for pid in workers:
-      os.kill(int(pid), signal.SIGKILL)
+      # uWSGI may have recycled it since we listed them (max-requests)
+      with contextlib.suppress(ProcessLookupError):
+        os.kill(int(pid), signal.SIGKILL)
     for _ in range(150):
       try:
         if scrape('qaboard_http_requests_in_progress') == 1:

@@ -1,8 +1,10 @@
-// Pipelines on the commit page: their card comes first and shows their steps, against a mocked API.
+// Pipelines on the commit page: their card comes first in its section and shows their steps, against a mocked API.
 import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
 const qatools_config = { outputs: { visualizations: [{ name: 'Report', path: 'report.txt' }] } };
+
+const qatools_metrics = { available_metrics: { psnr: { label: 'PSNR', smaller_is_better: false } }, main_metrics: ['psnr'] };
 
 const output = (id, fields) => ({
   id, platform: 'linux', configurations: ['base'], extra_parameters: {}, metrics: {}, data: {},
@@ -106,4 +108,25 @@ test('a pipeline is the first card, with its steps', async ({ page }) => {
   await expect(page).toHaveURL(/batch=calibration/);
   await expect(page).toHaveURL(/filter=calibration-images/);
   await expect(page.locator('.output-card[data-output-id="201"]')).toBeVisible();
+});
+
+test('with sections, the pipeline is the first of its own', async ({ page }) => {
+  const reference = {
+    ...commit, id: 'def456', hexsha: 'def456', data: { qatools_config, qatools_metrics },
+    batches: { default: { ...commit.batches.default, id: 3, outputs: { 301: output(301, { test_input_path: 'images/A.png', data: { batch: 'evaluation' }, metrics: { psnr: 40 } }) } } },
+  };
+  const compared = { 101: { ...outputs[101], metrics: { psnr: 30 } }, 102: outputs[102], 103: outputs[103] };
+  const answers = {
+    abc123: { ...commit, data: { qatools_config, qatools_metrics }, batches: { default: { ...commit.batches.default, outputs: compared } } },
+    def456: reference,
+  };
+  await page.route('**/api/v1/commit/**', route => {
+    const id = Object.keys(answers).find(id => route.request().url().includes(id));
+    return id ? route.fulfill({ json: answers[id] }) : route.fallback();
+  });
+  await page.goto(`/${project}/commit/abc123?reference=def456&selected_views=visualizations`);
+  await expect(page.locator('.qa-runs-section-label')).toHaveText(['Regressed', 'Without a reference run']);
+  const cards = page.locator('.output-card[data-output-id]');
+  await expect(cards).toHaveCount(3);
+  expect(await cards.evaluateAll(all => all.map(card => card.getAttribute('data-output-id')))).toEqual(['101', '103', '102']);
 });

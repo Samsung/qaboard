@@ -22,10 +22,11 @@ def shell_value(value) -> str:
   return escaped_for_cli(str(value))
 
 
-def run_command(obj: dict[str, Any], run_context: RunContext, action: str, tuning_str: str | None, forwarded_args: list[str], gives_output: bool) -> str:
+def run_command(obj: dict[str, Any], run_context: RunContext, action: str, tuning_str: str | None, forwarded_args: list[str], gives_output: bool, annotations: str | None = None) -> str:
   """
   The command of a run, as people would type it: it says only what isn't the default.
   `obj`: the options of `qa` (ctx.obj). `action`: run, sync or postprocess. `tuning_str`: its parameters, as JSON, if any.
+  `annotations`: those it gets (run_annotations.as_option).
   """
   from .config import default_input_type
   # We could serialize properly the run_context/runner_options, and e.g. call "qa --pickled-cli" and use the CLI command below just for logs...
@@ -42,6 +43,7 @@ def run_command(obj: dict[str, Any], run_context: RunContext, action: str, tunin
     # We can't use --config, or "-c A -c B" until we ensure all clients updated a version supporting it
     f'--configuration {shell_value(configuration_str)}' if configuration_str != get_default_configuration(obj['inputs_settings']) else None,
     f'--tuning {shell_value(tuning_str)}' if tuning_str else None,
+    f'--annotations {shell_value(annotations)}' if annotations else None,
     action,
     f'--input {shell_value(run_context.rel_input_path)}',
     f'--output {shell_value(run_context.output_dir)}' if gives_output else None,

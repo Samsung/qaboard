@@ -42,6 +42,12 @@
       "properties": {
         "inputs": {"$ref": "#/$defs/inputs"},
         "tests": {"$ref": "#/$defs/inputs", "deprecated": true, "description": "Old name of `inputs`."},
+        "collections": {"$ref": "#/$defs/collections"},
+        "annotations": {"$ref": "#/$defs/annotations"},
+        "one_run_per": {
+          "enum": ["input", "annotation"],
+          "description": "`annotation`: a run for each of the annotations that `annotations` keep on the inputs, about its region: `context.annotation`. By default, a run per input."
+        },
         "configs": {"$ref": "#/$defs/configurations"},
         "configurations": {"$ref": "#/$defs/configurations", "description": "Same as configs."},
         "configuration": {"$ref": "#/$defs/configurations", "description": "Same as configs."},
@@ -101,6 +107,56 @@
         "batches_file": {"description": "Same as batches-file."}
       },
       "additionalProperties": false
+    },
+
+    "annotations": {
+      "description": "The annotations of its input that each run gets, `context.annotations`: e.g. the ground truth it computes a score with. They don't choose which inputs run. https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs#annotations",
+      "type": "object",
+      "properties": {
+        "sets": {"$ref": "#/$defs/names", "description": "Required, those of these sets: `labels/cars`, `noise/*`, or a list. A renamed set also answers to its old name. `labels/cars@2027-09-01`: as they were at the end of that day (UTC), or at a time, `labels/cars@2027-09-01T14:05Z`. A personal set, only by its name."},
+        "labels": {"$ref": "#/$defs/names", "description": "Only those with this label, or one of these."}
+      },
+      "required": ["sets"],
+      "additionalProperties": false
+    },
+    "names": {
+      "anyOf": [
+        {"type": "string"},
+        {"type": "array", "minItems": 1, "items": {"type": "string"}}
+      ]
+    },
+
+    "collections": {
+      "description": "Collections of inputs saved in QA-Board, e.g. `night/hard-cases@2` (without `@2`, the latest version). Their runs come before those of `inputs`. https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs#collections",
+      "anyOf": [
+        {"type": "string"},
+        {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/collection"}}
+      ]
+    },
+
+    "collection": {
+      "anyOf": [
+        {"type": "string", "description": "A collection's name, and maybe its version: `night/hard-cases@2`. Another project's: `group/repo:night/hard-cases`."},
+        {
+          "type": "object",
+          "description": "A collection under `name`, and the settings of its runs. Its inputs know their database: no `database` nor `globs`.",
+          "required": ["name"],
+          "properties": {
+            "name": {"type": "string", "description": "e.g. `night/hard-cases@2`"},
+            "configs": {"$ref": "#/$defs/configurations"},
+            "configurations": {"$ref": "#/$defs/configurations"},
+            "configuration": {"$ref": "#/$defs/configurations"},
+            "platform": {"$ref": "#/$defs/platform"},
+            "type": {"type": "string", "description": "The type of the inputs, one of inputs.types in qaboard.yaml."},
+            "local": {"$ref": "#/$defs/local_runner"},
+            "lsf": {"$ref": "#/$defs/lsf_runner"},
+            "celery": {"$ref": "#/$defs/celery_runner"},
+            "dask": {"$ref": "#/$defs/dask_runner"},
+            "kubernetes": {"$ref": "#/$defs/kubernetes_runner"}
+          },
+          "additionalProperties": false
+        }
+      ]
     },
 
     "inputs": {

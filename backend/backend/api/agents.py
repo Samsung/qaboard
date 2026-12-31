@@ -62,8 +62,11 @@ def agent_claim():
   body = body if isinstance(body, dict) else {}
   # before the claim, which can't be given again if this fails
   access = {"not_allowed": agents.not_allowed(token)} if body.get('check_access') is True else {}
-  # what someone waits for in the tuning form, then batches, then the exports to write in its folders
-  claimed = agents.claim(token, info_of(body), others=(export_agents.claim,), first=(params_agents.claim,))
+  # what someone waits for in the tuning form and batches, in turns, then the exports to write in its folders
+  first, others = (params_agents.claim,), (export_agents.claim,)
+  if params_agents.batches_turn(token):
+    first, others = (), (*first, *others)
+  claimed = agents.claim(token, info_of(body), others=others, first=first)
   return jsonify({"request": claimed, "interval": 5, **access})
 
 
@@ -88,7 +91,7 @@ def agent_report(request_id):
 
 @app.route('/api/v1/agents/params/<question_id>/report', methods=['POST'])
 def agent_params_report(question_id):
-  """{claim_id, status: running|done|failed|stopped|declined, answer?, message?} => {status, stop}. `answer`: what `qa batch --params` printed"""
+  """{claim_id, status: running|done|failed|stopped|declined, answer?, message?} => {status, stop}. `answer`: what `qa batch --list-params` printed"""
   return reported(params_agents.report, question_id)
 
 

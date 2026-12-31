@@ -69,4 +69,6 @@
 {"a":{"input_region":{"type":"bbox","x":0,"y":0,"w":8,"h":8},"gain":3},"b":{"input_region":{"type":"bbox","x":9,"y":0,"w":8,"h":8},"gain":3},"distance":0},
 {"a":{"input_region":{"type":"bbox","x":0,"y":0,"w":8,"h":8},"gain":3},"b":{"input_region":{"type":"bbox","x":9,"y":0,"w":8,"h":8},"gain":4},"distance":1.1285714285714286},
 {"a":{"input_region":{"type":"bbox","x":0,"y":0,"w":8,"h":8}},"b":{},"distance":0},
-{"a":{"input_region":"left"},"b":{"input_region":"right"},"distance":1.5142857142857142}]
+{"a":{"input_region":"left"},"b":{"input_region":"right"},"distance":1.5142857142857142},
+{"a":{"input_annotations":{"sets":["noise/flat"]}},"b":{"input_annotations":{"sets":["noise/flat"],"labels":["dark"]}},"distance":1.395121951219512},
+{"a":{"input_annotations":{"sets":["cars"]},"k":1},"b":{"input_annotations":{"sets":["vans"]},"k":1},"distance":1.1058823529411765}]

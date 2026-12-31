@@ -1,7 +1,7 @@
 """
 POST /api/v1/tests/params: the parameters a project describes for the tuning form.
 
-They are what the entrypoint's optional `params(context)` answers, through `qa batch --params`
+They are what the entrypoint's optional `params(context)` answers, through `qa batch --list-params`
 (qaboard/params_contract.py), for the tests of batches on a commit. The answer is kept in Redis (params_answers.py).
 Who runs the project's code is who would run the batch: this server, in the commit's artifacts, or an agent of the
 project, in its checkout (params_agents.py). While someone does, others get `pending` and the form asks again.
@@ -23,7 +23,7 @@ from qaboard import params_contract
 from qaboard.conventions import Reason
 from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
 
-from .. import clock
+from backend import clock
 from backend.flask_app import app
 from .. import agents, params_agents, params_answers
 from ..artifacts import manifests
@@ -32,7 +32,7 @@ from ..server_runner import server_runner, runs_in_server, DOCS
 from ..storage import UnsafePathError
 from .auth import login_required, require_project_access
 from .tuning import (
-  commit_batches_files, commit_qaboard_config, docs_link, get_groups_path, lookup_commit, read_batches_file, resolve_collections,
+  commit_batches_files, commit_qaboard_config, docs_link, get_groups_path, lookup_commit, read_batches_file, read_entrypoint, resolve_collections,
   run_with_timeout, sent_batches_files, with_envrcs, write_collections_file, write_sent_batches_files,
 )
 
@@ -61,14 +61,6 @@ def artifacts_digest(artifacts_dir: Path) -> str:
   return digest.hexdigest()
 
 
-def read_entrypoint(ci_commit, config: dict) -> Optional[str]:
-  entrypoint = (config.get('project') or {}).get('entrypoint')
-  try:
-    return (ci_commit.repo_artifacts_dir / str(entrypoint)).read_text(encoding='utf-8', errors='replace') if entrypoint else None
-  except OSError:
-    return None
-
-
 def pending(by: str, status: str, agent: Optional[str] = None):
   """Someone computes the answer: ask again. `by`: "server" or "agent", `status`: waiting (nobody took it yet) or running"""
   return jsonify({**NOTHING, "pending": {"by": by, "status": status, "agent": agent}}), 202
@@ -78,8 +70,8 @@ def pending(by: str, status: str, agent: Optional[str] = None):
 @login_required
 def get_params():
   """
-  ?project=&commit=&name= (repeated for several batches)&run_on=, {groups, batches_files?, changes?}: `changes` are the
-  structural values people chose (another version of a block), given to the hook.
+  ?project=&commit=&name= (repeated for several batches)&run_on=, {groups, batches_files?, changes?, refresh?}: `changes`
+  are the structural values people chose (another version of a block), given to the hook. `refresh`: forget the answer we have.
   => {version, available, configurations, warnings, cached, computed_at}, 202 with `pending` while it's computed.
   `available` is false without a hook, or when nobody can run the project's code: runs never need the answer.
   """
@@ -108,7 +100,10 @@ def get_params():
   config = deepcopy(commit_qaboard_config(ci_commit))
   by_agent = agents.wanted(project_id, run_on)
   entrypoint = None
+  refresh = data.get("refresh") is True
   if by_agent:
+    if refresh:
+      params_answers.forget_no_hook(project_id, ci_commit.hexsha)
     if params_answers.has_no_hook(project_id, ci_commit.hexsha):
       return jsonify(NOTHING)
   else:
@@ -131,16 +126,17 @@ def get_params():
   # Everything the answer depends on, and nothing else: a commit's configuration, artifacts and batches files can
   # change, and collections hold what this user sees of them
   key = params_answers.key_of({
-    # (answers kept before `blocks` existed don't have them)
-    "contract": [params_contract.VERSION, "blocks"], "project": project_id, "commit": ci_commit.hexsha, "names": names, "changes": changes,
+    "format": [params_contract.VERSION, params_answers.FORMAT], "project": project_id, "commit": ci_commit.hexsha, "names": names, "changes": changes,
     # (a file that defines nothing changes nothing: people's empty files are the same question)
-    "files": [[str(f["path"]), batches] for f, batches in files_batches if batches],
+    "files": [[str(f["path"]), f["sha256"]] for f, batches in files_batches if batches],
     "entrypoint": digest_of(entrypoint), "config": digest_of(config), "collections": digest_of(collections),
     "artifacts": artifacts_digest(ci_commit.artifacts_dir),
     # an agent reads its own site's inputs, and resolves collections as who asked: we can't tell what they see
     **({"run_on": run_on, "user": g.actor.user.id} if by_agent else {}),
   })
-  if answer := kept_answer(key):
+  if refresh:
+    params_answers.forget(key)
+  elif answer := kept_answer(key):
     return answer
   if by_agent:
     return ask_an_agent(key, ci_commit, names, changes, data, run_on)
@@ -168,7 +164,10 @@ def ask_an_agent(key: Optional[str], ci_commit, names, changes: dict, data: dict
     return jsonify(NOTHING)
   if not params_agents.answering(ci_commit.project_id, run_on):
     # none is running (the form says it), or they're older than this
-    return jsonify({**NOTHING, "agents": True})
+    online = agents.online_names(ci_commit.project_id, batches=True)
+    return jsonify({**NOTHING, "agents": True, "warnings": [
+      f"This project may describe its parameters, but its agents online ({', '.join(sorted(online))}) don't read them: update their `qa`.",
+    ] if online else []})
   files = agents.batches_files_of(ci_commit.project_id, data)
   try:
     question = params_agents.ask(key, ci_commit.project_id, ci_commit.hexsha, g.actor.user.id, {
@@ -182,7 +181,7 @@ def ask_an_agent(key: Optional[str], ci_commit, names, changes: dict, data: dict
 
 
 def describe_here(key: Optional[str], ci_commit, names, changes: dict, batches_paths, collections: Optional[dict]):
-  """Runs `qa batch --params` in the commit's artifacts, and keeps what it answered, or why it failed"""
+  """Runs `qa batch --list-params` in the commit's artifacts, and keeps what it answered, or why it failed"""
   def failed(error: str, status: int):
     logger.info("Parameters of %s %s %s: %s", ci_commit.project_id, ci_commit.hexsha, names, error[-500:])
     params_answers.keep_failure(key, error, status)
@@ -195,10 +194,12 @@ def describe_here(key: Optional[str], ci_commit, names, changes: dict, batches_p
   except UnsafePathError as e:
     return failed(str(e), 400)
   cmd = with_envrcs(cwd, ' '.join([
-    'qa', 'batch', *itertools.chain.from_iterable(('--batches-file', quote(str(f))) for f in batches_paths),
-    # a qa older than --params would forward it to `qa run` and *run* the batch: with --list-inputs, it only lists the inputs
-    '--params', '--list-inputs',
-    *([f'--params-changes={quote(json.dumps(changes))}'] if changes else []),
+    'qa',
+    # what run() gets in context.params, given to the hook too
+    *([f'--tuning={quote(json.dumps(changes))}'] if changes else []),
+    'batch', *itertools.chain.from_iterable(('--batches-file', quote(str(f))) for f in batches_paths),
+    # a qa older than --list-params would forward it to `qa run` and *run* the batch: with --list-inputs, it only lists the inputs
+    '--list-params', '--list-inputs',
     *(f'--batch={quote(n)}' for n in names),
   ]))
   collections_file = write_collections_file(collections)
@@ -209,11 +210,13 @@ def describe_here(key: Optional[str], ci_commit, names, changes: dict, batches_p
     process = run_with_timeout(['bash', '-c', cmd], cwd=cwd, timeout=params_answers.COMPUTE_SECONDS, env=env)
   except subprocess.TimeoutExpired:
     return failed(f"params() took more than {params_answers.COMPUTE_SECONDS}s: QA-Board stopped it.", 504)
-  except OSError as e:
+  except (OSError, ValueError) as e:  # (a NUL in a batch's name)
     return failed(f"Could not run the project's params(): {e}", 500)
   finally:
     if collections_file:
       Path(collections_file).unlink(missing_ok=True)
+  if len(process.stdout) > params_contract.MAX_ANSWER_BYTES:
+    return failed(f"params() describes too much: over {params_contract.MAX_ANSWER_BYTES >> 20} MB for all the configurations of these tests.", 500)
   try:
     answer = params_contract.read_description(process.returncode, process.stdout, process.stderr)
   except ValueError as e:

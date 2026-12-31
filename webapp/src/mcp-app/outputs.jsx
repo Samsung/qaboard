@@ -23,6 +23,7 @@ import { firstFile } from "./files";
 import { useNav } from "./nav";
 import { Curves } from "./charts";
 import { CsvViewer } from "./CsvViewer";
+import { BinaryViewer } from "./BinaryViewer";
 import { FileBrowser } from "./FileBrowser";
 import { Images } from "./images";
 import { MediaViewer } from "./MediaViewer";
@@ -32,7 +33,7 @@ import { TextDiff } from "./TextDiff";
 import { Loading } from "./ui";
 
 // The types of files (qaboard/evidence/outputs.py) that open in a viewer, from their content
-const VIEWERS = ["benchmarks", "flame", "junit", "series", "events", "media", "plotly", "text"];
+const VIEWERS = ["benchmarks", "flame", "junit", "series", "events", "media", "plotly", "text", "binary"];
 const has_viewer = file => VIEWERS.includes(file.type) || is_audio(file.path) || is_video(file.path);
 
 // The web app's colors of the new results and of the reference (src/design/sideColors.js)
@@ -115,9 +116,17 @@ export function Content({ data, onOpen = () => {}, summary }) {
   return as_text;
 }
 
+// Binary files are read by parts, as people look at them
+function Binary({ data, compared, layout }) {
+  const height = useViewerHeight();
+  const labels = data.names ? shortNames(data.names) : { new: "this run", reference: "reference" };
+  return <BinaryViewer data={data} compared={compared} layout={layout} height={height} labels={{ first: labels.new, second: labels.reference, colors: { first: COLORS.new, second: COLORS.reference } }}/>;
+}
+
 // summary: what to show meanwhile, and instead when the content can't be had (else `fallback`, rendered only then)
 // compared: two files that aren't a run's, as `compare_files` was asked for them
-function Viewer({ run_id, reference_run_id, path, compared, summary, fallback, onOpen, title = true }) {
+// layout: how the model read a binary file
+function Viewer({ run_id, reference_run_id, path, compared, layout, summary, fallback, onOpen, title = true }) {
   const { result, error } = useTool(compared ? "read_files" : "read_output", compared ?? { run_id, path, ...(reference_run_id ? { reference_run_id } : {}) });
   const data = result?.structuredContent;
   if (error) return <>
@@ -129,7 +138,7 @@ function Viewer({ run_id, reference_run_id, path, compared, summary, fallback, o
     {title && <Title data={data}/>}
     <Links links={data.links}/>
     {(Array.isArray(data.notes) ? data.notes : []).map((note, i) => <div className="qa-sub" key={i}>{text(note)}</div>)}
-    <Content data={data} onOpen={onOpen} summary={fallback ?? summary}/>
+    {data.kind === "binary" ? <Binary data={data} compared={compared} layout={layout}/> : <Content data={data} onOpen={onOpen} summary={fallback ?? summary}/>}
   </>;
 }
 
@@ -180,6 +189,9 @@ export function OutputResult({ result, nested = false, plain = false }) {
       {VIEWERS.includes(data.kind) && !plain ? <Viewer {...file} summary={summary} title={false}/> : summary}
     </>;
   }
+  // the model got a matrix as images: people get the numbers
+  if (data.view === "binary" && data.path && !plain) return <Viewer {...file} layout={text(data.layout)} title={!nested}
+    summary={<><Links links={data.links}/>{images(result).length ? <Images images={images(result)} data={data}/> : <pre>{said[0]}</pre>}</>}/>;
   if (data.view === "images") return <>
     {!nested && <Title data={data}/>}
     <Links links={data.links} viewer="the image viewer"/>

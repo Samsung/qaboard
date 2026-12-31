@@ -1,7 +1,7 @@
 // The parameters the project describes for the tests chosen in Run tests / tuning: asks the server for them
 // (POST /api/v1/tests/params), and says where that stands. What the answer means: params.js.
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, keepPreviousData } from "@tanstack/react-query";
+import { useMemo, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { DateTime } from "luxon";
 import { Button, Classes, Icon, Intent, PopoverNext, Spinner } from "@blueprintjs/core";
 
@@ -9,7 +9,6 @@ import { http, errorMessage } from "../../api/http";
 import { toRelative } from "../../utils/dates";
 import { plural_number } from "../../utils/plural";
 import { catalog_from, describe_configuration, no_catalog, structural_changes } from "./params";
-
 
 // Asking runs the project's code, for minutes on some projects: the answers are kept, here and in the server
 const STALE_TIME = 30 * 60 * 1000;
@@ -26,56 +25,56 @@ export const next_poll = query => {
 const transient_failure = (failure_count, error) => failure_count < 2 && [502, 503].includes(error?.response?.status);
 const no_changes = {};
 
-/**
- * {catalog, loading, pending, error, computed_at, changes}: the parameters the project describes for `selection`.
- * `sets`: the values people chose (model.js). A structural parameter given one value, e.g. another version of a
- * block, changes which parameters exist: the project is asked again with it (`changes`).
- */
-export const useProjectParams = ({ project, selection, commit_id, available_tests_files, is_logged, batches_files, run_on, sets }) => {
-  const selected = selection.join(', ');
-  // the changes belong to the batches they were found for: others aren't asked with them
-  const [found, setFound] = useState({ selected: null, changes: no_changes });
-  const changes = found.selected === selected ? found.changes : no_changes;
-  const { data, error, isFetching, isPlaceholderData } = useQuery({
-    queryKey: ['tests-params', project, selected, commit_id ?? null, available_tests_files, batches_files ?? null, run_on ?? null, changes],
+// One question: what the project describes with these `changes`. No answer while it's `pending`
+const useDescription = ({ project, selection, commit_id, available_tests_files, batches_files, run_on, changes, enabled }) => {
+  // the next time it's asked, the server forgets the answer it kept
+  const refresh = useRef(false);
+  const { data, error, isFetching, refetch } = useQuery({
+    queryKey: ['tests-params', project, selection, commit_id ?? null, available_tests_files, batches_files ?? null, run_on ?? null, changes],
     queryFn: async ({ signal }) => {
       const params = { project, name: selection.length > 1 ? selection : selection[0], commit: commit_id, ...(run_on ? { run_on } : {}) };
-      const body = { groups: Object.values(available_tests_files ?? {}), changes, ...(batches_files ? { batches_files } : {}) };
+      const body = { groups: Object.values(available_tests_files ?? {}), changes, ...(batches_files ? { batches_files } : {}), ...(refresh.current ? { refresh: true } : {}) };
+      refresh.current = false;
       return (await http.post('/api/v1/tests/params', body, { params, signal, background: true })).data;
     },
-    enabled: !!selected && !!commit_id && is_logged,
-    placeholderData: keepPreviousData,
+    enabled: enabled && selection.length > 0 && !!commit_id,
     staleTime: query => query.state.data?.pending || query.state.data?.agents ? 0 : STALE_TIME,
     gcTime: GC_TIME,
     refetchInterval: next_poll,
     retry: transient_failure,
   });
-  // the previous question's answer says nothing about this one: neither its names, nor the values it refuses
-  const answer = !selected || error || isPlaceholderData || data?.pending ? null : data;
+  const answer = error || data?.pending ? null : data;
   const catalog = useMemo(() => answer ? catalog_from(answer) : no_catalog, [answer]);
-  const loading = !!selected && ((isFetching && !answer) || !!data?.pending) && !error;
-
-  // One more question per edit of the values: an answer may imply other changes than those it was asked with, and
-  // following each answer would never end. `followed`: the values the last changes came from
-  const followed = useRef(null);
-  useEffect(() => {
-    followed.current = null;
-  }, [selected]);
-  useEffect(() => {
-    if (!answer) return;
-    const next = structural_changes(catalog, sets);
-    const values = JSON.stringify(sets);
-    if (JSON.stringify(next) === JSON.stringify(changes) || values === followed.current) return;
-    followed.current = values;
-    setFound({ selected, changes: next });
-  }, [answer, catalog, sets, changes, selected]);
-
   return {
-    catalog, loading, changes,
-    pending: isPlaceholderData ? null : data?.pending ?? null,
-    error: error ? errorMessage(error) : null,
+    catalog, changes,
+    loading: ((isFetching && !answer) || !!data?.pending) && (!error || isFetching),
+    pending: data?.pending ?? null,
+    error: error && !isFetching ? errorMessage(error) : null,
+    retry: refetch,
+    describe_again: () => {
+      refresh.current = true;
+      refetch();
+    },
+    refreshing: isFetching && !!answer,
     computed_at: answer?.computed_at ?? null,
   };
+};
+
+/**
+ * {catalog, loading, pending, error, retry, describe_again, refreshing, computed_at, changes}: the parameters the project
+ * describes for `selection`. `sets`: the values people chose (model.js). A structural parameter given one value, e.g.
+ * another version of a block, changes which parameters exist: the project is asked again with it (`changes`). They come
+ * from the answer without changes only: following each answer could never end, and would depend on the order of the edits.
+ */
+export const useProjectParams = ({ sets, is_logged, ...question }) => {
+  const as_it_is = useDescription({ ...question, changes: no_changes, enabled: is_logged });
+  const changes = structural_changes(as_it_is.catalog, sets);
+  const changed = Object.keys(changes).length > 0;
+  const with_changes = useDescription({ ...question, changes, enabled: is_logged && changed });
+  // most parameters are the same: we suggest and check with those until the answer comes, it can take minutes
+  const updating = useMemo(() => ({ ...as_it_is.catalog, updating: true }), [as_it_is.catalog]);
+  if (!changed) return as_it_is;
+  return with_changes.loading ? { ...with_changes, catalog: updating } : with_changes;
 };
 
 
@@ -102,21 +101,24 @@ const Configuration = ({ configuration }) => {
 };
 
 /** One line above the values: being read, how many parameters (a click tells for which tests), or why there are none */
-export const ParamsStatus = ({ catalog, loading, pending, error, computed_at, changes }) => {
+export const ParamsStatus = ({ catalog, loading, pending, error, retry, describe_again, refreshing, computed_at, changes }) => {
   // (warnings come without parameters too: a server that runs no projects' code says so)
   const problems = [...catalog.errors, ...catalog.warnings];
   if (!loading && !error && !catalog.available && !problems.length) return null;
   const when = described(computed_at);
+  const failed = catalog.params.size === 0 && catalog.errors.length > 0;
   return <div className={Classes.TEXT_MUTED} style={{ fontSize: 13, marginBottom: 10, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }} data-testid="tuning-params-status" aria-live="polite">
-    {loading && <><Spinner size={14}/> {loading_text(pending)} You can type names meanwhile. The first answer on a commit can take a few minutes.</>}
-    {error && <span style={{ color: 'var(--qa-text-danger)' }}><Icon icon="warning-sign" size={12}/> Could not read the project's parameters: {error.replace(/\.$/, '')}. You can still type names.</span>}
+    {loading && <><Spinner size={14}/> {loading_text(pending)} {catalog.updating
+      ? <>Those below are from before{Object.keys(changes).length > 0 && <> {Object.entries(changes).map(([key, value], index) => <span key={key}>{index > 0 && ', '}<code>{key} = {String(value)}</code></span>)}</>}.</>
+      : 'You can type names meanwhile. The first answer on a commit can take a few minutes.'}</>}
+    {error && <span style={{ color: 'var(--qa-text-danger)' }}><Icon icon="warning-sign" size={12}/> Could not read the project's parameters: {error.replace(/\.$/, '')}. You can still type names. <Button variant="minimal" size="small" intent={Intent.PRIMARY} onClick={() => retry()}>Try again</Button></span>}
     {catalog.available && <PopoverNext placement="bottom-start" content={<div style={{ padding: 14, maxWidth: 480, maxHeight: 400, overflow: 'auto', fontSize: 12 }}>
-      <div>The project describes them in its code, for the tests you chose{when && <> ({when})</>}.</div>
+      <div>The project describes them in its code, for the tests you chose{when && <> ({when})</>}. <Button variant="minimal" size="small" intent={Intent.PRIMARY} icon="refresh" text="Describe again" loading={refreshing} onClick={describe_again}/></div>
       {Object.keys(changes).length > 0 && <div style={{ marginTop: 6 }}>With {Object.entries(changes).map(([key, value]) => <code key={key} style={{ marginRight: 6 }}>{key} = {String(value)}</code>)}</div>}
       {catalog.configurations.map((configuration, index) => <Configuration key={index} configuration={configuration}/>)}
     </div>}>
-      <Button variant="minimal" size="small" icon={<Icon icon="tick-circle" size={12} intent={Intent.SUCCESS}/>} endIcon="caret-down" data-testid="tuning-params-count"
-        text={`${plural_number(catalog.params.size, 'parameter')} to choose from`}/>
+      <Button variant="minimal" size="small" icon={failed ? <Icon icon="warning-sign" size={12} intent={Intent.WARNING}/> : <Icon icon="tick-circle" size={12} intent={Intent.SUCCESS}/>} endIcon="caret-down" data-testid="tuning-params-count"
+        text={failed ? "The project's params() failed" : `${plural_number(catalog.params.size, 'parameter')} to choose from`}/>
     </PopoverNext>}
     {problems.map(problem => <div key={problem} style={{ flexBasis: '100%', color: 'var(--qa-text-warning)' }}>{problem}</div>)}
   </div>;

@@ -93,6 +93,8 @@ const LIVE = 'live-tail';
 // main.py's settings (qa/main.py: DEFAULT_SETTINGS), given as tuning parameters: one long repeat
 const LIVE_SETTINGS = JSON.stringify({ repeats: 1, duration_s: 120 });
 const REPO = path.resolve(import.meta.dirname, '..', '..');
+// where the stack reads results: seed.py gives it to the stories' workspaces, not to the example itself
+const STORAGE = process.env.QABOARD_DEMO_RESULTS || '/mnt/qaboard';
 let liveRun: ChildProcess | undefined;
 
 function startLiveRun(d: Demo) {
@@ -100,7 +102,7 @@ function startLiveRun(d: Demo) {
   liveRun = spawn('uv', ['run', '-q', '--no-project', '--with-editable', REPO, 'qa', '--share', '--label', LIVE, '--tuning', LIVE_SETTINGS, 'run', '--input', 'profiles/bursty-high.yaml'], {
     cwd: path.join(REPO, 'examples', SL),
     // as the CI of the commit: the run is saved under its sha
-    env: { ...env, CI: 'true', GITHUB_SHA: d.sha(SL, 'tuned-batching'), GITHUB_REF: 'refs/heads/main', QABOARD_URL: d.baseUrl, QA_USER: 'adaeze' },
+    env: { ...env, CI: 'true', GITHUB_SHA: d.sha(SL, 'tuned-batching'), GITHUB_REF: 'refs/heads/main', QABOARD_URL: d.baseUrl, QA_USER: 'adaeze', QA_STORAGE: STORAGE },
     stdio: 'ignore',
     // its own process group: stopping it stops qa and gateway-bench
     detached: true,

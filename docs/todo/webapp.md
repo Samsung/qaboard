@@ -16,6 +16,14 @@ What each section means: [README.md](README.md).
   Bundling it once (`test.deps.optimizer.client`) needs React in the bundle too, without two copies of it. [M]
 
 ### Pages and viewers
+- **The parameters table of Run tests** (`components/tuning/ParametersTable.jsx`): [S each]
+  - Search automatically gets nothing from the parameters the project describes: neither names, ranges nor options.
+  - Values refused are shown, not announced: no `aria-invalid` on the cell, no live region.
+  - Many configurations with a value each: the line under the table lists them all. Show a few, then "and 27 more".
+  - Text typed before the project's answer is read as a number: `1.10` is 1.1, then refused. Keep the text, read it again.
+  - With several values of a structural parameter, a name only one of them has shows as not described: ask for each value.
+- **Images of runs stored on their side** (EXIF orientation) can miss tiles or be mirrored: Cantaloupe 5.0.8 doesn't apply 2, 4, 5 and 7, ignores PNGs', and
+  answers 400 for some tiles of 6 and 8. Inputs don't use tiles then (`thumbnails.is_upright`): do the same for outputs. [S, behaviour]
 - **Crops open the whole input** (`src/inputs/CollectionPage.jsx`): a collection member about a region opens the input in the viewer without outlining the region; show it there as a read-only region. [S, behaviour]
 - **The home of a project that doesn't exist, or that people can't see, stays blank** (`/dev/nope`): its requests answer 403, and nothing says so.
   Its other pages do ("You don't have access to dev/nope", `NoProjectAccess`): `src/runs/ProjectHome.jsx` should too. Seen in the three browsers. [S, behaviour]
@@ -83,6 +91,8 @@ What each section means: [README.md](README.md).
 - **Commit page polling**: refreshes send back the commit's ETag and keep their data on a `304` (`get_unless_unchanged` in `src/api/queries.js`): nothing is downloaded when nothing changed (2.3 MB per refresh for 5000 outputs before). The main-thread cost of a refresh didn't change measurably (55-70 ms in `npm run bench`, "commit page: refresh, nothing changed"), and the server still serializes the whole commit to hash it (`conditional_json` in `backend/backend/api/commit.py`). Next, if servers are busy: a cheap fingerprint from SQL, or the summary first (`with_outputs=false`), to answer `304` without serializing. The intervals (`pendingRefetchInterval`) could then be shorter for big commits.
 - `src/api/queryClient.js`: TanStack's persister dehydrates the whole cache on every cache event (we skip writing when nothing persisted changed, not the dehydration). Each output card people have seen adds 2 manifest queries (those not seen yet add none), so it grows as they scroll through the Visualizations.
 - **Blueprint's icons** (`blueprintIcons.js`): both sizes are registered for every name (`blueprint-icons` 55 kB gzip, of which ~20 kB is Blueprint's own code); only icons drawn at 20px or more need the 20px paths, about half of it.
+- **Large inputs are sharp later when the image server's cache is empty** than when browsers downloaded the whole file: 24 MP, no network limit, a PNG
+  takes 2.5 s instead of 1.2 s (1.8 s instead of 1.4 s for a JPEG at 100 Mbit/s). A preview shows meanwhile. Warm the cache when inputs are added, or make pyramids. [M, no change]
 
 ### Accessibility
 - Small ones: the header's pickers without results are a `listbox` without options (`aria-required-children`, `HeaderPickers.jsx`); muted text on the version shown on a collection's page, light (`.qa-versions a[aria-current]`, 4.0:1, `color-contrast`); a link told apart only by its color on a project's Admin → Storage and Secrets (`link-in-text-block`).
@@ -172,6 +182,8 @@ What each section means: [README.md](README.md).
 - **Lazy tooltips** (`src/components/LazyPopover.jsx`, the commit lists' rows): hover and an emulated tap work in Chromium, Firefox and WebKit (`tests/realworld/browsers`). Never tried on a real touch screen: that tapping a tag shows its tooltip.
 - **List of events** (`src/viewers/events/`): checked with made-up missions and the log of two simulated Nav2 runs, its columns (`subgrid`) in the three engines too. Try it on a real robot's log, and with a screen reader.
 - **Recording viewer** (`src/viewers/rerun/`): loads, syncs and follows events in Chromium, Firefox and WebKit, with CPU rendering (`e2e/recordings.spec.js`, `E2E_BROWSERS`). Try a real GPU and Safari itself: the sizes in `files.js` (when it asks, what's too large) were measured in Chromium on Linux, with point clouds, raw images and JPEG images. In CI, `takeScreenshot` never answers (not reproduced elsewhere, cause unknown): after 5 s `aspectOf` (`sync.js`) estimates the view's shape. See if it happens in people's browsers. **S**
+- **Images copied from Safari with display adjustments** (`image-viewer/viewPicture.js`): canvases' `filter` may do nothing there, and the
+  picture would come without the adjustments the menu says it has. Never tried. [S, behaviour]
 - **Safari itself, on a Mac and an iPhone**: the web app only ran in WebKit on Linux (Playwright's, `tests/realworld/browsers/FACTS.md`). What can differ there: which
   codecs play and which frame `requestVideoFrameCallback` says (`viewers/videos/syncedPlayback.js`: if Safari's badge says "Frame 42?" for H.264, it adds B-frames'
   delay like WebKit on Linux), sounds after a tap, WebGL's memory on phones, that commits are asked for once (`earlyLoad.js` skips the hints when `navigator.vendor` is
@@ -206,6 +218,15 @@ What each section means: [README.md](README.md).
   When only one of two files says its unit, they're still subtracted. Zoomed out in the difference, a value only one side has hides the differences
   around it. [M, behaviour]
 ### Pages and viewers
+- **Binary files** (`webapp/src/viewers/binary/`, `qaboard/binary.py`): guesses come from the values, so flat, noisy or tiny images aren't found,
+  a width can be taken for its double or half, and a periodic signal whose period divides the file looks like an image. A readable byte
+  before a text joins it ("jversion"). Files over 16 MB (a model) or not read whole (a page) are compared at the same addresses: bytes
+  inserted in them make the rest look different. Files over 512 MB are never read whole in a page. RAW14, bit fields, pointers and structs inside structs
+  aren't read. ZIP64 archives' entries aren't listed. [M, behaviour]
+- **Inputs shown by an image server** (`webapp/src/inputs/pictures.js`): a site's image server that turns an image by 180° or mirrors it can't be
+  told from one that doesn't, so regions drawn on it would be in the wrong place: it must show the pixels as the file has them. Turned by 90° or cropped,
+  the shape differs and nothing is drawn. TIFFs that Cantaloupe shows wrong keep their 1024 px preview (`is_plain_tiff` in `backend/backend/thumbnails.py`: floats,
+  32 bits, CMYK, zstd, an EXIF orientation...), as do inputs in buckets, that image servers don't read. A folder's TIFFs are judged by its cover. [M, behaviour]
 - **The reference branch's own commits** are compared with its latest one: the latest with itself, older ones with a newer one, so that changes
   read backwards. Decided in December 2026: not for now. Pick the commit before as the reference.
 - **Projects that count failed runs** (`count_failed_runs` in their metrics settings) do in comparisons and the gate only: Trends, lists, emails and

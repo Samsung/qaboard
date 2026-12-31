@@ -5,7 +5,7 @@ import styled from "styled-components";
 import { Button, Classes, Icon, InputGroup, Intent, PopoverNext, SegmentedControl, Switch, TagInput, Tooltip } from "@blueprintjs/core";
 
 import { model_from_text, model_to_text, set_combinations, filled_rows, row as make_row } from "./model";
-import { parse_value, format_value, split_values, range_values, is_number_text } from "./values";
+import { typed_value, format_value, split_values, range_values, is_number_text } from "./values";
 import { model_from_registers } from "./registers";
 import { no_catalog, matching_params, check_row, describe_type, describe_current, describe_partial, describe_source, suggest_values } from "./params";
 import { plural } from "../../utils/plural";
@@ -120,7 +120,10 @@ const NameField = ({ value, onChange, onPaste, catalog, intent, list }) => {
   };
   const pick = key => change(key, false);
   const onKeyDown = e => {
-    if (!shown.length) return;
+    if (!shown.length) {
+      if (e.key === 'ArrowDown') setOpen(true);
+      return;
+    }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       const next = (active + (e.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length;
@@ -180,7 +183,7 @@ const NameField = ({ value, onChange, onPaste, catalog, intent, list }) => {
 const ParameterAbout = ({ checked, catalog, onRename }) => {
   if (!checked) return null;
   if (checked.unknown) return <div className="qa-params-hint qa-params-warning" data-testid="parameters-unknown">
-    <Icon icon="warning-sign" size={12}/> No parameter with this name in the project. Your code may still read it.
+    <Icon icon="warning-sign" size={12}/> The tests you chose don't describe this parameter. Your code may still read it.
     {checked.suggestion && <> Did you mean <Button variant="minimal" size="small" intent={Intent.PRIMARY} onClick={() => onRename(checked.suggestion)}><code>{checked.suggestion}</code></Button>?</>}
   </div>;
   const { param, errors } = checked;
@@ -197,10 +200,10 @@ const ParameterAbout = ({ checked, catalog, onRename }) => {
       {facts.map((fact, index) => <Fragment key={index}>{index > 0 && <> <span className="qa-params-sep">·</span> </>}{fact}</Fragment>)}
     </div>
     {param.partial && <div className="qa-params-hint qa-params-warning" data-testid="parameters-partial">
-      <Icon icon="warning-sign" size={12}/> {describe_partial(param, catalog.total_tests)}: the others run without it, once.
+      <Icon icon="warning-sign" size={12}/> {describe_partial(param, catalog.total_tests)}. The others run with each of its values too.
     </div>}
     {errors.length > 0 && <div className="qa-params-hint qa-params-error" data-testid="parameters-refused">
-      <Icon icon="error" size={12}/> {errors[0].error}{errors.length > 1 && ` (and ${errors.length - 1} more)`}. Change it to start.
+      <Icon icon="error" size={12}/> {errors[0].error}{errors.length > 1 && ` (and ${errors.length - 1} more)`}. {param.readonly ? 'Remove this row' : 'Change it'} to start.
     </div>}
   </>;
 };
@@ -274,7 +277,7 @@ export const ParametersTable = ({ value, onChange, known = [], catalog = no_cata
       };
       const typeValues = (r, texts) => {
         // the project's checks show under the row (ParameterAbout): here, only what doesn't read as a value
-        const read = texts.flatMap(text => split_values(String(text))).map(text => ({ text, ...parse_value(text) }));
+        const read = texts.flatMap(text => split_values(String(text))).map(text => ({ text, ...typed_value(text, catalog.params.get(r.key.trim())) }));
         setTypedErrors(errors => ({ ...errors, [r.id]: read.filter(v => v.error && v.text !== '') }));
         changeRow(r.id, { values: unique(read.filter(v => v.text !== '').map(v => v.value)) });
       };
@@ -294,6 +297,8 @@ export const ParametersTable = ({ value, onChange, known = [], catalog = no_cata
             const duplicate = !!key && keys.indexOf(key) !== row_index;
             const errors = (typed_errors[r.id] ?? []).filter(e => r.values.some(v => same(v, e.value)));
             const checked = duplicate ? null : check_row(catalog, key, r.values);
+            // those not chosen yet
+            const suggested = suggest_values(checked?.param).filter(v => !r.values.some(chosen => same(chosen, v)));
             return <div className="qa-params-row" key={r.id} data-testid={`parameters-row-${set_index}-${row_index}`}>
               <div className="qa-params-left">
                 <NameField
@@ -311,7 +316,7 @@ export const ParametersTable = ({ value, onChange, known = [], catalog = no_cata
                     : checked && (checked.unknown || checked.param)
                       ? <ParameterAbout checked={checked} catalog={catalog} onRename={name => changeRow(r.id, { key: name })}/>
                       : !key
-                        ? <div className={`qa-params-hint ${Classes.TEXT_MUTED}`}><Icon icon="edit" size={12}/> Name it as your code reads it, e.g. <code>threshold</code>. Not counted without a name.</div>
+                        ? <div className={`qa-params-hint ${Classes.TEXT_MUTED}`}><Icon icon="edit" size={12}/> <span>Name it as your code reads it, e.g. <code>threshold</code>. Not counted without a name.</span></div>
                         : r.values.length === 0
                           ? <div className={`qa-params-hint ${Classes.TEXT_MUTED}`}><Icon icon="edit" size={12}/> Add the values to try: not counted without one.</div>
                           : r.values.length === 1 && <div className={`qa-params-hint ${Classes.TEXT_MUTED}`}><Icon icon="pin" size={12}/> One value: every run uses it.</div>}
@@ -325,7 +330,7 @@ export const ParametersTable = ({ value, onChange, known = [], catalog = no_cata
               }}>
               <TagInput
                 inputProps={{ 'aria-label': `Values to try${key ? ` for ${key}` : ''}` }}
-                placeholder="Values to try — Enter after each"
+                placeholder="Values to try: 1, 2, 3"
                 values={r.values.map(format_value)}
                 onChange={texts => typeValues(r, texts)}
                 separator={false}
@@ -334,22 +339,26 @@ export const ParametersTable = ({ value, onChange, known = [], catalog = no_cata
                 intent={checked?.errors.length ? Intent.DANGER : errors.length ? Intent.WARNING : undefined}
               />
               {/* the values the project starts from (params.js): a click adds one, the current ones first */}
-              {checked?.param && r.values.length === 0 && suggest_values(checked.param).length > 0 &&
+              {suggested.length > 0 &&
                 <div className="qa-params-suggested" data-testid={`parameters-suggested-values-${set_index}-${row_index}`}>
                   <span className={Classes.TEXT_MUTED}>Suggestions:</span>
-                  {suggest_values(checked.param).map((v, i) => {
+                  {suggested.map(v => {
                     const text = format_value(v);
                     const is_current = checked.param.values.some(c => same(c.value, v));
-                    return <Button key={i} variant="outlined" size="small" title={is_current ? 'The value the project starts from' : undefined}
-                      onClick={() => typeValues(r, [...r.values.map(format_value), text])}>{text}</Button>;
+                    return <Button key={text} variant="outlined" size="small" title={is_current ? 'The value the project starts from' : undefined}
+                      onClick={e => {
+                        // (the button goes away)
+                        e.currentTarget.closest('.qa-params-values')?.querySelector('input')?.focus();
+                        typeValues(r, [...r.values.map(format_value), text]);
+                      }}>{text}</Button>;
                   })}
                 </div>}
               </div>
               <span className={`qa-params-count ${Classes.TEXT_MUTED}`}>{r.values.length > 0 && plural(r.values.length, 'value')}</span>
               <span className="qa-params-tools">
                 {/* evenly spaced values for numbers: those the project says are Integer or Real, and names it says
-                    nothing about; not for String, Bool or Categorical. The slot keeps its width either way. */}
-                {(!checked?.param || ['Integer', 'Real'].includes(checked.param.type)) && <PopoverNext placement="bottom-end" content={<RangeForm row={r} param={checked?.param} onApply={values => changeRow(r.id, { values })}/>}>
+                    nothing about; not for matrices, read-only ones, String, Bool or Categorical. The slot keeps its width either way. */}
+                {(!checked?.param || (['Integer', 'Real'].includes(checked.param.type) && !checked.param.shape?.length && !checked.param.readonly)) && <PopoverNext placement="bottom-end" content={<RangeForm row={r} param={checked?.param} onApply={values => changeRow(r.id, { values })}/>}>
                   <Tooltip content="Evenly spaced values: from, to, how many" hoverOpenDelay={400}>
                     <Button variant="minimal" icon="array-numeric" aria-label={`Evenly spaced values${key ? ` for ${key}` : ''}`}/>
                   </Tooltip>

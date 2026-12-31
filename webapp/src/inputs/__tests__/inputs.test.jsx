@@ -22,6 +22,7 @@ import { click_selection, toggle_selection, select_all, move_focus, empty_select
 import { crop_badge, grid_layout, default_input_meta, thumbnail_retry, Thumbnail, InputGrid, ThumbnailNotice } from '../InputGrid';
 import { check_summary } from '../CheckFiles';
 import InputsPage from '../InputsPage';
+import { input_page_of } from '../runInput';
 import { facet_kind } from '../Metadata';
 import CollectionPage from '../CollectionPage';
 import CollectionsPage from '../CollectionsPage';
@@ -69,9 +70,10 @@ afterEach(() => {
   vi.mocked(toaster.show).mockClear();
 });
 
+// `url`: null for where people went already
 const renderAt = (route, url, ui, options = {}) => {
-  history.replace(url);
-  const pathname = url.split('?')[0];
+  if (url !== null) history.replace(url);
+  const { pathname } = history.location;
   const params = route === 'collection'
     ? { project_id: 'p', collection_id: /\/collections\/(\d+)/.exec(pathname)[1] }
     : { project_id: 'p' };
@@ -133,7 +135,7 @@ describe('the API', () => {
   });
 
   test('unknown sorts and folders are normalized from the URL', () => {
-    expect(inputs_filters_from_query({ sort: 'size', folder: ' a//b/ ', live: 'false', meta: 'not json' })).toEqual({ q: '', folder: 'a/b', database: '', meta: {}, recorded: '', modified: '', live: false, missing: 'hide', unreachable: 'hide', origin: '', sort: 'last_run', ask: '', similar: '', fact_set: '', label: '', has_facts: false });
+    expect(inputs_filters_from_query({ sort: 'size', folder: ' a//b/ ', live: 'false', meta: 'not json' })).toEqual({ q: '', folder: 'a/b', database: '', meta: {}, recorded: '', modified: '', live: false, missing: 'hide', unreachable: 'hide', origin: '', sort: 'last_run', ask: '', similar: '', annotation_set: '', label: '', has_annotations: false });
     expect(inputs_filters_from_query({ meta: '{"iso": [800, true], "x": [], "w": "rain"}' }).meta).toEqual({ iso: ['800', 'true'], w: ['rain'] });
   });
 
@@ -530,6 +532,48 @@ describe('the Inputs page', () => {
     expect(screen.getByText('from runs')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     await waitFor(() => expect(query_of().origin).toBeUndefined());
+  });
+
+  test('no path has the text typed, but annotations have it as their label', async () => {
+    const calls = stubApi({
+      'GET /api/v1/inputs?': url => {
+        const params = new URL(url, 'http://x').searchParams;
+        // the labels of what matches: none when nothing does
+        return [200, params.get('q') ? inputs_answer([]) : { ...inputs_answer(inputs), labels: [{ label: 'lens flares', count: 4 }, { label: 'Flare', count: 2 }, { label: 'car', count: 1 }] }];
+      },
+      'GET /api/v1/collections': { collections: [] },
+    });
+    renderAt('inputs', '/p/inputs?q=flare', <InputsPage/>);
+    expect(await screen.findByRole('heading', { name: 'No path has “flare”' })).toBeInTheDocument();
+    // the very label first
+    expect(screen.getAllByRole('button', { name: /^Show the inputs labeled/ }).map(b => b.textContent)).toEqual(['Show the inputs labeled Flare', 'Show the inputs labeled lens flares']);
+    fireEvent.click(screen.getByRole('button', { name: 'Show the inputs labeled Flare' }));
+    await waitFor(() => expect(query_of()).toEqual({ label: 'Flare' }));
+    expect(await screen.findByRole('gridcell', { name: 'IMG_0001.raw' })).toBeInTheDocument();
+    expect(calls.some(c => c.url.includes('label=Flare') && c.url.includes('facets=0'))).toBe(true);
+  });
+
+  test('no path nor label has the text typed', async () => {
+    stubApi({
+      'GET /api/v1/inputs?': url => [200, new URL(url, 'http://x').searchParams.get('q') ? inputs_answer([]) : { ...inputs_answer(inputs), labels: [{ label: 'car', count: 1 }] }],
+      'GET /api/v1/collections': { collections: [] },
+    });
+    renderAt('inputs', '/p/inputs?q=flare', <InputsPage/>);
+    expect(await screen.findByText('No inputs match')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /labeled/ })).toBeNull();
+  });
+
+  test("from a run's menu: once its input is closed, the way back to the run", async () => {
+    stubApi({ 'GET /api/v1/inputs?': inputs_answer(inputs), 'GET /api/v1/inputs/1': { ...inputs[0], same_path: [] }, 'GET /api/v1/collections': { collections: [] } });
+    history.replace('/p/commit/abc?reference=main');
+    input_page_of({ public_id: 'runrunrunrunrunr', test_input_public_id: '1', test_input_path: inputs[0].path, test_input_database: inputs[0].database }, 'p').open();
+    expect(history.location.pathname).toBe('/p/inputs');
+    renderAt('inputs', null, <InputsPage/>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Close the viewer' }));
+    // at the run: the page can show many
+    const back = await screen.findByRole('link', { name: 'Back to the run' });
+    expect(back).toHaveAttribute('href', '/p/commit/abc?reference=main&run=runrunrunrunrunr');
+    await waitFor(() => expect(back).toHaveFocus());
   });
 
   test('smart search: the main box where the server has a model, the paths are searched above the folders', async () => {
@@ -1356,6 +1400,12 @@ describe('the Collections page', () => {
     collection({ id: 4, name: 'calib', project: 'parent', inherited: true, ref: 'parent:calib' }),
   ];
 
+  test('regions of inputs are not called inputs', async () => {
+    stubApi({ 'GET /api/v1/collections': { collections: [collection({ size: 2, regions: 2, region_inputs: 1 })] } });
+    renderAt('collections', '/p/collections', <CollectionsPage/>);
+    expect(await screen.findByText(/2 regions of 1 input/)).toBeInTheDocument();
+  });
+
   test('pinned and favorites first, then by group like milestones, and the parent projects\' marked', async () => {
     const calls = stubApi({ 'GET /api/v1/collections': { collections: list }, 'PUT /api/v1/collections/1/favorite': { id: 1, favorite: true } });
     renderAt('collections', '/p/collections', <CollectionsPage/>);
@@ -1525,7 +1575,7 @@ describe('thumbnails', () => {
   });
 
   test('three crops of an input say which is which: their labels, else their size', async () => {
-    const crop = (x, annotation) => ({ ...input(1), image_width: 100, image_height: 100, region: { x, y: 0, w: 10, h: 20, ...(annotation && { fact: `box${x}`, annotation }) } });
+    const crop = (x, annotation) => ({ ...input(1), image_width: 100, image_height: 100, region: { x, y: 0, w: 10, h: 20, ...(annotation && { annotation: { id: `box${x}`, ...annotation } }) } });
     const items = [crop(0, { labels: ['flat-dark', 'sky'], set: 'noise/flat', version: 1 }), crop(20, { labels: [], version: 1 }), crop(40)];
     renderWithProviders(<HistoryRouter history={history}><InputGrid project="p" count={3} item_at={i => items[i]} badge={crop_badge}/></HistoryRouter>, { user: alice });
     const tiles = await screen.findAllByRole('gridcell');
@@ -1609,6 +1659,12 @@ describe('the viewer', () => {
     expect(screen.getByRole('button', { name: 'Previous input' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Next input' }));
     expect(onIndexChange).toHaveBeenCalledWith(1);
+    // a dialog over the viewer has its own keys
+    const over = document.body.appendChild(document.createElement('div'));
+    over.setAttribute('role', 'alertdialog');
+    act(() => { fireEvent.keyDown(over, { key: 'ArrowRight' }); fireEvent.keyDown(over, { key: 'PageDown' }); });
+    expect(onIndexChange).toHaveBeenCalledTimes(1);
+    over.remove();
     act(() => { fireEvent.keyDown(document.body, { key: 'ArrowRight' }); });
     expect(onIndexChange).toHaveBeenCalledTimes(2);
     const run = await screen.findByRole('link', { name: /abcdef12/ });

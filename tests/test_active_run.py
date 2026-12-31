@@ -386,7 +386,7 @@ class ActiveRunTestCase(unittest.TestCase):
 
   def python(self, script='train.py', code=None, cwd=None, server=None, **env):
     """Runs a script of the project (or `code`), like a user outside the CI"""
-    from tests.environment import outside_ci
+    from tests.environment import outside_ci, run_python
     environ = outside_ci()
     environ.update({
       'PYTHONPATH': str(ROOT), 'HOME': str(self.home), 'XDG_CONFIG_HOME': str(self.home), 'QABOARD_IGNORE_SITE': '1', 'QA_USER': 'alice',
@@ -394,7 +394,7 @@ class ActiveRunTestCase(unittest.TestCase):
       **env,
     })
     args = [sys.executable, '-c', code] if code is not None else [sys.executable, script]
-    return subprocess.run(args, cwd=cwd or self.project, env=environ, capture_output=True, text=True, timeout=120)
+    return run_python(args, cwd=cwd or self.project, env=environ)
 
   def shared_dir(self, batch='@alice| lr-sweep'):
     from qaboard.conventions import run_dir_in_commit
@@ -407,9 +407,9 @@ class TestRegions(ActiveRunTestCase):
   CODE = """
 import json, qaboard
 from qaboard.input_collections import CollectionInput
-annotation = {'set': 'alice/missed', 'labels': ['car'], 'version': 2}
-item = lambda x, **region: CollectionInput(id=1, database='/data', path='street/a.jpg', region={'x': x, 'y': 2, 'w': 30, 'h': 40, 'image_width': 100, 'image_height': 90, **region})
-for i in (item(0, fact='abcdefghijklmnop', annotation=annotation), item(50), CollectionInput(id=1, database='/data', path='street/a.jpg')):
+annotation = {'id': 'abcdefghijklmnop', 'set': 'alice/missed', 'labels': ['car'], 'version': 2}
+item = lambda x, said=None: CollectionInput(id=1, database='/data', path='street/a.jpg', region={'x': x, 'y': 2, 'w': 30, 'h': 40, 'image_width': 100, 'image_height': 90}, annotation=said)
+for i in (item(0, annotation), item(50), CollectionInput(id=1, database='/data', path='street/a.jpg')):
   with qaboard.start_run(i, experiment='missed', capture_output=False) as run:
     run.log_metrics({'recall': 1})
   print(json.dumps([str(run.output_dir), run.region, dict(run.params), dict(run.run.extra_parameters)]))
@@ -439,9 +439,61 @@ print(json.dumps(str(run.output_dir)))
     run_json = json.loads((Path(runs[0][0]) / 'run.json').read_text())
     self.assertEqual(run_json['extra_parameters'], parameters[0])
 
-  def test_a_region_is_a_box(self):
-    result = self.python(code="import qaboard\nqaboard.start_run('a.jpg', region=[0, 0, 10, 10])")
-    self.assertIn("start_run(region=...) is a region of the input, in its pixels, like {'x': 0, 'y': 0, 'w': 256, 'h': 128}, not [0, 0, 10, 10]", result.stderr)
+  def test_a_region_in_time(self):
+    """Some time of a sound or a video: from a collection, or given"""
+    server = self.server()
+    code = """
+import json, qaboard
+from qaboard.input_collections import CollectionInput
+annotation = {'id': 'abcdefghijklmnop', 'set': 'alice/horns', 'labels': ['horn'], 'version': 2}
+item = CollectionInput(id=1, database='/data', path='street/a.wav', region={'type': 'interval', 'start': 12.4, 'end': 15.0}, annotation=annotation)
+for i, region in ((item, None), ('street/a.wav', {'start': 12.4, 'end': 15}), ('street/a.wav', {'start': 12.4, 'end': 15, 'x': 1, 'y': 2, 'w': 30, 'h': 40})):
+  with qaboard.start_run(i, database='/data', region=region, experiment='horns', capture_output=False) as run: pass
+  print(json.dumps([str(run.output_dir), run.region, dict(run.params)]))
+"""
+    result = self.python(code=code, server=server, QA_STORAGE='upload')
+    self.assertEqual(result.returncode, 0, result.stderr)
+    item, given, boxed = [json.loads(line) for line in result.stdout.splitlines()]
+    time = {'type': 'interval', 'start': 12.4, 'end': 15.0}
+    self.assertEqual(item[1:], [time, {'input_region': time}])
+    # region=: the same run as the collection's item
+    self.assertEqual(given, item)
+    self.assertEqual(boxed[1], {**time, 'x': 1, 'y': 2, 'w': 30, 'h': 40})
+    self.assertNotEqual(boxed[0], item[0])
+    ended = [body for body in server.outputs() if not body['is_pending']]
+    self.assertEqual(ended[0]['data']['annotations'], [{'id': 'abcdefghijklmnop', 'set': 'alice/horns', 'labels': ['horn'], 'version': 2, 'region': time}])
+
+  def test_the_annotations_a_script_uses(self):
+    """start_run(annotations=...): on the run like those a batch gives, to know when a score changed because they did"""
+    server = self.server()
+    code = """
+import json, qaboard
+from qaboard.input_collections import CollectionInput
+box = {'type': 'bbox', 'x': 1, 'y': 2, 'w': 30, 'h': 40}
+item = CollectionInput(id=1, database='/data', path='street/a.jpg', region=box, annotation={'id': 'abcdefghijklmnop', 'set': 'labels/cars', 'set_id': 'uri77krxte74puod', 'labels': ['car'], 'version': 2, 'region': box})
+for given in (iter([item, {'labels': ['mine'], 'region': box}]), [], None):
+  with qaboard.start_run('street/a.jpg', database='/data', annotations=given, capture_output=False) as run: pass
+  print(json.dumps([run.annotations, dict(run.params)]))
+try:
+  qaboard.start_run('street/a.jpg', annotations=['car'])
+except TypeError as e:
+  print(json.dumps(str(e)))
+"""
+    result = self.python(code=code, server=server, QA_STORAGE='upload')
+    self.assertEqual(result.returncode, 0, result.stderr)
+    *runs, refused = [json.loads(line) for line in result.stdout.splitlines()]
+    self.assertEqual([None if annotations is None else [a['labels'] for a in annotations] for annotations, _ in runs], [[['car'], ['mine']], [], None])
+    # the same run whatever they are
+    self.assertEqual([params for _, params in runs], [{}, {}, {}])
+    used = [body['data'].get('annotations_used') for body in server.outputs() if not body['is_pending']]
+    self.assertEqual([u and (u['count'], u.get('sets')) for u in used], [(2, ['uri77krxte74puod']), (0, None), None])
+    self.assertIn("a list of what qaboard.annotations.find() gives", refused)
+
+  def test_a_region_is_a_box_or_some_time(self):
+    for region in ('[0, 0, 10, 10]', "{'start': 5, 'end': 5}", "{'start': 5}"):
+      result = self.python(code=f"import qaboard\nqaboard.start_run('a.jpg', region={region})")
+      self.assertIn("start_run(region=...) is a region of the input, in its pixels, like {'x': 0, 'y': 0, 'w': 256, 'h': 128}, or in seconds, "
+                    f"like {{'start': 12.4, 'end': 15}}, not {region}", result.stderr)
 
 
 class TestMissedTargets(ActiveRunTestCase):
@@ -1019,10 +1071,10 @@ with qb.start_run(input="train/coco-mini") as run:
 class TestSendLater(ActiveRunTestCase):
   """The server was away for the whole run, or refused it: `qa sync <folder>` sends it later (qaboard/unsent.py)."""
   def qa(self, *args, cwd=None, **env):
-    from tests.environment import outside_ci
+    from tests.environment import outside_ci, run_python
     environ = outside_ci()
     environ.update({'PYTHONPATH': str(ROOT), 'HOME': str(self.home), 'XDG_CONFIG_HOME': str(self.home), 'QABOARD_IGNORE_SITE': '1', 'QA_USER': 'alice', **env})
-    return subprocess.run([sys.executable, '-m', 'qaboard', *args], cwd=cwd or self.project, env=environ, capture_output=True, text=True, timeout=120)
+    return run_python([sys.executable, '-m', 'qaboard', *args], cwd=cwd or self.project, env=environ)
 
   def test_a_run_the_server_never_heard_of_is_sent_later(self):
     result = self.python(server='http://127.0.0.1:9')
@@ -2040,6 +2092,12 @@ class TestPlan(ActiveRunTestCase):
     self.assertAgree(answer)
     self.assertEqual(answer['plan'][:3], ['kitefin/planner', 'c' * 40, 'default'])
     self.assertTrue(answer['plan'][9])
+
+  def test_the_database_as_input(self):
+    self.env = {}
+    answer = self.plan_and_start(input='.', label='nightly', share=False)
+    self.assertAgree(answer)
+    self.assertEqual((answer['run'][3], Path(answer['run'][7]).name), ('.', '_database'))
 
   def test_plans_write_and_send_nothing(self):
     server = self.server()

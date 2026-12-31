@@ -6,13 +6,11 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
 ## To fix
 
 ### Screenshots
-- **The quality gate's**, from before its new comment and settings page: `cli/gate`, `ci/step-summary`, `ci/pr-comment`, `project-admin/gate`. None shows a
-  regression that was accepted. [S, docs]
-- **`commit/recording`** is a stand-in (`docs-media/standins/make.py`): a capture on the demo needs a real device scale factor
-  of 2 (a headful browser with `--force-device-scale-factor=2`), and the demo's snapshot recomputed so its runs have
-  *recording.mcap*.
-- **The other stand-ins**, `commit/attempt-tag` and `logs/attempts`, wait for a story with reruns (seed.py has none).
-  See their `needs:` in `shots.yaml`.
+- **A regression that was accepted**: none of the quality gate's shots (`cli/gate`, `ci/step-summary`, `ci/pr-comment`) shows one. [S, docs]
+- **The gateway's latency curve is hard to see in the dark theme** (`commit/attempt-tag`): `examples/serving-latency/qa/plots.py` draws it
+  in a dark gray. Change the color, and reseed. [S]
+- **`commit/events`** is a stand-in, on a made-up mission (`docs-media/standins/make.py`). `examples/robotics-3d` writes events, but only
+  its loop closures: a real shot needs missions with a collision, a planner's error or a timeout, and a reseed. [M]
 - **A shot of the transcript viewer** (`commit/transcript`), for `user-guide/other-viewers#transcripts`,
   `docs/viewers#transcripts` and the agent use case: needs `examples/agent-evals` to write *transcript.json*
   (`docs/evals-and-reviews-plan.md`, step 1) and a reseed of the snapshot (the Docs media workflow with
@@ -31,8 +29,7 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
 ### Docs
 - **Should the docs of a release be built in strict mode?** `QABOARD_MEDIA_STRICT=1` fails on shots that aren't published yet, but no
   workflow sets it, not even for release tags: a release's docs show placeholders and stand-ins, with a warning. Today it would fail on
-  5 shots that pages show: `commit/results-picker`, `commit/add-reference`, `commit/events`, `commit/recording` and
-  `logs/attempts`. Capture them first (the last two wait: see above). [S]
+  the one shot that pages show and isn't captured, `commit/events` (see above). [S]
 - **`slides/flame-graphs.jpg`** (blog, June 2020) is the last screenshot from before the overhaul. It shows a
   person's name, an internal branch and project, and class names of internal code, public since 2020: replace it with
   a shot of the demo, or keep it as the post's picture of its time.
@@ -50,10 +47,6 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
   both change together. [S]
 
 ## Waiting
-
-### Screenshots
-- The Quality page (**Admin → Quality**) has a table of metrics, with stars and tolerances, since June 2027: retake its
-  screenshots once the version is released, on the demo server. [S, docs]
 
 ### Website
 - **Docusaurus 4** (canary only in November 2026). `future.v4` flags not on yet: `siteStorageNamespacing` (readers lose

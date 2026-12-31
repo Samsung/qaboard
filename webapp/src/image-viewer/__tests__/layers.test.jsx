@@ -243,6 +243,12 @@ describe('the viewer', () => {
     expect(listed()).toEqual([]);
   });
 
+  it("says what the layers are in the app's words", async () => {
+    render(<Viewer layersText="1 of 2 sets of annotations" />);
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'Layers: 1 of 2 sets of annotations' })).toHaveTextContent(/^1 of 2 sets of annotations$/);
+  });
+
   it('opens on the first region of a layer to look into, when it shows alone', async () => {
     const presets = { id: 'presets', label: 'Presets', focus: true, regions: [region('Corner'), region('Center')] };
     const { container, rerender } = render(<ImageViewer image="/new.png" layers={[presets, detected]} shownLayers={['presets']} />);
@@ -290,5 +296,18 @@ describe('the viewer', () => {
     expect(done).toEqual(['moved to 11', 'undo']);
     fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
     expect(done).toHaveLength(3);
+  });
+
+  it('Alt with the arrows resizes the region selected; without one, it is for the browser', async () => {
+    const changed = vi.fn();
+    const viewer = selected => <ImageViewer image="/new.png" editableRegions={[{ id: 1, x: 10, y: 10, w: 20, h: 20, imageWidth: 100, imageHeight: 100 }]} selectedRegion={selected} onRegionChange={changed} />;
+    const { container, rerender } = render(viewer(1));
+    await act(async () => {});
+    fireEvent.pointerEnter(container.firstChild);
+    expect(fireEvent.keyDown(document.body, { key: 'ArrowRight', altKey: true })).toBe(false);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(changed).toHaveBeenCalledExactlyOnceWith(1, expect.objectContaining({ x: 10, w: 21, h: 20 }), { reason: 'nudge' });
+    rerender(viewer(null));
+    expect(fireEvent.keyDown(document.body, { key: 'ArrowLeft', altKey: true })).toBe(true);
   });
 });

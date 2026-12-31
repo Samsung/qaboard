@@ -13,6 +13,7 @@ import { http } from "../api/http";
 import { current_project } from "../routing/route_paths";
 import { useAppName, useSiteConfig, useUser } from "../hooks/server";
 import { useProjectData, useProjects } from "../hooks/projects";
+import { is_group } from "../explore/tree";
 import { has_runs_page } from "../runs/state";
 import { usePrefsStore } from "../stores/prefs";
 import { useIsDark } from "../design/theme";
@@ -26,7 +27,7 @@ import { origins } from "../commitLists/BatchList";
 import { track } from "../telemetry/analytics";
 import { collections_icon } from "../inputs/icons";
 import { useCollections } from "../inputs/hooks";
-import { input_name, inputs_params } from "../inputs/api";
+import { input_name, inputs_params, members_words } from "../inputs/api";
 import {
   app_items, group_sections, highlight_parts, looks_like_sha, rank_app_items, rank_batches, rank_branches, rank_collections, rank_commits,
   rank_inputs, rank_projects,
@@ -176,7 +177,10 @@ const CommandPalette = ({ isOpen, onClose, typing }) => {
 const PaletteContent = ({ onClose, typing }) => {
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const project = current_project(pathname);
+  const projects = useProjects();
+  // a group of projects (/group) has no commits, trends... of its own
+  const page_project = current_project(pathname);
+  const project = is_group(page_project, projects.data) ? null : page_project;
   const user = useUser();
   const { docs_root } = useSiteConfig();
   const is_dark = useIsDark();
@@ -208,7 +212,6 @@ const PaletteContent = ({ onClose, typing }) => {
   const debounced = useDebounced(trimmed, debounce_ms);
   const [now] = useState(() => Date.now());
 
-  const projects = useProjects();
   const batches = useQuery({ ...myBatchesQuery(user.user_id), enabled: !!user.is_logged });
   // the server finds branches containing a text: we send the longest word, logic.js ranks them with all of them
   const branch_word = debounced.split(/\s+/).reduce((longest, word) => word.length > longest.length ? word : longest, '');
@@ -409,7 +412,7 @@ const RowContent = ({ item }) => {
         <span className="qa-palette-meta">
           {collection.pinned && <Icon icon="pin" size={12} title="Pinned"/>}
           {collection.favorite && <Icon icon="star" size={12} title="Favorite"/>}
-          <span>{(collection.size ?? 0).toLocaleString('en-US')} input{collection.size === 1 ? '' : 's'}</span>
+          <span>{members_words(collection)}</span>
         </span>
       </>;
     }

@@ -70,7 +70,7 @@ A change is better when its runs beat the *same* runs on the reference, not when
 
 When the `qaboard` MCP server is connected (`qa mcp`, https://samsung.github.io/qaboard/docs/mcp), its tools do the
 steps below for you: `compare` (step 3-4, with the tests that moved most and a sign test), `failures` (failed runs
-grouped by error, new or not, then those that only miss their targets), `look_at_output` (a run's image next to the reference's, crops of where they differ, or
+grouped by error, new or not, then those that only miss their targets), `look_at_output` (a run's image next to the reference's, crops of where they differ, binary files: give `layout` when you know how the code writes them, or
 a text diff), `look_at_run` (all of one run: metrics, parameters, log, files), `tuning_results` (which values were best, what each
 parameter does), `find_runs` (runs across commits, by input, parameter or metric), `compare_files` (the same for any two files, by path or URL: no run needed), `metric_history`, `check_gate` (step 2), `my_work` (what the person, or with `person` a colleague, ran lately, not the CI's).
 Still run the batch (step 1) and report with the links they give. When the person should start a tuning
@@ -114,7 +114,8 @@ themselves, `prepare_tuning` gives a link to the web app's form filled in. When 
    reference's, by default the same.
    `metrics[<name>]`: new and reference `value` (what the Summary shows: the average, or the metric's `aggregation`, input by input: over the new runs that have a reference run, `compared` of them, each against its own) (`median`, `delta` and `delta_relative` are over all the reference's runs on the same inputs, for older versions of `qa`: don't use them); failed runs aren't in these numbers, unless the answer's `count_failed_runs` is true (`?count_failed_runs=true` asks for it); share of runs meeting the target.
    `tests[]`: each run, its reference run and the change per metric, and its `batch` (the `qa batch` name);
-   `reference_mismatch` when the pairing isn't exact, `lost_metrics` when the reference run has values it doesn't.
+   `reference_mismatch` when the pairing isn't exact, `annotations_changed` when the two weren't scored against the same annotations (their numbers aren't compared, `delta` is null): someone changed them since the
+   reference's run, that has to run again, or their batches ask for others (`asked`), or only one got some (`only`), `lost_metrics` when the reference run has values it doesn't.
    `reference_only[]`: the reference's tests that didn't run.
    `status` must be `complete`; `running`/`missing` say why.
 4. Report per test: which inputs improved, which regressed, which failed; the metric's direction

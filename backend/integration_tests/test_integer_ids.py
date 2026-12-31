@@ -30,6 +30,12 @@ def distinct_ids(app):
   for index, table in enumerate((*TABLES, *NAMED_OTHERWISE)):
     db_session.execute(text(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), {BASE + (index + 1) * STEP}, false)"))
   db_session.commit()
+  yield
+  # empty_tables (conftest.py) only restarts the sequences that gave ids: the next tests would start from here in the other tables
+  db_session.remove()
+  for table in (*TABLES, *NAMED_OTHERWISE):
+    db_session.execute(text(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), 1, false)"))
+  db_session.commit()
 
 
 @pytest.fixture

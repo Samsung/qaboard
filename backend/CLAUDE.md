@@ -98,12 +98,10 @@ need to its own module, or import inside the function. Migrations are the except
   in `GATES`, and it calls `server_actions.require('<action>')` (endpoints: `refusal()` first), or in `NOT_GATED` with why.
 - Unless `QABOARD_TUNING_RUNNER` is set, the server starts no batches (`server_runner.py`): teams' agents do (`agents.py`).
   We send agents data only (commit, batch names, label, tuning values), never code or commands: they trust their checkout.
+- **Parameters for the tuning form** (`api/tuning_params.py`): answers are kept in Redis under everything they depend on
+  (`params_answers.py`): a new input of the project's hook goes in `get_params`' key.
 - **Limits admins set** (`limits.py`): a new way to create runs calls `new_run_refusal` and `count_new_run`, a new way to
   start batches `batch_refusal`; an endpoint nginx calls for each file goes in `UNCOUNTED_PATHS`.
 - Background work is a job (`jobs/`, a queue in the database run by `qaboard-admin jobs worker`). Celery and RabbitMQ are
   only a runner for batches.
 - A refusal's `reason` is a `Reason` of `qaboard/conventions.py`, shared with `qa`.
-- **Parameters for the tuning form** (`POST /api/v1/tests/params`, `api/tuning_params.py`): runs `qa batch --params` here, or asks
-  an agent (`params_agents.py`: questions in Redis, claimed before batches). Answers are kept in Redis under everything
-  they depend on (`params_answers.py`): what a new input of the hook depends on goes in `get_params`' key. No request
-  waits for another: they answer `202` with `pending`, and the form asks again.

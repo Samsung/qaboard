@@ -11,7 +11,8 @@ import { previousAttempts } from "../utils/attempts";
 import { metric_info } from "../metrics/metricDefinitions";
 import { run_ref } from "../utils/runFilters";
 import { small_change } from "../selectors/attention";
-import { INPUT_REGION, is_box, with_area } from "../utils/runArea";
+import { compared_run } from "../utils/annotationsChange";
+import { INPUT_REGION, is_region, with_area } from "../utils/runArea";
 import { is_object, is_number } from "../utils/types";
 
 // Times measured once move by themselves: small up to this, when the project gives no tolerance
@@ -120,7 +121,7 @@ const short_setting = value => {
 // the run is about: it's in its name
 const without_badges = settings => {
   if (settings === null || typeof settings !== 'object' || Array.isArray(settings)) return settings;
-  return Object.fromEntries(Object.entries(settings).filter(([key, value]) => key !== 'badges' && !(key === INPUT_REGION && is_box(value))));
+  return Object.fromEntries(Object.entries(settings).filter(([key, value]) => key !== 'badges' && !(key === INPUT_REGION && is_region(value))));
 };
 // One entry per setting, by name, like the tags of the runs' cards: {"isp": {"gain": 4}} => {"isp.gain": 4}. A list of values is one
 // setting, a list of objects has theirs: "layers[0].type"
@@ -313,7 +314,10 @@ export const facts_of = ({ new_batch, ref_batch, attention, metrics, reference =
   const unlike = new Set(differences.filter(o => shared.get(o.reference_id) > 1));
   const failed = outputs.filter(o => o.is_failed);
   const new_failures = failed.filter(o => reference_of(o) && !reference_of(o).is_failed);
-  const new_misses = outputs.filter(o => attention[o.id]?.kind === 'missed' && reference_of(o) && !attention[o.id].like_reference);
+  const new_misses = outputs.filter(o => attention[o.id]?.kind === 'missed' && reference_of(o) && compared_run(o, reference_of(o)) && !attention[o.id].like_reference);
+  // both worked, but they're about another area, or got other annotations
+  const matched = outputs.filter(o => !o.is_failed && !unlike.has(o) && reference_of(o) && !reference_of(o).is_failed);
+  const compared = matched.filter(o => compared_run(o, reference_of(o)));
   const { available_metrics } = metrics;
   const reason_of = output => attention[output.id].reasons.map(reason => missed_reason(reason, available_metrics)).join(', ');
 
@@ -323,12 +327,11 @@ export const facts_of = ({ new_batch, ref_batch, attention, metrics, reference =
     new_misses: new_misses.length, new_miss_reasons: [...new Set(new_misses.map(reason_of))].slice(0, 3),
     added: outputs.filter(o => !reference_of(o)).length,
     removed: status === 'complete' && same_label && !filtered ? ref_runs.length - new Set(outputs.map(o => o.reference_id).filter(id => id !== undefined)).size : 0,
-    other_settings: differences.length, unlike: unlike.size, settings_change: common_change(differences.filter(o => !unlike.has(o)).map(settings_change)),
+    other_settings: differences.length, unlike: unlike.size, not_compared: matched.length - compared.length, settings_change: common_change(differences.filter(o => !unlike.has(o)).map(settings_change)),
     passed_after_retry: outputs.filter(o => !o.is_failed && previousAttempts(o).some(a => a.status === 'failed' || a.status === 'unfinished')).length,
     metrics: [], others_worse: 0, slices: [], first: [],
   };
 
-  const compared = outputs.filter(o => !o.is_failed && !unlike.has(o) && reference_of(o) && !reference_of(o).is_failed);
   const pairs = compared.map(output => [output.metrics ?? {}, reference_of(output).metrics ?? {}]);
   const traits = shared_traits(compared);
   const summary = summary_outputs(new_batch, ref_batch, { count_failed: metrics.count_failed_runs });

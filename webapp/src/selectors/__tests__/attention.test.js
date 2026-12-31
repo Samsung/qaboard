@@ -116,6 +116,16 @@ describe('a reference run about another area', () => {
   });
 });
 
+describe('annotations that someone changed since the reference ran', () => {
+  const used = label => ({ data: { annotations: [{ id: 'a', labels: [label] }], annotations_used: { version: 1, digest: label, count: 1 } } });
+  const compared = (now, then, output = {}) => attention_of({ metrics: { psnr: 30 }, ...used(now), ...output }, { id: 2, metrics: { psnr: 40 }, ...used(then) }, ['psnr'], { psnr: { smaller_is_better: false } });
+  test("the run isn't worse: the numbers are against two ground truths", () => {
+    expect(compared('van', 'car')).toMatchObject({ kind: 'annotations', change: null });
+    expect(compared('car', 'car').kind).toBe('regressed');
+    expect(compared('van', 'car', { is_failed: true }).kind).toBe('failed');
+  });
+});
+
 describe('attention_metrics', () => {
   test("the project's summary metrics, else its main ones, else its default one, else all", () => {
     const available = { available_metrics: { a: {}, b: {}, compute_time: {} } };

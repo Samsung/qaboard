@@ -97,7 +97,8 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
   const [catalog, setCatalog] = useState(no_catalog);
   // ...and structural values as the run had them: the answer for another version says that version
   const [structural, setStructural] = useState(no_parameters);
-  if (answered.available && answered !== catalog) {
+  // (`updating`: what it described before, until it answers)
+  if (answered.available && answered !== catalog && !(answered.updating && catalog.available)) {
     setCatalog(answered);
     const found = [...answered.params.values()].filter(p => p.structural).map(p => [p.key, p.values[0]?.value]);
     setStructural(known => ({ ...Object.fromEntries(found), ...known }));

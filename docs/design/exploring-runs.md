@@ -16,6 +16,8 @@ identical to the reference's. From the Metrics diff, where the regressions are, 
   keeps the filter, the order and the run people are on.
 - **Every run says why it is where it is**: "PSNR −1.8 dB (−5%)", "misses its target ≥ 30 dB", "failed, like main".
   Once: a card leaves out what its section and its metrics' tags say, and says nothing of small or no changes.
+- **Pipelines are first in their section, not before all sections** (`pipelines_first`). They have metrics of their own, which say
+  what needs a look like other runs' do. Sections are ordered as if pipelines weren't pinned; without sections, they're before the runs.
 - **Hide nothing silently.** Folded sections keep a header with their count and, for small changes, the largest one.
   When nothing needs a look, the page says so, and shows the runs.
 - **Say only what we know.** "Same metrics" is not "identical": the page knows the files of the cards that loaded theirs.
@@ -27,7 +29,7 @@ identical to the reference's. From the Metrics diff, where the regressions are, 
 ## The kinds, in order
 `failed` (new failures before those the reference has too), `missed` (they miss their targets, `docs/rfcs/missed-targets.md`: the
 new ones first, then those that got worse), `regressed` (targets newly missed first, then by size),
-`changed` (metrics without a better direction), `improved`, `area` (the reference run is about another area of the input: its annotation was redrawn since), `unmatched` (no reference run), `uncompared` (no metric in common), `pending`, then folded:
+`changed` (metrics without a better direction), `improved`, `area` (the reference run is about another area of the input: its annotation was redrawn since), `annotations` (they weren't scored against the same annotations: someone changed them since the reference ran, or the batches ask for others), `unmatched` (no reference run), `uncompared` (no metric in common), `pending`, then folded:
 `small` (up to 0.2%) and `same`.
 
 - The metrics that decide are the project's `summary_metrics`, else `main_metrics`, else `default_metric`, else all. A

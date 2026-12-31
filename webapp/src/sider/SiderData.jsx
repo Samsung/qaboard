@@ -5,14 +5,14 @@ import { Colors, Icon } from "@blueprintjs/core";
 import { useRouter } from "../routing/router";
 import { NavDisclosure, NavPanelList } from "./SiderNav";
 import { useCollections } from "../inputs/hooks";
-import { collection_path, collections_index_path, inputs_path, pretty_name, is_pinned, organize_collections } from "../inputs/api";
-import { collections_icon, data_icon } from "../inputs/icons";
+import { annotation_sets_path, collection_path, collections_index_path, inputs_path, pretty_name, is_pinned, organize_collections } from "../inputs/api";
+import { annotations_icon, collections_icon, data_icon } from "../inputs/icons";
 import { useComparison } from "../comparison/useComparison";
 import { parse_ref, is_named } from "../publicIds";
 import { SiderCollapsedContext, NavRouterItem, SiderHint, NavRouterLink } from "./parts";
 
-// Data: the project's inputs and the collections saved from them, one entry with its pages under it
-// (docs/data-plan.md: annotations and imports will be pages of it too). The pinned and favorite collections are
+// Data: the project's inputs, the annotations on them and the collections saved from them, one entry with its pages under it
+// (docs/data-plan.md). The pinned and favorite collections are
 // one click away. Collapsed, its icon shows its pages.
 const max_sider_collections = 6;
 export const SiderData = ({ project }) => {
@@ -29,10 +29,18 @@ export const SiderData = ({ project }) => {
   const index = collections_index_path(project);
   const inputs = <NavRouterItem
     to={inputs_path(project)}
-    active={selected.route.is_inputs && !selected.route.is_collection}
+    active={selected.route.is_inputs && !selected.route.is_collection && !selected.route.is_annotations}
     icon="media"
     text="Inputs"
     title="Every input the project's runs used, and those added before any run: find some, look at them, save them as a collection"
+    style={collapsed ? undefined : page}
+  />;
+  const annotations = <NavRouterItem
+    to={annotation_sets_path(project)}
+    icon={annotations_icon}
+    text="Annotations"
+    title="The regions people and tools marked on the inputs, in sets: whose they are, who sees them, how many"
+    active={selected.route.is_annotations}
     style={collapsed ? undefined : page}
   />;
   const collections = <NavRouterItem
@@ -51,15 +59,16 @@ export const SiderData = ({ project }) => {
       text="Data"
       active={selected.route.is_inputs}
       wrap={(row, open) => <SiderHint name="Data" hidden={open}>{row}</SiderHint>}
-      content={<NavPanelList>{inputs}{collections}</NavPanelList>}
+      content={<NavPanelList>{inputs}{annotations}{collections}</NavPanelList>}
     />;
   return <>
     <li>
-      <SiderHint name="Data" content="The project's inputs, and the collections saved from them.">
+      <SiderHint name="Data" content="The project's inputs, the annotations on them, and the collections saved from them.">
         <NavRouterLink to={inputs_path(project)} icon={data_icon} text="Data"/>
       </SiderHint>
     </li>
     {inputs}
+    {annotations}
     {collections}
     {shown.slice(0, max_sider_collections).map(c => <NavRouterItem
       key={c.id}

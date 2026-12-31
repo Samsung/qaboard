@@ -11,7 +11,7 @@ import { match_query } from "../utils/runFilters";
 import { useLinkClickHandler } from "../routing/router";
 import {
   organize_collections, collections_tree, collection_search_text, collection_path, pretty_name, short_name, pin_label,
-  inputs_path, creator_name, is_pinned, collections_index_path,
+  inputs_path, creator_name, is_pinned, collections_index_path, members_words,
 } from "./api";
 import { collections_icon } from "./icons";
 import { useCollections, useCollectionActions } from "./hooks";
@@ -84,7 +84,7 @@ const CollectionItem = ({ collection: c, project, full_name, depth = 0, is_logge
     text={<span className="qa-collection-name">{full_name ? pretty_name(c.ref ?? c.name) : short_name(c.name)}</span>}
     labelElement={<span className="qa-collection-actions">
       {c.archived && <span className={Classes.TEXT_MUTED}>archived</span>}
-      <span className={Classes.TEXT_MUTED} title={`Version ${c.latest_version}, ${c.size ?? '?'} inputs`}>@{c.latest_version}</span>
+      <span className={Classes.TEXT_MUTED} title={`Version ${c.latest_version}, ${members_words(c)}`}>@{c.latest_version}</span>
       {is_logged && <Button
         variant="minimal"
         size="small"

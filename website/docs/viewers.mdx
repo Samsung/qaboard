@@ -22,7 +22,8 @@ outputs:
 
 ## Images {/* #images */}
 **Files:** *.png*, *.jpg*, *.jpeg*, *.bmp*, *.avif*, *.tif*, *.tiff*, *.pdf*, or any file with `type: image/...`. Raw formats
-(*.raw*, *.dng*, *.hex*) need an image server that reads them. *.raw* files can also be [circuit simulations](#signals).
+(*.raw*, *.dng*, *.hex*) need an image server that reads them. Without one, *.raw* files open as [binary files](#binary-files): matrices
+show as images too. *.raw* files can also be [circuit simulations](#signals).
 
 :::note[OpenEXR]
 The image server that comes with QA-Board doesn't read *.exr* files. Save a PNG next to them, always with the same exposure, e.g. with
@@ -881,6 +882,73 @@ elevations. Color images, 8-bit and 16-bit gray images stay in the [image viewer
   the page stays responsive.
 - Zoomed out, the fields show averages, and the difference the largest one of each area: a single value that differs is visible.
 - Values are drawn as squares, whatever the steps of the grid.
+
+</details>
+
+## Binary files {/* #binary-files */}
+**Files:** anything that isn't text and that no other viewer reads: *.bin*, *.dat*, *.raw* without an image server, firmware, programs,
+archives, model weights... or any file with `type: binary`. Nothing to configure: the viewer says what the file may be, and what changed.
+
+A common case is a matrix dumped by C or C++ code, without a header:
+
+```c
+fwrite(depth, sizeof(uint16_t), width * height, file);
+```
+
+The viewer finds the type of the numbers and the width of the rows from the values, and shows the image next to the reference's. It
+reads 8 to 64-bit integers, 16 to 64-bit floats, little or big endian, packed RAW10 and RAW12, Bayer mosaics, RGB and BGR,
+interleaved or planar, and YUV (NV12, NV21, I420, YUYV, UYVY). How people use it:
+[the user guide](/docs/user-guide/other-viewers#binary-files).
+
+You know what your code writes: say it, and nobody has to check a guess.
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Depth
+    path: depth.bin
+    type: binary
+    layout: uint16 640x480
+  - name: Sensor
+    path: sensor.bin
+    type: binary
+    layout: raw10 4000x3000 +64 stride=5120 rggb
+    colormap: turbo            # optional: gray (the default), viridis, inferno, turbo
+  - name: Tracks
+    path: tracks.bin
+    type: binary
+    struct: "uint32_t id; float x, y; uint16_t hits; uint8_t state[2];"
+    lens: records              # what opens first: overview, image, hex, numbers, records, strings, structure or map
+```
+
+A `layout` is the type of the numbers, then what isn't obvious:
+
+| Part | Meaning |
+|---|---|
+| `uint8`, `int16`, `float32`, `float16`, `raw10`, `raw12`... | The type. `u16`, `uint16_t` and `float` work too. Add `be` for big endian: `uint16be` |
+| `640x480`, `512x512x3` | Width x height, x channels. Files with several images have a slider |
+| `+64` | Bytes to skip at the start: a header |
+| `stride=5120` | Bytes from a row to the next, when rows are padded |
+| `rggb`, `bggr`, `grbg`, `gbrg`, `rgb`, `bgr`, `rgba`, `bgra`, `nv12`, `i420`... | What the channels are |
+| `planar` | One channel after the other, instead of interleaved |
+| `transpose`, `flip` | Written by columns (MATLAB, Fortran), or from the bottom |
+
+A `struct` is pasted from your C code. Its fields are aligned like compilers do, unless you write `packed`. `skip: 64` skips a header.
+
+- **Large files aren't downloaded whole.** Up to 8 MB they're read at once. Of larger ones, the viewer reads about 1.5 MB, spread over
+  the file, then what people look at. A button reads the rest, up to 512 MB, and says how much it is. It works the same for files in
+  [your project's bucket](/docs/storage/buckets).
+- **Everything happens in the browser**: files aren't converted by the server.
+
+<details>
+<summary>How it guesses, and when it's wrong</summary>
+
+- Files of about 70 formats are recognized by their first bytes. For ZIP and tar archives, programs (ELF, PE), WebAssembly, *.safetensors*,
+  *.gguf*, NumPy, PNG, JPEG, WAV, MP4 and SQLite files, the viewer lists what's inside, and what changed there.
+- Else it tries each type of number, and keeps the one whose neighbors are the closest. Then it looks for the distance at which values
+  come back: a row of the image, or the size of a struct. Each guess says why, and **likely** or **maybe**.
+- Noise, tiny images and flat ones can't be told from other data. A width can be mistaken for its double, or its half. Write the `layout`.
+- Struct fields found by the viewer have names like `f1`: names and types are guesses.
 
 </details>
 

@@ -248,7 +248,8 @@ const CiCommitList = () => {
       {error && <ViewError error={error} refetch={refetch} what="the commits">
         {error.response?.status >= 500 && <p>If it persists, contact your QA-Board administrators.</p>}
       </ViewError>}
-      {isPending && !error && <ViewLoading label="Loading the commits"/>}
+      {/* (the list shown meanwhile may be empty, e.g. people's own before everyone's) */}
+      {(isPending || (isPlaceholderData && !some_commits_loaded && !search)) && !error && <ViewLoading label="Loading the commits"/>}
       {isSuccess && !loading && !error && !some_commits_loaded && !!search &&
         <NonIdealState title="No commit matches your search" icon="search" />}
       {nothing_shown && unknown_branch &&

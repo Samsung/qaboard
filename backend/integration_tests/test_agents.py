@@ -637,7 +637,7 @@ DESCRIBED = {"version": 1, "available": True, "warnings": [], "configurations": 
   {"configs": ["base"], "tests": 3, "params": [{"key": "A.gain", "type": "Real", "value": 1.0}]}]}
 
 
-def test_an_agent_describes_parameters(team, client, make_client, fake_redis):
+def test_an_agent_describes_parameters(team, client, make_client, fake_redis, monkeypatch):
   from backend.models import Token
   headers, _ = agent_for(team['alice'], PROJECT, make_client)
   # nobody to ask: none runs, or they're older than this
@@ -665,6 +665,11 @@ def test_an_agent_describes_parameters(team, client, make_client, fake_redis):
   assert report_params(client, headers, request, status="running").get_json() == {"status": "running", "stop": False}
   assert report_params(client, headers, {**request, "claim_id": "guess"}, status="done", answer=DESCRIBED).get_json()["stop"] is True
   assert report_params(client, headers, request, status="paused").status_code == 400
+  # Redis stops answering for a moment: the agent isn't told to stop
+  from backend import hybrid_cache
+  with monkeypatch.context() as patch:
+    patch.setattr(hybrid_cache, 'redis_available', lambda: False)
+    assert report_params(client, headers, request, status="done", answer=DESCRIBED).status_code == 503
   assert report_params(client, headers, request, status="done", answer=DESCRIBED).get_json() == {"status": "done", "stop": False}
   answer = ask_params(team['bob'], status=200)
   assert {k: answer[k] for k in DESCRIBED} == DESCRIBED and answer["cached"] is True
@@ -689,12 +694,43 @@ def test_who_may_ask_agents_for_parameters(team, client, make_client, fake_redis
   assert report_params(client, other, request, status="done", answer=DESCRIBED).get_json()["stop"] is True
   assert ask_params(team['bob'])["pending"]["status"] == "running"
   # who asked must still be allowed when an agent takes it
-  from backend import db_session
+  from backend.database import db_session
   from backend.models import RoleGrant
   ask_params(team['bob'], name="others")
   RoleGrant.query.filter(RoleGrant.subject_id == team['ids']['bob'], RoleGrant.subject_type == 'user').delete()
   db_session.commit()
   assert claim(client, headers, params=True) is None
+
+
+def test_only_the_agents_asked_get_the_question(team, client, make_client, logged_in, fake_redis):
+  from .conftest import make_projects
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  other, _ = agent_for(team['alice'], PROJECT, make_client, name='other')
+  make_projects('other/repo')
+  elsewhere, _ = agent_for(team['root'], 'other', make_client, name='elsewhere')
+  for each in (headers, other, elsewhere):
+    claim(client, each, params=True)
+  ask_params(team['bob'], run_on='agent:other')
+  assert claim(client, headers, params=True) is None
+  assert claim(client, elsewhere, params=True) is None
+  first = claim(client, other, params=True)
+  # what an agent sees depends on who asks, and on where it runs
+  ask_params(team['bob'])
+  second = claim(client, headers, params=True)
+  ask_params(team['alice'])
+  third = claim(client, headers, params=True)
+  assert len({r["id"] for r in (first, second, third)}) == 3
+  assert [r["requested_by"] for r in (first, second, third)] == ['bob', 'bob', 'alice']
+
+
+def test_questions_do_not_hold_batches(team, client, make_client, fake_redis):
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers, params=True)
+  assert start(team['bob']).status_code == 200
+  for name in ("a", "b", "c"):
+    ask_params(team['bob'], name=name)
+  assert [claim(client, headers, params=True).get("kind") for _ in range(2)] == ["params", None]  # (None: a batch)
+  assert [claim(client, headers, params=True)["batches"] for _ in range(2)] == [["b"], ["c"]]
 
 
 def test_agents_that_decline_or_fail_to_describe_parameters(team, client, make_client, fake_redis):
@@ -745,7 +781,8 @@ def test_questions_about_parameters_end_by_themselves(team, client, make_client,
 
 
 def test_tokens_that_described_parameters_are_cleaned_up(team, client, make_client, fake_redis):
-  from backend import db_session, tokens
+  from backend import tokens
+  from backend.database import db_session
   from backend.models import Token
   headers, _ = agent_for(team['alice'], PROJECT, make_client)
   claim(client, headers, params=True)

@@ -122,6 +122,30 @@ class Api:
       content = content[:max_bytes]
     return content
 
+  def fetch_part(self, url_path: str, start: int, end: int) -> Tuple[bytes, int]:
+    """(The bytes from `start` to `end`, excluded, of a file the server serves, the file's size). Nothing more is downloaded"""
+    import requests
+    url = f"{self.server}{url_path}"
+    if end <= start:
+      return b'', 0
+    try:
+      check_destination(url)
+      with requests.get(url, headers=self._headers({'Range': f"bytes={start}-{end - 1}", 'Accept-Encoding': 'identity'}), timeout=REQUEST_TIMEOUT, verify=as_requests_verify(site_config('QABOARD_API_VERIFY')), stream=True) as r:
+        size = int(r.headers.get('Content-Range', '').rpartition('/')[2] or r.headers.get('Content-Length') or 0) if r.status_code != 416 else 0
+        if r.status_code == 416:  # an empty file, or its end
+          return b'', size
+        if r.status_code >= 400:
+          raise ResultsError(f"{url} answered {r.status_code}", status=r.status_code)
+        if r.status_code == 206:
+          return first_bytes(r, end - start)[:end - start], size
+        # a server that doesn't send parts of files
+        if start > WITHOUT_RANGES:
+          raise TooLarge(f"{url} is larger than {format_bytes(WITHOUT_RANGES)}, and its server doesn't send parts of files")
+        content = first_bytes(r, end)
+        return content[start:end], size or len(content)
+    except requests.RequestException as e:
+      raise ResultsError(f"Could not reach {url}: {e}") from e
+
   def config(self) -> Dict[str, Any]:
     """The server's settings for clients. Failures aren't remembered: the server may be restarting"""
     if self._config is None:
@@ -183,6 +207,10 @@ def run_ref(run: Dict[str, Any]) -> Any:
 def reference_ref(test: Dict[str, Any]) -> Any:
   """The same for the reference's run of a test of /api/v1/compare"""
   return test.get('reference_public_id') or test.get('reference_id')
+
+
+# What we skip of a file to read its end, when the server sends files whole
+WITHOUT_RANGES = 100_000_000
 
 
 def first_bytes(r: Any, most: Optional[int]) -> bytes:

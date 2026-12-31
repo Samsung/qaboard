@@ -10,6 +10,7 @@ import { useLabels } from "../../comparison/useComparison";
 import { ViewerLoading } from "../ViewerStates";
 import { is_groundtruth_name } from "../fileTypes";
 import { room_of_trajectory } from "../loadingRoom";
+import { px } from "../room";
 import { loadable } from "../../utils/loadable";
 import { run_file_url } from "../../utils/paths";
 import { from_start, parse_poses } from "./poses";
@@ -70,7 +71,6 @@ const times = { tum: 'seconds', kitti: 'pose' };
 const default_columns = ['q_w', 'q_x', 'q_y', 'q_z', 'x', 'y', 'z'];
 
 
-const px = (value, fallback) => parseFloat(String(value ?? fallback).replace(/px$/, ''));
 
 // path_groundtruth: a file of the new run, else groundtruth_path() finds it. fallback_to_text: the file was picked by its
 // name, we show it as text if it isn't a trajectory
@@ -86,7 +86,7 @@ const SlamOutputCard = ({ output_new, output_ref, manifests, path_groundtruth, f
     observer.observe(box);
     return () => observer.disconnect();
   }, [box]);
-  const width = Math.min(px(style?.width, 700), box_width || Infinity);
+  const width = Math.min(px(style?.width, 700, box_width), box_width || Infinity);
   const side_by_side = show_3d && (width - 16) / 2 >= 300;
   const plot_width = side_by_side ? Math.floor((width - 16) / 2) : width;
   const files = manifests?.new;

@@ -13,6 +13,9 @@ import { input_address, input_link, parse_address } from '../address';
 import InputsPage from '../InputsPage';
 import CollectionPage from '../CollectionPage';
 
+// the image viewer needs a canvas, that jsdom doesn't have: inputPicture.test.jsx checks what it's given
+vi.mock('../InputImage', () => ({ default: () => null }));
+
 const public_id = 'abcdefgh234567xy';
 const street = { id: 1, public_id, database: '/data/street', path: 'night/a.png', name: 'a.png', full_path: '/data/street/night/a.png', runs: 2 };
 const other = { ...street, id: 2, public_id: 'bbbbbbbbbbbbbbbb', database: 's3://frames/v2', full_path: 's3://frames/v2/night/a.png' };
@@ -31,6 +34,7 @@ describe('the address', () => {
     expect(input_link('p', { public_id })).toBe(`/p/inputs?input=${public_id}`);
     // a region of it, in a collection
     expect(input_address({ ...street, region: { type: 'bbox', x: 1, y: 2, w: 3, h: 4 } }, [])).toEqual({ input: 'night/a.png', in: '', region: '1,2,3,4' });
+    expect(input_address({ ...street, region: { type: 'interval', start: 12.4, end: 15 } }, []).region).toBe('12.4-15s');
   });
 
   test("an id or a path: never the other one, whatever the path", () => {
@@ -66,7 +70,7 @@ describe('opening', () => {
       if (pathname === '/api/v1/inputs') return json({ inputs: listed, total: listed.length, databases: [], folders: [] });
       if (collection && pathname === '/api/v1/collections/7') return json(collection);
       if (collection && pathname === '/api/v1/collections/7/inputs') return json({ inputs: listed, total: listed.length });
-      if (pathname.endsWith('/facts')) return json({ facts: [], sets: [] });
+      if (pathname.endsWith('/annotations')) return json({ annotations: [], sets: [] });
       return json({});
     };
     vi.stubGlobal('fetch', vi.fn(answers));

@@ -18,6 +18,7 @@ import statistics
 from typing import Any, Dict, List, Optional, Tuple, TypeGuard
 
 from qaboard.matching import INPUT_REGION, area_labels, area_of, area_rank, config_distance, is_redrawn, settings_key, without_region
+from qaboard.run_annotations import annotations_change
 from qaboard.metric_directions import undeclared_definition
 from qaboard.metrics import aggregate, aggregation_of
 from qaboard.same_content import same_content
@@ -373,9 +374,9 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
   """
   Per metric, {value, median, count, pass_rate} of the new and reference runs.
   - `value`: the Summary's, by `aggregation`. Each new run counts against the reference run it's matched with (`compared`: how
-    many): see compared_values. `pass_rate`: over all the new runs, and the reference runs matched, each once.
+    many), unless they weren't about the same area or didn't have the same annotations: see compared_values. `pass_rate`: over all the new runs, and the reference runs matched, each once.
   - `median`, `count`, and the medians' `delta` and `delta_relative`: for older `qa gate`, over all the reference's runs on the same
-    inputs.
+    inputs. The changes leave out the runs that can't be compared (another area, other annotations), and their reference runs.
   Failed runs aren't in those numbers, unless `count_failed` (`count_failed_runs` in the project's settings). They are in `tests`.
   Per run, the Metrics diff's: its reference run, how they differ, and the change of each metric. `lost_metrics`, only when
   there are some: {metric: the reference run's result} when the new run has none (not returned, null, NaN, infinite, text, or its
@@ -403,10 +404,14 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
   matches = [matches_by_id[o['id']] for o in new]
   # the runs in the numbers, each with its reference run if that one counts too
   counted_ids = {o['id'] for o in new_counted}
-  # and it's about the same area: not one redrawn since
-  counted = [(o, output_ref if output_ref and (count_failed or not output_ref.get('is_failed')) and not (mismatch or {}).get('region') else None)
-             for o, (output_ref, mismatch) in zip(new, matches) if o['id'] in counted_ids]
+  # and it measured the same: not on an area redrawn since, nor against other annotations (is_comparable in qaboard/matching.py)
+  changes = {o['id']: annotations_change(o, output_ref) if output_ref and not (mismatch or {}).get('region') else None for o, (output_ref, mismatch) in zip(new, matches)}
+  other_truth = {o['id'] for o, (_, mismatch) in zip(new, matches) if (mismatch or {}).get('region') or changes[o['id']] is not None}
+  counted = [(o, output_ref if output_ref and (count_failed or not output_ref.get('is_failed')) and o['id'] not in other_truth else None)
+             for o, (output_ref, _) in zip(new, matches) if o['id'] in counted_ids]
   matched = list({output_ref['id']: output_ref for _, output_ref in counted if output_ref}.values())
+  # the reference runs that only match runs they can't be compared with
+  not_compared_refs = {output_ref['id'] for o, (output_ref, _) in zip(new, matches) if output_ref and o['id'] in other_truth} - {output_ref['id'] for output_ref in matched}
 
   keys = metrics_with_numbers(new) if metrics is None else list(metrics)
   info = metrics_info(available_metrics, keys)
@@ -418,9 +423,13 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
     ref_values = [o['metrics'][key] for o in ref if is_number((o.get('metrics') or {}).get(key))]
     matched_values = [o['metrics'][key] for o in matched if is_number((o.get('metrics') or {}).get(key))]
     new_median, ref_median = median(new_values), median(ref_values)
+    new_middle, ref_middle = (new_median, ref_median) if not other_truth else (
+      median([value for o in some if o['id'] not in left_out and is_number(value := (o.get('metrics') or {}).get(key))]) for some, left_out in ((new_counted, other_truth), (ref, not_compared_refs)))
     aggregation = aggregation_of(m)
     paired = [pair for pair in ((number_of(o, key), number_of(output_ref, key)) for o, output_ref in counted) if None not in pair]
-    new_compared, ref_compared = compared_values(new_values, matched_values, paired, aggregation)
+    # totals: without the runs whose reference run isn't in the other one
+    summed = [o['metrics'][key] for o, _ in counted if o['id'] not in other_truth and is_number((o.get('metrics') or {}).get(key))]
+    new_compared, ref_compared = compared_values(summed if aggregation == 'sum' and matched_values else new_values, matched_values, paired, aggregation)
     new_value, ref_value = aggregate(new_compared, aggregation), aggregate(ref_compared, aggregation)
     summary[key] = {
       **m,
@@ -428,10 +437,10 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       'compared': len(paired),
       'new': {'value': finite(new_value), 'median': new_median, 'count': len(new_values), 'pass_rate': pass_rate(new_values, m)},
       'ref': {'value': finite(ref_value), 'median': ref_median, 'count': len(ref_values), 'pass_rate': pass_rate(matched_values, m)},
-      'delta': finite(new_median - ref_median) if new_median is not None and ref_median is not None else None,
-      'delta_relative': finite(relative_change(new_median, ref_median)),
+      'delta': finite(new_middle - ref_middle) if new_middle is not None and ref_middle is not None else None,
+      'delta_relative': finite(relative_change(new_middle, ref_middle)),
       # neither better nor worse: too small to matter to the project. The gate's limits don't depend on it
-      'within_tolerance': within_tolerance(new_median, ref_median, m),
+      'within_tolerance': within_tolerance(new_middle, ref_middle, m),
     }
 
   tests = []
@@ -441,12 +450,16 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
     for key in keys:
       new_value = (o.get('metrics') or {}).get(key)
       cell = diff_cell(new_value, ref_metrics.get(key))
-      if cell:
+      if cell and o['id'] in other_truth:
+        # what each of them has, and no change: the same code would give one
+        cells[key] = {**cell, 'delta': None, 'delta_relative': None}
+      elif cell:
         # only where there's a tolerance: comparisons can have thousands of cells
         cells[key] = {**cell, 'within_tolerance': within_tolerance(new_value, cell['ref'], info[key])} if info[key]['tolerance'] is not None else cell
       elif is_number(new_value):
         cells[key] = {'new': new_value, 'ref': None, 'delta': None, 'delta_relative': None}
     not_finite, reference_not_finite = diverged_metrics(o, metrics), diverged_metrics(output_ref, metrics)
+    annotations_changed = changes[o['id']]
     lost_metrics = {key: value for key, value in results_of(output_ref or {}, metrics).items() if number_of(o, key) is None or key in not_finite}
     tests.append({
       'id': o['id'],
@@ -455,6 +468,8 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
       'public_id': o.get('public_id'),
       'reference_public_id': output_ref.get('public_id') if output_ref else None,
       'reference_mismatch': mismatch,
+      # they didn't get the same annotations: their numbers aren't compared
+      **({'annotations_changed': annotations_changed} if annotations_changed is not None else {}),
       **test_fields(o),
       # only when it's another one: a rule of the gate on some batches checked the reference run there
       **({'reference_batch': test_fields(output_ref)['batch']} if output_ref and test_fields(output_ref)['batch'] != test_fields(o)['batch'] else {}),

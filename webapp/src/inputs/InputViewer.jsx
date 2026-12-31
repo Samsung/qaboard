@@ -1,33 +1,28 @@
-// An input full screen: the image viewer on its file (or the server's preview when browsers can't decode it), the
-// viewers of runs' files for audio, video and text, a folder input's files one at a time, previous / next with the
-// arrows, and the runs of the project that used it.
-import { Fragment, Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+// An input full screen: its picture (InputPicture.jsx), its annotations, previous / next, and the runs of the project that used it.
+import { Fragment, useEffect, useLayoutEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
-import { AnchorButton, Button, Checkbox, Classes, Colors, Icon, Intent, Overlay2, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
+import { AnchorButton, Button, Checkbox, Classes, Colors, Icon, Overlay2, Spinner, Tag } from "@blueprintjs/core";
 
 import { Link } from "../routing/router";
 import { errorMessage } from "../api/http";
 import { is_typing } from "../components/HelpSheet";
 import { path_segment, stringify_query } from "../routing/selection";
-import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, file_kind, full_path, collection_path, pretty_name, in_repository, input_git_labels } from "./api";
+import { inputQuery, input_name, input_file_url, file_kind, full_path, collection_path, pretty_name, in_repository, input_git_labels } from "./api";
 import { recorded_of, full_date, relative } from "./dates";
 import { CopyPathButtons } from "./CopyPaths";
 import { input_link } from "./address";
-import { thumbnail_retry, attempt_url, retry_delay_ms, no_preview_words, not_read_here } from "./InputGrid";
+import { InputPicture, format_bytes } from "./InputPicture";
 import { ref } from '../publicIds';
-import FolderFiles from "./FolderFiles";
-import { NonIdealState } from "../components/states";
 import { useAnnotationEditor } from "./useAnnotationEditor";
 import { AnnotationsPanel } from "./AnnotationsPanel";
+import { RegionLabel } from "./RegionLabel";
+import { try_now, useUnsavedStore } from "./keepTrying";
 import { MissedTag } from "../components/MissedTags";
+import { usePreloadedInputs } from "./preload";
 import { useSharedPaths } from "../hooks/server";
 import { plural_number } from "../utils/plural";
-
-const InputImage = lazy(() => import("./InputImage"));
-// the viewers of runs' files, standalone (webapp/CLAUDE.md): loaded when an input of their kind shows
-const AudioViewer = lazy(() => import("../viewers/audio-viewer").then(module => ({ default: module.AudioUrlViewer })));
-const TextViewer = lazy(() => import("../viewers/text"));
+import { alt_key, ctrl_key } from "../utils/keyNames";
 
 
 const Shell = styled.div`
@@ -92,6 +87,15 @@ const Shell = styled.div`
   .qa-viewer-image > * {
     width: 100%;
   }
+  /* the thumbnail, where the image viewer will show the image, under its toolbar (InputImage.jsx: its maxHeight) */
+  .qa-viewer-opening {
+    padding-top: 58px;
+    text-align: center;
+  }
+  .qa-viewer-opening img {
+    width: min(100%, (100vh - 190px) * var(--qa-aspect));
+    aspect-ratio: var(--qa-aspect);
+  }
   /* the input, or an image that comes with it */
   .qa-viewer-pictures {
     display: flex;
@@ -106,14 +110,14 @@ const Shell = styled.div`
     max-height: 100%;
     overflow: auto;
   }
+  /* the label of a region is over what's around */
+  .qa-viewer-player {
+    width: 100%;
+    max-width: 1200px;
+  }
   .qa-viewer-text {
     background: ${Colors.DARK_GRAY2};
     border-radius: 4px;
-  }
-  .qa-viewer-video {
-    max-width: 100%;
-    max-height: 100%;
-    background: ${Colors.BLACK};
   }
   .qa-viewer-switcher {
     max-width: 100%;
@@ -125,12 +129,39 @@ const Shell = styled.div`
     height: 44px;
     border-radius: 22px;
   }
-  .qa-viewer-keys {
+  .qa-viewer-footer {
     display: flex;
-    gap: 18px;
-    justify-content: center;
+    align-items: center;
+    gap: 6px 18px;
+    flex-wrap: wrap;
+    min-height: 24px;
     padding: 4px 16px 10px;
     font-size: 12px;
+  }
+  .qa-viewer-said {
+    flex: 1 1 220px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: ${Colors.LIGHT_GRAY5};
+  }
+  .qa-viewer-said [role="status"] {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .qa-viewer-unsaved {
+    color: ${Colors.ORANGE5};
+  }
+  .qa-viewer-saved {
+    flex: none;
+    color: ${Colors.GRAY4};
+  }
+  .qa-viewer-keys {
+    display: flex;
+    gap: 4px 18px;
     flex-wrap: wrap;
   }
   .qa-viewer-aside {
@@ -153,17 +184,17 @@ const Shell = styled.div`
     letter-spacing: 0.04em;
     color: ${Colors.GRAY4};
   }
-  dl {
+  .qa-viewer-aside dl {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     gap: 4px 12px;
     margin: 0;
     font-size: 13px;
   }
-  dt {
+  .qa-viewer-aside dt {
     color: ${Colors.GRAY4};
   }
-  dd {
+  .qa-viewer-aside dd {
     margin: 0;
     overflow-wrap: anywhere;
   }
@@ -214,171 +245,26 @@ const Shell = styled.div`
       border-left: 0;
     }
   }
-`;
-
-// Whether an image loads: 'loading', 'ok' or 'error'
-const useImageStatus = url => {
-  const [status, setStatus] = useState({ url: null, status: 'loading' });
-  useEffect(() => {
-    if (!url) return;
-    let alive = true;
-    const image = new Image();
-    const loaded = () => alive && setStatus({ url, status: 'ok' });
-    const failed = () => alive && setStatus({ url, status: 'error' });
-    image.addEventListener('load', loaded);
-    image.addEventListener('error', failed);
-    image.src = url;
-    return () => {
-      alive = false;
-      image.removeEventListener('load', loaded);
-      image.removeEventListener('error', failed);
-    };
-  }, [url]);
-  return !url ? 'error' : status.url === url ? status.status : 'loading';
-};
-
-// Why there is no preview, in the server's words when it says (a folder it doesn't read, a file it doesn't find...).
-// When it was only busy making other thumbnails (503), tries again a few times, a bit later each time, like the grid.
-const NoPreview = ({ input, url, attempt, onRetry }) => {
-  const shared_paths = useSharedPaths();
-  const [problem, setProblem] = useState(null);
-  useEffect(() => {
-    let alive = true;
-    let timer;
-    thumbnail_retry(url, attempt).then(answer => {
-      if (!alive) return;
-      if (answer.retry) timer = setTimeout(onRetry, retry_delay_ms(attempt));
-      else setProblem(answer);
-    });
-    return () => { alive = false; clearTimeout(timer); };
-  }, [url, attempt, onRetry]);
-  if (!problem) return <Spinner size={32} aria-label="Loading the image"/>;
-  const about_format = problem.reason === 'no_thumbnail';
-  const [title, why] = no_preview_words(problem, { shared_paths });
-  return <NonIdealState
-    className={Classes.DARK}
-    icon={about_format || problem.reason === 'busy' || not_read_here(problem, { shared_paths }) ? 'media' : 'lock'}
-    title={about_format ? 'No preview' : title}
-    description={about_format
-      ? <>The server has no decoder for this file{input.path?.includes('.') ? ` (.${input.path.split('.').pop()})` : ''}. Admins can add one for this format.</>
-      : why}
-  />;
-};
-
-// The file when browsers decode its format and it loads, else the server's preview
-// The images that come with it (a raw's .bmp or .png, by the site's sidecar rules): the viewer switches to them
-export const image_sidecars = sidecars => (sidecars ?? []).filter(file => is_browser_image(file.name));
-const the_input = '';
-
-// Text files bigger than this open as a link: the text viewer loads all of it
-const max_text_bytes = 5 * 1024 ** 2;
-
-// A file the server serves (its file browser's URL), in the viewer of its kind: audio, video, text, image
-const FileView = ({ name, url, size, syncKey }) => {
-  const kind = file_kind(name);
-  const link = <a href={url} target="_blank" rel="noopener noreferrer">Open the file</a>;
-  if (kind === 'image') return <Suspense fallback={<Spinner size={32}/>}>
-    <InputImage key={syncKey ?? url} syncKey={syncKey} image={{ url, label: name, href: url }}/>
-  </Suspense>;
-  if (kind === 'audio') return <div className="qa-viewer-file">
-    <Suspense fallback={<Spinner size={32}/>}>
-      <AudioViewer key={url} src={url} name={name} height={160}/>
-    </Suspense>
-  </div>;
-  // oxlint-disable-next-line jsx-a11y/media-has-caption -- inputs come without captions
-  if (kind === 'video') return <video key={url} className="qa-viewer-video" src={url} controls preload="metadata" aria-label={name}/>;
-  if (kind === 'text' && !(size > max_text_bytes)) return <div className="qa-viewer-file qa-viewer-text">
-    <Suspense fallback={<Spinner size={32}/>}>
-      <TextViewer key={url} text_url_new={url} filename={name} alone max_lines={60} word_wrap/>
-    </Suspense>
-  </div>;
-  return <NonIdealState
-    className={Classes.DARK}
-    icon="document"
-    title={kind === 'text' ? 'Too big to show' : 'No viewer for this file'}
-    description={<>{kind === 'text' ? `${format_bytes(size)}: the viewer shows text files up to ${format_bytes(max_text_bytes)}.` : `QA-Board opens images, audio, videos and text here.`} {link}</>}
-  />;
-};
-
-// editing: the image viewer's props for the annotations (useAnnotationEditor), on the input itself only: a sidecar's
-// pixels aren't the input's
-const InputPicture = ({ project, input, editing, onPreview }) => {
-  const { data } = useQuery(inputQuery(project, ref(input)));
-  if (data?.is_folder) return <FolderFiles project={project} input={input} data={data} FileView={FileView}/>;
-  const kind = file_kind(input.path);
-  if (kind && kind !== 'image') {
-    if (data?.file_url) return <FileView name={input_name(input)} url={data.file_url} size={data.size}/>;
-    // no file to open (in the repository, a folder the server doesn't read): the preview runs sent, if any
+  /* the picture has the whole width, the arrows are under it */
+  @media (max-width: 600px) {
+    .qa-viewer-stage {
+      flex-wrap: wrap;
+      justify-content: space-between;
+      padding: 8px;
+    }
+    .qa-viewer-image {
+      order: -1;
+      flex: 0 0 100%;
+      height: auto;
+    }
   }
-  return <InputImageOrSidecars project={project} input={input} data={data} editing={editing} onPreview={onPreview}/>;
-};
-
-// QA-Board can't read the input's file at all (GET /inputs/<id> `not_read`: on the machines that run only, in a bucket
-// that isn't connected, in the repository): said on the picture, which is at most a preview a run sent
-const NotReadNotice = ({ not_read }) => <Tag minimal intent={Intent.WARNING} icon="offline" title={not_read.message}>
-  {not_read.reason === 'bucket_not_connected' ? 'bucket not connected' : not_read.reason === 'bucket_refused' ? 'bucket not reached' : 'not the file'}: a preview sent by a run
-</Tag>;
-
-const InputImageOrSidecars = ({ project, input, data, editing, onPreview }) => {
-  const images = image_sidecars(data?.sidecars);
-  const [shown, setShown] = useState(the_input);
-  const sidecar = images.find(file => file.name === shown);
-  const picture = sidecar
-    ? <Suspense fallback={<Spinner size={32}/>}>
-      <InputImage key={sidecar.url} syncKey={`input-${input.id}`} image={{ url: sidecar.url, label: sidecar.name, href: sidecar.url }}/>
-    </Suspense>
-    : <InputFile project={project} input={input} not_read={data?.not_read} editing={editing} onPreview={onPreview}/>;
-  if (images.length === 0) return picture;
-  return <div className="qa-viewer-pictures">
-    <SegmentedControl
-      size="small"
-      aria-label="Image shown"
-      className="qa-viewer-switcher"
-      value={sidecar ? sidecar.name : the_input}
-      onValueChange={setShown}
-      options={[{ label: input_name(input), value: the_input }, ...images.map(file => ({ label: file.name, value: file.name }))]}
-    />
-    {picture}
-  </div>;
-};
-
-// onPreview(preview): whether the image shown is the server's preview rather than the file (annotations are in the
-// file's pixels: a preview is converted)
-const InputFile = ({ project, input, not_read, editing, onPreview }) => {
-  const browser_image = is_browser_image(input.path);
-  const file = browser_image ? input_file_url(project, input) : null;
-  const file_status = useImageStatus(file);
-  const use_preview = !browser_image || file_status === 'error';
-  useEffect(() => {
-    onPreview?.(use_preview);
-    // oxlint-disable-next-line react/exhaustive-deps -- when it changes
-  }, [use_preview]);
-  const [attempt, setAttempt] = useState(0);
-  const onRetry = useCallback(() => setAttempt(a => a + 1), []);
-  // the largest the server makes
-  const preview = use_preview ? attempt_url(thumbnail_url(project, input, 1024), attempt) : null;
-  const preview_status = useImageStatus(preview);
-  const status = use_preview ? preview_status : file_status;
-  if (status === 'loading') return <Spinner size={32} aria-label="Loading the image"/>;
-  if (status === 'error') return not_read
-    ? <NonIdealState className={Classes.DARK} icon="offline" title="QA-Board can’t read this input" description={not_read.message}/>
-    : <NoPreview input={input} url={preview} attempt={attempt} onRetry={onRetry}/>;
-  const url = use_preview ? preview : file;
-  return <Suspense fallback={<Spinner size={32}/>}>
-    <InputImage
-      key={url}
-      syncKey={`input-${input.id}`}
-      image={{ url, label: input_name(input), href: use_preview ? input_file_url(project, input) : url }}
-      notice={use_preview && not_read ? <NotReadNotice not_read={not_read}/>
-        : use_preview ? <Tag minimal icon="info-sign" title={`Browsers can't decode this format: the server decoded it into a JPEG (1024 pixels at most).${input_size_text(input)}`}>preview</Tag> : undefined}
-      editing={editing}
-    />
-  </Suspense>;
-};
-
-const input_size_text = input => input?.image_width && input?.image_height
-  ? ` Annotations are in the input's own pixels, ${input.image_width}×${input.image_height}.`
-  : '';
+  /* no keyboard: nothing to say about its keys */
+  @media (pointer: coarse) {
+    .qa-viewer-keys {
+      display: none;
+    }
+  }
+`;
 
 // The commit page, on the run's batch, filtered on the input
 export const run_location = (project, run, input) => `/${path_segment(project)}/commit/${path_segment(run.commit)}?${stringify_query({
@@ -555,9 +441,57 @@ const FileButton = ({ project, input }) => {
   return <AnchorButton icon={data?.is_folder ? 'folder-open' : 'download'} text={data?.is_folder ? 'Folder' : 'File'} variant="minimal" href={url} target="_blank" rel="noopener noreferrer" title={data?.is_folder ? "Open the input's folder" : "Open the input's file"}/>;
 };
 
-const format_bytes = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1024 ** 2 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 
 const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
+
+// What was just done, with Undo, and whether it's saved. Always there: nothing moves when it says something
+const Said = ({ editor }) => {
+  const { said, saving } = editor;
+  const { waiting, why } = useUnsavedStore();
+  if (waiting > 0) return <div className="qa-viewer-said">
+    <span role="status" className="qa-viewer-unsaved"><Icon icon="warning-sign" size={12}/> {plural_number(waiting, 'change')} not saved yet: {why.replace(/\.$/, '')}. Trying again…</span>
+    <Button size="small" variant="minimal" icon="refresh" text="Now" title="Try to save again now" onClick={try_now}/>
+  </div>;
+  return <div className="qa-viewer-said">
+    <span role="status">{said?.message ?? ''}</span>
+    {said?.undo && <Button size="small" variant="minimal" icon="undo" text="Undo" title={`Undo (${ctrl_key}+Z)`} onClick={said.undo}/>}
+    {(saving || said?.saved) && <span className="qa-viewer-saved">{saving ? 'Saving…' : <><Icon icon="tick" size={12}/> Saved</>}</span>}
+  </div>;
+};
+
+// The keys that matter now: what's selected, else drawing, else browsing. The others are in the viewers' help
+const Keys = ({ editor, is_image, can_annotate, has_frames }) => {
+  const { media, marking, drawing, can_draw, selected, selected_editable, active_label, label_keys, labeling } = editor;
+  const draws = can_annotate && can_draw;
+  if (labeling && selected !== null) return <div className="qa-viewer-keys">
+    <span><Key>Enter</Key> save</span>
+    <span><Key>Tab</Key> complete, then why it’s there</span>
+    {media !== 'image' && <span><Key>Shift</Key>+<Key>Space</Key> play it</span>}
+    {label_keys.keys.length > 0 && <span><Key>1</Key>{label_keys.keys.length > 1 && <>–<Key>{label_keys.keys.length}</Key></>} labels</span>}
+    <span><Key>Page Down</Key> save, next input</span>
+    <span><Key>Esc</Key> skip</span>
+  </div>;
+  return <div className="qa-viewer-keys">
+    {selected_editable ? <>
+      <span><Key>Enter</Key> label</span>
+      {label_keys.keys.length > 0 && <span><Key>1</Key>{label_keys.keys.length > 1 && <>–<Key>{label_keys.keys.length}</Key></>} labels</span>}
+      <span><Key>←</Key> <Key>→</Key> move, with <Key>{alt_key}</Key> {media === 'audio' ? 'its end' : 'resize'}</span>
+      <span><Key>Del</Key> delete</span>
+      <span><Key>{ctrl_key}</Key>+<Key>D</Key> duplicate</span>
+      {media === 'image' && <span><Key>z</Key> zoom on it</span>}
+    </> : <>
+      {media === 'image'
+        ? <span><Key>←</Key> <Key>→</Key> previous / next</span>
+        : <><span><Key>Space</Key> play</span><span><Key>Page Down</Key> next input</span></>}
+      {draws && media !== 'audio' && <span><Key>R</Key> {drawing ? 'stop drawing' : 'draw'}</span>}
+      {draws && drawing && label_keys.keys.length > 0 && <span><Key>1</Key>{label_keys.keys.length > 1 && <>–<Key>{label_keys.keys.length}</Key></>} {active_label ? 'another label' : 'choose the label first'}</span>}
+      {draws && !drawing && !is_image && <span><Key>I</Key> <Key>O</Key> mark the start, the end</span>}
+      {is_image && !drawing && <span><Key>f</Key> full screen, <Key>+</Key> <Key>−</Key> zoom, <Key>a</Key> histogram</span>}
+      {has_frames && <span><Key>,</Key> <Key>.</Key> previous / next frame</span>}
+    </>}
+    <span><Key>Esc</Key> {marking ? 'forget the start' : selected !== null ? 'unselect' : drawing && draws ? 'stop drawing' : 'back to the grid'}</span>
+  </div>;
+};
 
 // `count`, `item_at(index)`, `loadMore`: the inputs users browse (see usePagedInputs). `index`: the one shown.
 // `selected` / `onToggleSelected`: to (un)select it from here.
@@ -565,14 +499,18 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   const input = item_at(index);
   const { data } = useQuery({ ...inputQuery(project, input ? ref(input) : null), enabled: !!input });
   const is_empty = data?.is_folder && data.files?.length === 0;
-  // rectangles are drawn on images: not on a folder's files, sounds, videos or text
-  const is_image = !data?.is_folder && (file_kind(input?.path) ?? 'image') === 'image';
-  // the input's annotations: drawn and edited in the image viewer, listed in the panel
-  const annotations = useAnnotationEditor({ project, input });
+  // regions are marked on images, sounds and videos: not on text, nor on a folder's files (which one would they be on?)
+  const kind = file_kind(input?.path) ?? 'image';
+  const is_image = !data?.is_folder && kind === 'image';
+  const can_annotate = !data?.is_folder && (kind === 'image' || (['audio', 'video'].includes(kind) && !!data?.file_url));
+  // the input's annotations: drawn and edited in the viewers, listed in the panel
+  const annotations = useAnnotationEditor({ project, input, media: ['audio', 'video'].includes(kind) ? kind : 'image' });
   // where people don't open the server's folders, it doesn't read their inputs: no file to open
   const shared_paths = useSharedPaths();
   const has_previous = index > 0;
   const has_next = index < count - 1;
+  const shell = useRef(null);
+  usePreloadedInputs({ project, around: [has_next && item_at(index + 1), has_previous && item_at(index - 1)] });
   const previous = () => has_previous && onIndexChange(index - 1);
   const next = () => {
     if (!has_next) return;
@@ -585,30 +523,72 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
   });
   useEffect(() => {
     const onKeyDown = event => {
-      if (event.defaultPrevented || is_typing(event.target) || event.target.closest?.('input[type="range"], [role="slider"], [role="menu"], [role="listbox"]')) return;
-      // the arrows move the selected annotation (the image viewer) when it can be edited: a read-only one doesn't move,
-      // and the arrows still go to the previous and next inputs
-      if (annotations.selected_editable) return;
-      if (event.key === 'ArrowLeft' && !event.altKey && !event.metaKey && !event.ctrlKey) {
+      if (event.defaultPrevented) return;
+      // in a dialog over the viewer: its own
+      const dialog = event.target.closest?.('[role="dialog"], [role="alertdialog"]');
+      if (dialog && dialog !== shell.current) return;
+      const plain = !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey;
+      const go = plain && ({ PageDown: next, PageUp: previous, ...(is_image ? { j: next, k: previous } : {}) })[event.key];
+      // the page keys also work from a label being typed: it's saved, like when people click elsewhere
+      if (go && (!is_typing(event.target) || (event.key.startsWith('Page') && event.target.closest?.('[data-label-field]')))) {
         event.preventDefault();
-        previous();
-      } else if (event.key === 'ArrowRight' && !event.altKey && !event.metaKey && !event.ctrlKey) {
-        event.preventDefault();
-        next();
+        return go();
       }
+      if (is_typing(event.target) || event.target.closest?.('input[type="range"], [role="slider"], [role="menu"], [role="listbox"]')) return;
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'v' && can_annotate) {
+        event.preventDefault();
+        if (event.repeat) return;
+        return annotations.copyFrom(index > 0 ? item_at(index - 1) : null);
+      }
+      if (plain && (event.key === 'Delete' || event.key === 'Backspace') && annotations.selected === null && annotations.removeTicked()) return event.preventDefault();
+      // the arrows move the selected annotation (the viewers) when it can be edited: a read-only one doesn't move,
+      // and the arrows still go to the previous and next inputs. On sounds and videos they go through time
+      if (annotations.selected_editable || !plain || annotations.media !== 'image') return;
+      const arrow = { ArrowLeft: previous, ArrowRight: next }[event.key];
+      if (!arrow) return;
+      event.preventDefault();
+      arrow();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
+  const editing = { ...annotations.viewer, renderSelectedRegion: () => <RegionLabel editor={annotations}/> };
   const name = input ? input_name(input) : '';
-  const shell = useRef(null);
+  // The keys are always for the viewer: what had the focus may go away (a region deleted, a field saved), and leave it to the page
+  const keep_focus = () => {
+    const root = shell.current;
+    if (!root || document.activeElement !== document.body) return;
+    if (!document.fullscreenElement || document.fullscreenElement.contains(root)) root.focus({ preventScroll: true });
+  };
+  useLayoutEffect(keep_focus);
+  useEffect(() => {
+    // once what takes the focus has it, if anything does
+    const later = () => setTimeout(keep_focus);
+    document.addEventListener('focusout', later);
+    document.addEventListener('fullscreenchange', later);
+    return () => {
+      document.removeEventListener('focusout', later);
+      document.removeEventListener('fullscreenchange', later);
+    };
+  }, []);
+  // on a small screen, people scrolled to its annotations: the next input's picture is at the top
+  const body = useRef(null);
+  useEffect(() => { if (body.current) body.current.scrollTop = 0; }, [index]);
+  // closed: to the way back to where people come from, if the page has one, else to where they are in the grid
+  const latest_index = useRef(index);
+  useEffect(() => { latest_index.current = index; });
+  useEffect(() => () => {
+    requestAnimationFrame(() => !shell.current && (document.querySelector('[data-after-viewer]') ?? document.querySelector(`[role="gridcell"][data-index="${latest_index.current}"]`))?.focus());
+  }, []);
   return <Overlay2
     childRef={shell}
     isOpen
     onClose={onClose}
     // Esc stops drawing, unselects the annotation, or closes the group's dialog first
     canEscapeKeyClose={!annotations.captures_escape}
+    // it covers the page: what's outside is what opens over it, like a message
+    canOutsideClickClose={false}
     hasBackdrop={false}
     autoFocus
     enforceFocus
@@ -616,7 +596,8 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
     className={Classes.DARK}
     transitionDuration={0}
   >
-    <Shell ref={shell} role="dialog" aria-modal="true" aria-label={input ? `${name}, ${index + 1} of ${count}` : 'Input'} className={Classes.DARK} tabIndex={-1}>
+    <Shell ref={shell} role="dialog" aria-modal="true" aria-label={input ? `${name}, ${index + 1} of ${count}` : 'Input'} className={Classes.DARK} tabIndex={-1} aria-live="off">
+      <div className="qa-sr-only" role="status">{name && `${name}, ${index + 1} of ${count}`}</div>
       <header className="qa-viewer-header">
         <Button icon="cross" text={<>Close <Key>Esc</Key></>} onClick={onClose} aria-label="Close the viewer"/>
         <span className="qa-viewer-title" title={input ? full_path(input) : undefined}>{name || <span className={Classes.SKELETON}>loading</span>}</span>
@@ -629,25 +610,22 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
         {input && <CopyPathButtons paths={[full_path(input)]} variant="minimal"/>}
         {input && shared_paths && !in_repository(input) && <FileButton project={project} input={input}/>}
       </header>
-      <div className="qa-viewer-body">
+      <div className="qa-viewer-body" ref={body}>
         <div className="qa-viewer-main">
           <div className="qa-viewer-stage">
             <Button className="qa-viewer-arrow" icon="chevron-left" size="large" aria-label="Previous input" disabled={!has_previous} onClick={previous}/>
             <div className="qa-viewer-image">
-              {input ? <InputPicture key={input.id} project={project} input={input} editing={annotations.viewer} onPreview={annotations.setPreview}/> : <Spinner size={32} aria-label="Loading the input"/>}
+              {input ? <InputPicture key={input.id} project={project} input={input} editing={can_annotate ? editing : undefined} onPicture={annotations.setPicture}/> : <Spinner size={32} aria-label="Loading the input"/>}
             </div>
             <Button className="qa-viewer-arrow" icon="chevron-right" size="large" aria-label="Next input" disabled={!has_next} onClick={next}/>
           </div>
-          <div className={`qa-viewer-keys ${Classes.TEXT_MUTED}`}>
-            <span><Key>←</Key> <Key>→</Key> {annotations.selected_editable ? 'move the annotation (Shift: 10 px)' : 'previous / next'}</span>
-            {annotations.can_draw && <span><Key>R</Key> draw{annotations.selected_editable ? <>, <Key>Del</Key> delete</> : null}, <Key>Ctrl</Key>+<Key>Z</Key> undo</span>}
-            {input && !is_empty && (file_kind(input.path) ?? 'image') === 'image' && <span><Key>f</Key> full screen, <Key>+</Key> <Key>−</Key> zoom, <Key>a</Key> histogram</span>}
-            {data?.is_folder && data.files?.length > 1 && <span><Key>,</Key> <Key>.</Key> previous / next frame</span>}
-            <span><Key>Esc</Key> {annotations.drawing ? 'stop drawing' : annotations.selected !== null ? 'unselect' : 'back to the grid'}</span>
-          </div>
+          <footer className={`qa-viewer-footer ${Classes.TEXT_MUTED}`}>
+            <Said editor={annotations}/>
+            <Keys editor={annotations} is_image={is_image && !!input && !is_empty} can_annotate={can_annotate} has_frames={data?.is_folder && data.files?.length > 1}/>
+          </footer>
         </div>
         {input && <aside className="qa-viewer-aside" aria-label="About this input">
-          {is_image && <AnnotationsPanel editor={annotations}/>}
+          {can_annotate && <AnnotationsPanel editor={annotations}/>}
           <section>
             <h2>Details</h2>
             <dl>

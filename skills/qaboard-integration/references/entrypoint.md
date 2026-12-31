@@ -13,7 +13,8 @@ this machine: then the run stays in `output/`, and `qa` says why).
 | `database` | The inputs' folder (absolute). |
 | `type` | The input type, when `inputs.types` is used. |
 | `input_metadata` | From the entrypoint's `metadata()` function, if any. |
-| `input_region` | `{type: 'bbox', x, y, w, h}`, in the input's pixels, when the batch runs on a collection's crop (a region of the input), else `None`. Crop the input there: a run that never reads it measures the whole input, and `qa` warns about it. |
+| `annotation` | What the run is about when its batch runs on regions of inputs (a collection of them, or `one_run_per: annotation`), else `None`. A dict: `region` (`{type: 'bbox', x, y, w, h}` in the input's pixels, or `{type: 'interval', start, end}` in seconds for some time of a sound or a video, with `x`, `y`, `w`, `h` too when it's about a box), `labels` (a list), and `id`, `set`, `version`, `description`, `color`, `attributes` (what a script or an import says, any JSON) when it's from a set. Crop or cut the input there: a run that never reads it measures the whole input, and `qa` warns about it. |
+| `annotations` | All those of the input that the batch's `annotations: {sets, labels}` keep, e.g. the ground truth to score against: a list of such dicts, `[]` when the input has none, `None` when the batch has no `annotations` or without a batch. |
 | `configs` | The configurations as given (strings and mappings), then the tuning parameters. |
 | `params` | The mappings of `configs` merged, last wins. Usually all you need. |
 | `configurations`, `extra_parameters` | `configs` split: the configurations, and the tuning parameters. |
@@ -60,6 +61,25 @@ def run(context):
 
 `params` can have a `view`: what the run's card opens on, and how its videos' frames are numbered when they are a clip of a
 recording (`{"view": {"videos": {"first_frame": 1200, "frame_step": 2}}}`): see *qaboard-yaml.md*.
+
+## Parameters people tune in the web app
+Optional. `params(context)` returns the parameters of one configuration (`context.configs`), read with the same code as `run()`:
+
+```python
+def params(context):
+    settings = load_settings(context.configs)
+    return {"version": 1, "params": [
+        {"key": "denoise.strength", "type": "Real", "value": settings["denoise.strength"], "min": 0, "max": 1, "description": "Blend"},
+        {"key": "denoise.version", "type": "Categorical", "value": "1.1", "categories": ["1.1", "1.2"], "structural": True},
+    ]}
+```
+
+- `key` (what `run()` reads in `context.params`), `type` (`Integer`, `Real`, `Bool`, `String` or `Categorical`) and `value` are
+  required. Optional: `min`, `max`, `categories`, `shape` (a matrix's), `description`, `unit`, `step`, `default`, `group`, `source`,
+  `readonly`, `structural` (changing it changes which parameters exist).
+- No `context.output_dir` there. Define it in the entrypoint, or import it by name, not with `*`.
+- Check it with `qa batch <batch> --list-params`, which warns about what looks wrong. Format and limits:
+  https://samsung.github.io/qaboard/docs/tuning-from-the-webapp#describe-your-parameters
 
 ## Metrics
 - A dict. Numbers are plotted and compared; strings are tags, up to 500 characters; `is_failed` is a boolean. Nested dicts are

@@ -31,13 +31,13 @@ from ..inputs import catalog
 from ..inputs.collections import (
   CollectionError, clean_project, normalize_name, clean_text, clean_members, clean_version, clean_group_id, parse_ref, lookup_projects,
   is_visible_from, ref_of, search_tokens, clean_page, flag, serialize_collection, serialize_version, serialize_input, export_yaml, stale_error,
-  is_shared, is_owner, is_visible_to, name_taken_message, region_key, MAX_DESCRIPTION, MAX_NOTES, SAVED_WITH_REGION,
+  is_shared, is_owner, is_visible_to, name_taken_message, region_key, annotation_id, goes_out, MAX_DESCRIPTION, MAX_NOTES,
 )
 from ..access import can
 from ..audit import audit, capped, diff
 from ..access.policy import prefixes
 from .auth import login_required, require_project_access, hidden_refusal
-from .inputs import error_response, current_user_info, readable_scope, shown_fact_sets, with_fact_counts
+from .inputs import error_response, current_user_info, readable_scope, shown_annotation_sets, size_for, with_annotation_counts
 from ..public_ids import resolves
 from ..models import Collection
 
@@ -144,38 +144,38 @@ def check_regions(members, project_id: str, user_id: Optional[int], kept: Option
   """
   Members about a region of their input (crops) are in the input's pixels: when the server knows the input's size, a
   region of another size is refused (a client that sent a preview's pixels), and one without a size gets the input's.
-  The box a region came from (`fact`) must be one the user sees from the project, on that input: it is stored by its
-  public id, with its labels, description, color, set and version as they are now (`annotation`): the version of the collection
+  The box a region came from (`annotation`) must be one the user sees from the project, on that input: it is stored
+  with its public id, labels, description, color, set and version as they are now: the version of the collection
   keeps them, whatever the box becomes. `kept`: {(input id, region_key): region} of the version the new one starts
   from: those members are kept as they were saved, unchecked (an input whose size changed since doesn't block new versions).
   The members, with their regions' sizes. Raises CollectionError.
   """
-  from ..inputs.facts import said_of_box
+  from ..inputs.annotations import said_of_box
   kept = kept or {}
   added = [(index, input_id, region) for index, (input_id, region) in enumerate(members)
            if region is not None and (input_id, region_key(region)) not in kept]
   if not added and not kept:
     return members
   sizes = {row['id']: (row['image_width'], row['image_height']) for row in catalog.image_sizes_of([i for _, i, _ in added])} if added else {}
-  facts = boxes_of([region['fact'] for _, _, region in added if region.get('fact') is not None], project_id, user_id)
+  annotations = boxes_of([ref for _, _, region in added if (ref := annotation_id(region)) is not None], project_id, user_id)
   checked = {}
   for index, input_id, region in added:
     width, height = sizes.get(input_id, (None, None))
-    if width is not None and height is not None:
+    if width is not None and height is not None and region.get('x') is not None:
+      width, height = sizes[input_id] = size_for(input_id, region, (width, height))
       sent = (region.get('image_width'), region.get('image_height'))
       if sent != (None, None) and sent != (width, height):
         raise CollectionError(f"inputs[{index}].region is in a {sent[0]}x{sent[1]} image, the input is {width}x{height}:"
                               " send regions in the input's own pixels", reason='image_size_mismatch')
       region = {**region, 'image_width': width, 'image_height': height}
-      if region['x'] + region['w'] > width or region['y'] + region['h'] > height:
+      if goes_out(region, width, height):
         raise CollectionError(f"inputs[{index}].region goes out of the image ({width}x{height})", reason='invalid_region')
-    if region.get('fact') is not None:
-      fact = facts.get(region['fact'])
-      if fact is None or fact['input_id'] != input_id:
-        raise CollectionError(f"inputs[{index}].region.fact: no box {region['fact']} on this input", reason='fact_not_found')
-      region = {**region, 'fact': fact.get('public_id') or fact['id'],
-                SAVED_WITH_REGION: {**said_of_box(fact, fact['set']), 'set': fact['set']['name'],
-                                   **({'project': fact['set']['project_id']} if fact['set']['project_id'] else {})}}
+    if (ref := annotation_id(region)) is not None:
+      annotation = annotations.get(ref)
+      if annotation is None or annotation['input_id'] != input_id:
+        raise CollectionError(f"inputs[{index}].region.annotation: no annotation {ref} on this input", reason='annotation_not_found')
+      region = {**region, 'annotation': {**said_of_box(annotation, annotation['set']), 'set': annotation['set']['name'],
+                                         **({'project': annotation['set']['project_id']} if annotation['set']['project_id'] else {})}}
     checked[index] = region
   def saved(index, input_id, region):
     if region is None:
@@ -185,43 +185,43 @@ def check_regions(members, project_id: str, user_id: Optional[int], kept: Option
 
 
 def boxes_of(refs, project_id: str, user_id: Optional[int]) -> dict:
-  """{ref: fact, with its `set`} of the facts named by `refs` (integer or public ids) whose set the user sees from the project"""
+  """{ref: annotation, with its `set`} of the annotations named by `refs` (integer or public ids) whose set the user sees from the project"""
   if not refs:
     return {}
-  from ..inputs import fact_catalog
-  from ..inputs.facts import sees
+  from ..inputs import annotation_catalog
+  from ..inputs.annotations import sees
   sets: dict = {}
   found = {}
-  for fact in fact_catalog.facts_by_ref(refs):
-    if fact['set_id'] not in sets:
-      fact_set = fact_catalog.set_by_id(fact['set_id'])
-      seen = fact_set is not None and sees(fact_set, project_id, user_id)
-      sets[fact['set_id']] = fact_set if seen else None
-    if fact_set := sets[fact['set_id']]:
-      fact = {**fact, 'set': fact_set}
-      found[fact['id']] = fact
-      if fact.get('public_id'):
-        found[fact['public_id']] = fact
+  for annotation in annotation_catalog.annotations_by_ref(refs):
+    if annotation['set_id'] not in sets:
+      annotation_set = annotation_catalog.set_by_id(annotation['set_id'])
+      seen = annotation_set is not None and sees(annotation_set, project_id, user_id)
+      sets[annotation['set_id']] = annotation_set if seen else None
+    if annotation_set := sets[annotation['set_id']]:
+      annotation = {**annotation, 'set': annotation_set}
+      found[annotation['id']] = annotation
+      if annotation.get('public_id'):
+        found[annotation['public_id']] = annotation
   return found
 
 
 def regions_as_they_are(members, kept: dict, only: Optional[set], project_id: str, user_id: Optional[int]):
   """
-  (members, kept, counts): the members whose box changed since their region was saved (facts.changes_since), with the box as it is
+  (members, kept, counts): the members whose box changed since their region was saved (annotations.changes_since), with the box as it is
   now, without those whose box was deleted. `only`: the public ids of the boxes to look at, None for all. `kept` without
   them: check_regions saves what's said of these boxes now. `counts`: {moved: 1, relabeled: 2...}, of regions `kept` had.
   Two members that become the same are one.
   """
-  from ..inputs.facts import changes_since
-  refs = [region['fact'] for _, region in members if region is not None and region.get('fact') is not None]
-  boxes = {ref: fact for ref, fact in boxes_of(refs, project_id, user_id).items() if only is None or fact.get('public_id') in only}
+  from ..inputs.annotations import changes_since
+  refs = [ref for _, region in members if (ref := annotation_id(region)) is not None]
+  boxes = {ref: annotation for ref, annotation in boxes_of(refs, project_id, user_id).items() if only is None or annotation.get('public_id') in only}
   counts: dict = {}
   updated, seen, kept = [], set(), dict(kept)
   for input_id, region in members:
-    fact = boxes.get(region.get('fact')) if region is not None else None
-    if fact is not None and fact['input_id'] == input_id:
+    annotation = boxes.get(annotation_id(region))
+    if annotation is not None and annotation['input_id'] == input_id:
       saved = kept.get((input_id, region_key(region)))
-      changes = changes_since(saved or region, fact)
+      changes = changes_since(saved or region, annotation)
       if saved is not None:
         for change in changes:
           counts[change] = counts.get(change, 0) + 1
@@ -229,7 +229,7 @@ def regions_as_they_are(members, kept: dict, only: Optional[set], project_id: st
         continue
       if changes:
         kept.pop((input_id, region_key(region)), None)
-        region = {**fact['region'], 'fact': fact.get('public_id') or fact['id']}
+        region = {**annotation['region'], 'annotation': {'id': annotation.get('public_id') or annotation['id']}}
     if (input_id, region_key(region)) not in seen:
       seen.add((input_id, region_key(region)))
       updated.append((input_id, region))
@@ -246,13 +246,13 @@ def updated_notes(counts: dict) -> str:
 
 def clean_update_regions(value) -> Optional[set]:
   """`update_regions`: true for every region (None), or the ids of the annotations to look at, a set of public ids"""
-  from ..inputs.facts import clean_refs
-  from ..inputs import fact_catalog
+  from ..inputs.annotations import clean_refs
+  from ..inputs import annotation_catalog
   if value is True:
     return None
   if not isinstance(value, list) or not value:
     raise CollectionError("`update_regions` is true, or a list of annotations' ids")
-  return {fact['public_id'] for fact in fact_catalog.facts_by_ref(clean_refs(value, 'update_regions') or [])}
+  return {annotation['public_id'] for annotation in annotation_catalog.annotations_by_ref(clean_refs(value, 'update_regions') or [])}
 
 
 def kept_regions(version_id: Optional[int]) -> dict:
@@ -277,6 +277,7 @@ def list_collections():
   ids = [row['id'] for row in rows]
   favorites = catalog.favorite_ids(user_id, ids)
   pins = catalog.pins_of(ids)
+  regions = catalog.region_counts(ids)
   my_groups = [{"id": g['id'], "public_id": g.get('public_id'), "name": g['name']} for g in catalog.groups_of(user_id)]
   group_ids: list = [g['id'] for g in my_groups]
   projects = {row['project_id'] for row in rows} | {project_id}
@@ -284,8 +285,9 @@ def list_collections():
   owned = {p: can('project.access', p) for p in projects}
   return jsonify({
     "collections": [
-      serialize_collection(row, project_id, row['id'] in favorites, pins.get(row['id'], []), group_ids,
-                           can_edit(row, user_id, writable[row['project_id']]), is_shared(row) and owned[row['project_id']], user_id=user_id)
+      {**serialize_collection(row, project_id, row['id'] in favorites, pins.get(row['id'], []), group_ids,
+                              can_edit(row, user_id, writable[row['project_id']]), is_shared(row) and owned[row['project_id']], user_id=user_id),
+       **regions.get(row['id'], {})}
       for row in rows
     ],
     # for the pin menu: the groups the user can pin for (with can_edit), and pinning for everyone (the project's owners)
@@ -306,7 +308,7 @@ def create_collection():
   """
   {project, name, description?, inputs: [id or {input, region}], notes?, shared?} => the Collection, 201. 409 if the
   name is taken. `shared` (default true): with the project, needs collections.write. false: personal, anyone who
-  reads the project. A `region` ({x, y, w, h}, in the input's pixels): the member is about that region of the input.
+  reads the project. A `region` ({x, y, w, h} in the input's pixels, or an interval's {type, start, end} in seconds): the member is about that region of the input.
   """
   _, user_id = current_user_info()
   if not user_id:
@@ -422,7 +424,7 @@ def resolved(ref_text, project_id, with_metadata=False):
     "project": row['project_id'],
     "inputs": [
       {"id": r['id'], "public_id": r.get('public_id'), "database": r['database'], "path": r['path'],
-       # a member about a region of its input (a crop): `qa batch` gives it to the run (RunContext.input_region)
+       # a member about a region of its input (a crop): `qa batch` gives it to the run (RunContext.annotation)
        **({"region": r['region']} if r.get('region') is not None else {}),
        **({"metadata": r.get('metadata') or {}} if with_metadata else {})}
       for r in (catalog.member_refs(version['id'], with_metadata=True) if with_metadata else catalog.member_refs(version['id']))
@@ -535,7 +537,7 @@ def edit_collection(collection_id):
 def collection_inputs(collection_id):
   """
   {inputs: [Input with position], total, version, limit, offset}: a version's inputs, in their order. ?q= filters by
-  path. Members about a region of their input (crops) have its `region`. Inputs have `facts` like on the Inputs page.
+  path. Members about a region of their input (crops) have its `region`. Inputs have `annotations` like on the Inputs page.
   """
   row, project_id, error = get_collection(collection_id)
   if error:
@@ -548,9 +550,9 @@ def collection_inputs(collection_id):
   except CollectionError as e:
     return error_response(e)
   found = catalog.members(version['id'], readable_scope(project_id), search_tokens(request.args.get('q')), limit, offset)
-  # how many facts each has, in the sets seen from the project, like on the Inputs page
-  sets = shown_fact_sets(project_id, current_user_info()[1]) or []
-  inputs = with_fact_counts([serialize_input(r, project_id) for r in found['inputs']], [s['id'] for s in sets])
+  # how many annotations each has, in the sets seen from the project, like on the Inputs page
+  sets = shown_annotation_sets(project_id, current_user_info()[1]) or []
+  inputs = with_annotation_counts([serialize_input(r, project_id) for r in found['inputs']], [s['id'] for s in sets])
   return jsonify({
     "inputs": inputs, "total": found['total'],
     # how many of its inputs have a missing file: batches on it would fail on them (first page only)
@@ -571,32 +573,32 @@ def changed_regions(collection_id):
   of a version (the latest by default) whose annotation changed since they were saved, as saved and as it is `now` ({region, labels,
   description}, null when it was deleted). The versions never change: POST /versions with `update_regions` saves a new one.
   """
-  from ..inputs.facts import changes_since, said_of_box
+  from ..inputs.annotations import changes_since, said_of_box
   row, project_id, error = get_collection(collection_id)
   if error:
     return error
   version, error = version_param(row)
   if error:
     return error
-  members = [m for m in catalog.member_refs(version['id']) if (m.get('region') or {}).get('fact') is not None]
+  members = [m for m in catalog.member_refs(version['id']) if annotation_id(m.get('region')) is not None]
   # like a new version: what the collection's project sees
-  boxes = boxes_of([m['region']['fact'] for m in members], row['project_id'], current_user_info()[1])
+  boxes = boxes_of([annotation_id(m['region']) for m in members], row['project_id'], current_user_info()[1])
   counts: dict = {}
   regions = []
   total = 0
   for member in members:
-    fact = boxes.get(member['region']['fact'])
-    if fact is None or not (changes := changes_since(member['region'], fact)):
+    annotation = boxes.get(annotation_id(member['region']))
+    if annotation is None or not (changes := changes_since(member['region'], annotation)):
       continue
     total += 1
     for change in changes:
       counts[change] = counts.get(change, 0) + 1
     if len(regions) < MAX_CHANGED_LISTED:
-      said = said_of_box(fact, {})
+      said = said_of_box(annotation, {})
       regions.append({
         "input": {"id": member['id'], "public_id": member.get('public_id'), "database": member['database'], "path": member['path']},
         "region": member['region'], "changes": changes,
-        "now": None if 'deleted' in changes else {"region": fact['region'], "labels": said['labels'], "description": said.get('description') or ''},
+        "now": None if 'deleted' in changes else {"region": annotation['region'], "labels": said['labels'], "description": said.get('description') or ''},
       })
   return jsonify({"version": version['version'], "total": total, "counts": counts, "regions": regions})
 

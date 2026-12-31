@@ -523,6 +523,16 @@ export type Batch = {
   aggregated_metrics: Record<string, number>;
   /** Those of the `metrics` parameter that aren't in `aggregated_metrics`, because there are more than 20. */
   metrics_not_aggregated: Array<string>;
+  /**
+   * With `annotations=true`, in the lists of a project's commits: what its finished runs were scored against. Two
+   * batches with the same `tests` and `versions`, and another `digest`, ran the same tests with other annotations.
+   * Null when no run got any.
+   */
+  annotations_used?: {
+    tests: string;
+    digest: string;
+    versions: string;
+  } | null;
   /** The runs, by id. Only when runs are asked for. */
   outputs?: Record<string, Run>;
 };
@@ -603,10 +613,20 @@ export type Run = {
    */
   data: {
     /**
-     * The annotations the run is about, when its batch ran on a collection's crops. Absent for the others, and for
-     * older runs.
+     * The annotations the run used: the one it's about first, then those its batch gave it, at most 100. Absent for
+     * the others, and for older runs.
      */
     annotations?: Array<RunAnnotation>;
+    /**
+     * Of all the annotations it used: when two runs' digests (of the same version) differ, someone changed them in
+     * between. Absent when its batch gave it none.
+     */
+    annotations_used?: {
+      /** Of what the digest reads: only digests of the same version compare. */
+      version: number;
+      digest: string;
+      count: number;
+    };
     /**
      * The run is about a region of its input, and its code never read which: its results are the whole input's.
      * Absent otherwise.
@@ -764,7 +784,10 @@ export type Comparison = {
      * default the average.
      */
     aggregation?: "sum" | "average" | "median" | "geomean";
-    /** New median minus reference median. */
+    /**
+     * New median minus reference median, without the runs that can't be compared with their reference run
+     * (`reference_mismatch.region`, `annotations_changed`). Null when none can.
+     */
     delta?: number | null;
     /** `delta` divided by the reference median's absolute value. */
     delta_relative?: number | null;
@@ -794,16 +817,31 @@ export type Comparison = {
     /**
      * `null` when the reference run is the same test. Otherwise what differs (`test_input_path`, `configurations`,
      * `platform`, `extra_parameters`), with the reference run's value. For runs about a region of their input,
-     * `region` is the reference run's when the annotation's box was redrawn since: a run about a region is compared
-     * with the same annotation's, else with the same box's, never with another area's.
+     * `region` is the reference run's when the annotation was redrawn since: a run about a region is compared with
+     * the same annotation's, else with the same region's, never with another area's.
      */
     reference_mismatch?: Record<string, any> | null;
+    /**
+     * The run and its reference run didn't get the same annotations: their numbers aren't compared (`delta` is
+     * null), and `metrics` leaves the pair out. Absent when they got the same, or both none. Usually someone
+     * changed them between the two: `added`, `removed` and `changed` count how, and are absent when there are too
+     * many to compare.
+     */
+    annotations_changed?: {
+      /** `true` when their batches ask for other sets, dates or labels: running the reference again changes nothing. */
+      asked?: boolean;
+      /** Only this one got annotations. */
+      only?: "run" | "reference";
+      added?: number;
+      removed?: number;
+      changed?: number;
+    };
     test_input_path?: string;
     test_input_database?: string;
     label?: string | null;
     /**
-     * For runs about a region of their input: what to call it, its annotation's labels, else its size and position.
-     * Absent for whole inputs.
+     * For runs about a region of their input: what to call it, its annotation's labels, else its time
+     * (`0:12.4–0:15`), size and position. Absent for whole inputs.
      */
     area?: string;
     platform?: string;
@@ -845,6 +883,7 @@ export type Comparison = {
     metrics?: Record<string, {
       new?: number;
       ref?: number | null;
+      /** Null when the two runs can't be compared: see `annotations_changed` and `reference_mismatch.region`. */
       delta?: number | null;
       delta_relative?: number | null;
       /** Only for metrics with a `tolerance`. */
@@ -933,7 +972,10 @@ export type MetricStats = {
    */
   value?: number | null;
   median?: number | null;
-  /** Runs with a number for this metric. */
+  /**
+   * Runs with a number for this metric: what `median` is over. `value` only counts those that can be compared: see
+   * `compared`.
+   */
   count?: number;
   /** Share of runs that meet the target (0 to 1). */
   pass_rate?: number | null;
@@ -1090,39 +1132,40 @@ export type Input = {
   /** The file under `/s/`, like runs' `output_dir_url`. `null` when the database isn't an absolute path. */
   url?: string | null;
   /**
-   * The size of its image as shown (EXIF orientation applied), when the server knows it: recorded when it decodes
-   * the input (thumbnails) or reads its header. Boxes and regions are in these pixels.
+   * The size of its image as shown (EXIF orientation, or a video's rotation, applied), when the server knows it:
+   * recorded when it decodes the input (thumbnails) or reads its header. Boxes and regions are in these pixels.
    */
   image_width?: number | null;
   image_height?: number | null;
-  /** On the Inputs page and collections' pages: how many facts (boxes) it has in the sets shown. */
-  facts?: number;
+  /** On the Inputs page and collections' pages: how many annotations (boxes) it has in the sets shown. */
+  annotations?: number;
   /** In a collection's inputs: the region of the input the member is about (a crop), absent for a whole input. */
   region?: Region;
 };
 
 /**
  * Who sees the set: `everyone` who can open the input, from any project; `project`, only from its project and those
- * under it; `personal`, only its creator. (`base`: sets the project's runs write, later.)
+ * under it; `personal`, only its creator.
  */
-export type FactSetKind = "everyone" | "project" | "personal" | "base";
+export type AnnotationSetVisibility = "everyone" | "project" | "personal";
+
+/** Who edits its annotations: its `creator`, or `everyone` who sees it. Always `creator` for personal sets. */
+export type AnnotationSetEditors = "creator" | "everyone";
 
 /**
- * A set of facts about inputs. Shared like the inputs: seen from every project, by who can open the input, unless
- * it's restricted to a project or personal. Its creator edits it, and says whether everyone who sees it does.
+ * A set of annotations of inputs. Shared like the inputs: seen from every project, by who can open the input,
+ * unless it's restricted to a project or personal. Its creator edits it, and says whether everyone who sees it
+ * does.
  */
-export type FactSet = {
+export type AnnotationSet = {
   id?: number;
   /** What links and clients use to name it. Endpoints take either. */
   public_id?: string | null;
   /** The project it's restricted to: seen from it and its subprojects. Null: seen from every project. */
   project?: string | null;
   name?: string;
-  kind?: FactSetKind;
-  /** False: personal. */
-  shared?: boolean;
-  /** Everyone who sees it edits its facts, not only who created it. */
-  others_can_edit?: boolean;
+  visibility?: AnnotationSetVisibility;
+  editors?: AnnotationSetEditors;
   /** You created it. */
   mine?: boolean;
   description?: string;
@@ -1134,24 +1177,33 @@ export type FactSet = {
   updated_at?: string;
   archived?: boolean;
   archived_at?: string | null;
-  /** You add, change and delete its facts. */
+  /** You add, change and delete its annotations. */
   can_edit?: boolean;
   /**
-   * You rename, describe, color and archive it, say who sees it and who edits its facts: you created it, or you're
-   * a server admin.
+   * You rename, describe, color and archive it, say who sees it and who edits its annotations: you created it, or
+   * you're a server admin.
    */
   can_share?: boolean;
   /** It's restricted to an ancestor of the project you look from. */
   inherited?: boolean;
-  /** Its facts on the input, with an input's facts only (lists of sets don't count them). */
+  /**
+   * Its annotations: on the input, with an input's annotations; on the project's inputs, in lists with `counts=1`.
+   * Else not there.
+   */
   count?: number;
+  /** With `counts=1`: how many of the project's inputs it has annotations on. */
+  inputs?: number;
+  /** With `counts=1`: its annotations on inputs the project doesn't have. */
+  elsewhere?: number;
+  /** With `counts=1`: the last change of its annotations. */
+  changed_at?: string | null;
 };
 
 /**
- * Something said about an input, in a set: for now a box (`region`) with labels, a description and a color. With
- * `api.hide_integer_ids`, the `*_id` fields are the public ids, like the sets' and inputs' `id`.
+ * Something said about an input, in a set: for now a `region`, with labels, a description, a color and attributes.
+ * With `api.hide_integer_ids`, the `*_id` fields are the public ids, like the sets' and inputs' `id`.
  */
-export type Fact = {
+export type Annotation = {
   id?: number;
   public_id?: string | null;
   /** Its set's id. */
@@ -1160,10 +1212,15 @@ export type Fact = {
   /** The input's id. */
   input_id?: number;
   input_public_id?: string | null;
-  /** Null for the whole input; else the box, in the input's pixels, with the input's size when it was drawn. */
-  region?: null | FactRegion;
-  key?: FactKey;
-  value?: FactValue;
+  /**
+   * Null for the whole input; else a box, in the input's pixels, with the input's size when it was drawn, or some
+   * time of a sound or a video.
+   */
+  region?: null | AnnotationRegion;
+  labels?: AnnotationLabels;
+  description?: AnnotationDescription;
+  color?: AnnotationColor;
+  attributes?: AnnotationAttributes;
   /** `manual`, `script`, `import` or `model:<name>`. */
   method?: string;
   /** The run that made it. */
@@ -1176,15 +1233,23 @@ export type Fact = {
   deleted_at?: string | null;
   /** +1 per change: send it with edits. */
   version?: number;
+  /** What the file or tool it was imported from calls it (`POST /annotations/import`). Null when it wasn't imported. */
+  external_id?: string | null;
   can_edit?: boolean;
 };
 
-/** A box in the input's pixels, as the image is shown (EXIF orientation applied): integers. */
-export type FactRegion = {
-  /**
-   * What the region is: always in answers. Skip those you don't know: others may come (an interval of a sound,
-   * frames of a video).
-   */
+/**
+ * What part of the input: a box, or some time of a sound or a video. Skip those whose `type` you don't know: others
+ * may come.
+ */
+export type AnnotationRegion = BoxRegion | IntervalRegion;
+
+/**
+ * A box in the input's pixels, as the image or the video is shown (EXIF orientation, or rotation, applied), kept to
+ * 1/100th of a pixel. On a video, it's about all of it.
+ */
+export type BoxRegion = {
+  /** What the region is: always in answers. */
   type?: "bbox";
   x: number;
   y: number;
@@ -1196,29 +1261,54 @@ export type FactRegion = {
 };
 
 /**
- * An annotation a run is about, as it was when the collection the run comes from was saved, and as the run got it:
- * it may have been moved or relabeled since. Its current state: `GET /inputs/{input_id}/facts`.
+ * Some time of a sound or a video, `start` < `end`. On videos it can have a box, like a `bbox`: `x`, `y`, `w` and
+ * `h`, or none of them for the whole picture. The box doesn't follow what moves.
+ */
+export type IntervalRegion = {
+  type: "interval";
+  /** In seconds from the start of the file, kept to the microsecond. */
+  start: number;
+  /** In seconds, excluded: one frame of a video ends when the next one starts. */
+  end: number;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  /** With a box: the size of the video it's in. */
+  image_width?: number;
+  image_height?: number;
+};
+
+/**
+ * An annotation a run used, as the run got it (as it was when the collection the run comes from was saved, when
+ * it's from one): it may have been moved or relabeled since. Its current state: `GET
+ * /inputs/{input_id}/annotations`.
  */
 export type RunAnnotation = {
-  /** The fact's public id. */
+  /** The annotation's public id. */
   id: string | number;
   /** The name of its set, e.g. `review/flare`. Absent when the collection didn't keep it. */
   set?: string;
   /** The set's project, if it has one. */
   project?: string;
-  /** Its labels, the main one first. */
+  /** Its labels. Their order means nothing. */
   labels?: Array<string>;
   /** Its description, if it had one. */
   description?: string;
   /** Its color, else its set's, if either had one. */
   color?: string;
-  /** The fact's version. */
+  /** What a tool or a script said besides. When it's long, only its `digest`: the run got it all. */
+  attributes?: Record<string, any>;
+  /** The annotation's version. */
   version?: number;
-  region?: FactRegion;
+  region?: AnnotationRegion;
 };
 
-/** A box's main label (`flare`); `""` for a box without labels. */
-export type FactKey = string;
+/** Its labels, in any order: `[car, occluded]`. Trimmed, without duplicates. Empty for a region without labels. */
+export type AnnotationLabels = Array<string>;
+
+/** Why it's there and what to look at, with line breaks. Viewers show it when people point at the region. */
+export type AnnotationDescription = string;
 
 /**
  * `#e5484d`, `#e54`, or the name of a color in CSS. Null: a box's set's color, or an automatic one for a set, the
@@ -1227,70 +1317,52 @@ export type FactKey = string;
 export type AnnotationColor = string | null;
 
 /**
- * A box's other labels, its description, color and attributes; null without any. Labels are trimmed, without
- * duplicates (50 at most, the key included).
+ * What a tool or a script says besides, e.g. `{occluded: true, score: 0.9}`: any JSON, 10,000 characters at most.
+ * The web app keeps them.
  */
-export type FactValue = {
-  labels?: Array<string>;
-  /** Why the box is there and what to look at, with line breaks. Viewers show it when people point at the box. */
-  description?: string;
-  color?: AnnotationColor;
-  /**
-   * What a tool or a script says besides, e.g. `{occluded: true, score: 0.9}`: any JSON, 10,000 characters at most.
-   * The web app keeps them.
-   */
-  attributes?: Record<string, any>;
-} | null;
+export type AnnotationAttributes = Record<string, any> | null;
 
-export type FactChange = {
-  /** The fact's version after the change. */
+export type AnnotationChange = {
+  /** The annotation's version after the change. */
   version?: number;
   action?: "create" | "update" | "delete" | "restore";
   changed_by?: UserRef;
   changed_at?: string;
-  /** `region, key, value, method` before (null for create). */
+  /** `region, labels, description, color, attributes, method` before (null for create). */
   before?: Record<string, any> | null;
   /** The same, after. */
   after?: Record<string, any>;
 };
 
 /**
- * A region of an input, in its pixels as shown (EXIF orientation applied). When the server knows the input's size,
- * a region of another size is refused (`image_size_mismatch`), one without a size gets the input's.
+ * A region of an input: a box in its pixels as shown (EXIF orientation applied), or some time of it. When the
+ * server knows the input's size, a box of another size is refused (`image_size_mismatch`), one without a size gets
+ * the input's.
  */
-export type Region = {
-  /** What the region is: always in answers. Skip those you don't know. */
-  type?: "bbox";
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  image_width?: number;
-  image_height?: number;
+export type Region = AnnotationRegion & ({
   /**
-   * The box it came from (integer or public id; stored as its public id): one you see from the project, on this
-   * input.
-   */
-  fact?: number | string;
-  /**
-   * Answers only, with `fact`: the box as it was when this version of the collection was saved. What clients send
-   * is ignored. Absent from members saved before QA-Board kept it.
+   * The annotation it came from, as it was when this version of the collection was saved. Send its `id` only: the
+   * server adds the rest.
    */
   annotation?: {
-    /** Its labels, the main one first. */
+    /** Its integer or public id (stored as its public id): one you see from the project, on this input. */
+    id: number | string;
+    /** Its labels. Their order means nothing. */
     labels?: Array<string>;
     /** Its description, if it had one. */
     description?: string;
     /** Its color, else its set's, if either had one. */
     color?: string;
+    /** What a tool or a script said besides, if anything. */
+    attributes?: Record<string, any>;
     /** The name of its set. */
     set?: string;
     /** The set's project, if it has one. */
     project?: string;
-    /** The version of the box (`Fact.version`). */
+    /** The version of the annotation (`Annotation.version`). */
     version?: number;
   };
-};
+});
 
 export type Member = {
   /** The input's integer or public id. */
@@ -1352,8 +1424,15 @@ export type Collection = {
   archived?: boolean;
   archived_at?: string | null;
   latest_version?: number;
-  /** How many inputs the latest version has. */
+  /** How many members the latest version has: inputs, and regions of inputs. */
   size?: number;
+  /**
+   * How many of them are regions of inputs. In the project's list only (`GET /collections`), like the next one;
+   * absent when the collections are too big to count them quickly.
+   */
+  regions?: number;
+  /** How many inputs these regions are of. */
+  region_inputs?: number;
   /** In your favorites. */
   favorite?: boolean;
   /** The groups it's pinned for. `id` null is everyone on the project. */

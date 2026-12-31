@@ -41,10 +41,10 @@ def serialize_paths(data: Any) -> Any:
 # as the batch wrote it (`night/hard@2`, `a/b:night/hard`), the version it resolved to when the batch started, and
 # its id. `qa batch` sends them when it creates its runs, nulls for runs of plain inputs (the server then forgets the
 # collection of before); `qa run` never sends them.
-# `annotations`: those the run is about, as they were when the collection was saved, [{id, set, project, labels, description, color, version, region: {type, ...}}].
-# One, for a member about a region of its input. Everything run() can read is in the hash of the run's folder, and this
-# isn't (a box's labels change, its results don't): so run() must not get it, only QA-Board.
-RUN_DATA_FIELDS = ('collection', 'collection_version', 'collection_id', 'annotations')
+# `annotations`: those the run used, as it got them, [{id, set, project, labels, description, color, version, region: {type, ...}}]: the one it's
+# about first, then those its batch gave it, at most 100. `annotations_used`: {version, digest, count, sets, at} of them all (qaboard/run_annotations.py). What run() can
+# read is in the hash of the run's folder, but for them: when they change, `qa batch` does the run again, in its place.
+RUN_DATA_FIELDS = ('collection', 'collection_version', 'collection_id', 'annotations', 'annotations_used')
 
 
 # Where the client saved results: the server chooses the folder of runs that send it their files (qaboard/upload.py)

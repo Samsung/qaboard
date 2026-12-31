@@ -3,7 +3,7 @@
 import { batch_name, batch_url } from "../commitLists/BatchList";
 import { path_segment, project_url } from "../routing/selection";
 import { runs_path } from "../runs/state";
-import { collection_path, collection_search_text, collections_index_path, input_name, inputs_path, pretty_name } from "../inputs/api";
+import { annotation_sets_path, collection_path, collection_search_text, collections_index_path, input_name, inputs_path, pretty_name } from "../inputs/api";
 import { input_link } from "../inputs/address";
 
 const day_ms = 24 * 3600 * 1000;
@@ -237,6 +237,7 @@ export function app_items({ user, docs_root = '/', is_dark = false, project = nu
     // its data (src/inputs/): the sidebar's Data entry
     project && { key: 'inputs', title: 'Inputs', subtitle: project, icon: 'layers', url: inputs_path(project), keywords: 'data images files captures search folders metadata' },
     project && { key: 'collections', title: 'Collections', subtitle: project, icon: 'box', url: collections_index_path(project), keywords: 'data sets datasets lists of inputs' },
+    project && { key: 'annotations', title: 'Annotations', subtitle: project, icon: 'draw', url: annotation_sets_path(project), keywords: 'data sets labels regions boxes ground truth coco' },
     project && has_runs && { key: 'runs', title: 'Runs', subtitle: project, icon: 'lab-test', url: runs_path(project), keywords: 'experiments trainings sweeps across commits', suggested: true },
     { key: 'home', title: 'Home', icon: 'home', url: '/', keywords: 'start', suggested: true },
     { key: 'explore', title: 'Explore projects', icon: 'projects', url: '/projects', keywords: 'all every list tree', suggested: true },

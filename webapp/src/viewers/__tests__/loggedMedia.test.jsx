@@ -347,11 +347,11 @@ describe('LoggedMedia: images and boxes', () => {
   });
 
   it('says how many sets of annotations the input has, and draws those people turn on', async () => {
-    const box = (id, set_id, x) => ({ id, set_id, key: 'car', region: { type: 'bbox', x, y: 0, w: 20, h: 10, image_width: 40, image_height: 40 } });
+    const box = (id, set_id, x) => ({ id, set_id, labels: ['car'], region: { type: 'bbox', x, y: 0, w: 20, h: 10, image_width: 40, image_height: 40 } });
     const annotated = { test_input_public_id: 'streetstreetstre', test_input_path: 'night.jpg', test_input_database: '/data/street' };
     files['/api/v1/inputs/annotated'] = JSON.stringify({ inputs: [annotated.test_input_public_id] });
-    files[`/api/v1/inputs/${annotated.test_input_public_id}/facts`] = JSON.stringify({
-      sets: [{ id: 1, name: 'truth/objects', color: '#ff0000' }, { id: 2, name: 'review' }], facts: [box(1, 1, 0), box(2, 1, 20), box(3, 2, 0)],
+    files[`/api/v1/inputs/${annotated.test_input_public_id}/annotations`] = JSON.stringify({
+      sets: [{ id: 1, name: 'truth/objects', color: '#ff0000' }, { id: 2, name: 'review' }], annotations: [box(1, 1, 0), box(2, 1, 20), box(3, 2, 0)],
     });
     // the images are 4x4: the annotations are in the pixels of the input
     render({ output_new: { ...output_new, ...annotated }, output_ref: { ...output_ref, ...annotated } });

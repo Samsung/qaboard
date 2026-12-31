@@ -56,9 +56,16 @@ ci:                           # qa batch ci
   database: {linux: /other}   # optional, this batch's inputs live elsewhere
   matrix: {model: [fp32, int8]}   # expands '${matrix.model}' in configs/platform: one run per combination
   lsf: {max_memory: 3072}     # optional: a runner's settings for this batch's runs
+  collections: [night/hard-cases@2]   # optional: inputs, or regions of inputs, saved in the web app
+  annotations: {sets: labels/cars, labels: [car, van]}   # optional: what people marked on each input, for context.annotations. `sets` is required
+  one_run_per: annotation     # optional: a run for each of these, context.annotation. Default: input
 aliases:
   all: [ci, nightly]          # qa batch all
 ```
+Labels the team already has become a set with `qa annotations import labels/cars labels.json --images <folder>` (COCO), or `qaboard.annotations.save()`: https://samsung.github.io/qaboard/docs/data-lifecycle#import-labels
+`annotations` don't choose the inputs: one without any runs with `[]`, but not with `one_run_per: annotation`. When someone changes one, its runs are
+done again in place, also with `--action-on-existing skip`. A renamed set still answers to its old name. For a gate that doesn't move when people correct labels, pin a day that is over (UTC): `sets: labels/cars@2027-09-01`, or a time, `@2027-09-01T14:05Z`. In a script: `start_run(path, annotations=list(qaboard.annotations.find("labels/cars", inputs=[path])))`, so that comparisons know when they changed. The reference must run again too: until then, comparisons and the gate leave these runs out. https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs#annotations
+
 Reuse with YAML anchors; select inputs by metadata; several files: https://samsung.github.io/qaboard/docs/batches-advanced
 
 A pipeline runs batches and commands in order, in one run: `{type: pipeline, steps: [{batch: images},

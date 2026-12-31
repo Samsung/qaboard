@@ -24,12 +24,13 @@ from .completion import complete_batches, complete_platforms, complete_input_typ
 from .completion import complete_runners, complete_actions_on_existing, complete_actions_on_pending
 from .completion import ACTIONS_ON_EXISTING, ACTIONS_ON_PENDING
 
-from .run import RunContext, INPUT_REGION
+from .run import RunContext, INPUT_ANNOTATIONS, INPUT_REGION
+from . import run_annotations
 
 from .conventions import make_batch_dir, make_batch_conf_dir, RUN_DIR_VARIABLE
 from .conventions import serialize_config, deserialize_config, get_settings
 from .utils import PathType, load_tuning_search
-from .entrypoint import entrypoint_module
+from .entrypoint import FailingEntrypoint, entrypoint_module
 from . import input_previews
 from . import bucket_inputs
 from .manifests import save_outputs_manifest, total_storage
@@ -72,9 +73,9 @@ from . import ui
 # - `qa upload` saves files as a run, also outside a project: it reads --label, --configuration and --platform itself,
 #   and says what it misses (qaboard/upload_command.py)
 # - `qa project` uses the project's name when there is one
-# - `qa collections show other/project:name` says its project, else it reads this one's
+# - `qa collections show other/project:name` and `qa annotations import --project` say their project, else they read this one's
 # - `qa sync` sends runs their server didn't get (qaboard/unsent.py), from any folder. `qa sync --input` calls use_project
-COMMANDS_WITHOUT_PROJECT = ('auth', 'collections', 'runs', 'mcp', 'api', 'agent', 'fetch-artifacts', 'send-batch-log', 'upload', 'project', 'sync', 'restore', 'completion', 'version')
+COMMANDS_WITHOUT_PROJECT = ('annotations', 'auth', 'collections', 'runs', 'mcp', 'api', 'agent', 'fetch-artifacts', 'send-batch-log', 'upload', 'project', 'sync', 'restore', 'completion', 'version')
 
 
 def log_config(command: str | None) -> None:
@@ -103,6 +104,7 @@ def log_config(command: str | None) -> None:
 @click.option('--label', '-l', default=default_batch_label, help="A name for these results, e.g. a tuning experiment: QA-Board shows them as their own batch.")
 @click.option('--tuning', multiple=True, help="Parameters given to run() (context.params), as JSON, e.g. '{\"threshold\": 0.5}'.")
 @click.option('--tuning-filepath', type=PathType(), multiple=True, help="A JSON file of parameters, like --tuning.")
+@click.option('--annotations', 'annotations_option', help="For `qa run`: its context.annotations, that `qa batch` gives the runs of a batch with `annotations`. JSON, or the path of a JSON file.")
 @click.option('--dryrun', is_flag=True, help="Only show what would be done.")
 # results are always shared (config.default_share): --share is accepted, for scripts that still give it
 @click.option('--share', 'share_flag', is_flag=True, hidden=True)
@@ -113,7 +115,7 @@ def log_config(command: str | None) -> None:
 # (ui.verbose, log_setup). -v: diagnostic logs (qaboard/log_setup.py), what is sent to QA-Board, errors' tracebacks.
 @click.option('--verbose', '-v', count=True, allow_from_autoenv=False, help="Say more: -v what qa does, what it sends to QA-Board and errors' tracebacks (like QA_VERBOSE=1), -vv debug logs (each request...), -vvv other libraries' logs too. Or $QA_LOG_LEVEL.")
 @click.option('--log-file', type=click.Path(dir_okay=False), help="Also write debug logs to this file. Or $QA_LOG_FILE.")
-def qa(ctx, platform, configurations, label, tuning, tuning_filepath, dryrun, share_flag, database, input_type, offline, verbose, log_file):
+def qa(ctx, platform, configurations, label, tuning, tuning_filepath, annotations_option, dryrun, share_flag, database, input_type, offline, verbose, log_file):
   """
   Run your code on inputs, and see the results in QA-Board.
 
@@ -144,7 +146,7 @@ def qa(ctx, platform, configurations, label, tuning, tuning_filepath, dryrun, sh
     use_project(ctx, **ctx.params)
 
 
-def use_project(ctx, platform, configurations, label, tuning, tuning_filepath, dryrun, database, input_type, offline, **_):
+def use_project(ctx, platform, configurations, label, tuning, tuning_filepath, annotations_option, dryrun, database, input_type, offline, **_):
   """
   For the commands that need a project, with the options of `qa` (ctx is its context): reads it (qaboard/config.py),
   stops if something is wrong in it, goes to its folder, and says in ctx.obj what the command works on.
@@ -259,6 +261,14 @@ def use_project(ctx, platform, configurations, label, tuning, tuning_filepath, d
   for t in tuning:
     process_tuning(t, f"--tuning {t!r}")
 
+  if annotations_option:
+    from .run_annotations import from_option
+    try:
+      # not in ctx.obj, that is sent to QA-Board: there can be thousands
+      ctx.meta['annotations'] = from_option(annotations_option)
+    except ValueError as e:
+      ui.fail(f"--annotations: {e}")
+
   # batch runs will override this since batches may have different configurations
   ctx.obj['batch_conf_dir'] = make_batch_conf_dir(outputs_commit, ctx.obj['batch_label'], platform, ctx.obj['configurations'], ctx.obj['extra_parameters'], share)
   ctx.obj['batch_dir'] = make_batch_dir(outputs_commit, ctx.obj['batch_label'], platform, ctx.obj['configurations'], ctx.obj['extra_parameters'], share)
@@ -340,7 +350,7 @@ def get(ctx, input_path, output_path, as_json, variable):
 USED_AT_THE_END = ('active_run', 'api', 'filters', 'git_hosts', 'heartbeat', 'http_client', 'media', 'notify', 'process_exit',
                    'reporting', 'results', 'series', 'site_config', 'site_hooks', 'system_metrics', 'targets', 'unsent', 'upload')
 
-def load_what_the_end_uses() -> None:
+def load_what_the_end_uses(sends_results: bool) -> None:
   """
   Imports now what we'd import after the project's code ran. When qaboard is upgraded in the meantime (an environment
   people share), the modules of the new version don't work with those we already loaded: the run's results were lost.
@@ -349,6 +359,9 @@ def load_what_the_end_uses() -> None:
   from importlib import import_module
   for name in USED_AT_THE_END:
     import_module(f'.{name}', __package__)
+  if sends_results:
+    # those modules import it when they send something. Slow: 40 ms
+    import requests  # noqa: F401
   # and the site package's, that it calls
   from . import manifests, site_hooks
   manifests.site_manifests()
@@ -381,12 +394,16 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
     stdout is the run's metrics, as JSON. Exits with 1 if the run failed.
     """
     from .config import config, project
-    load_what_the_end_uses()
+    load_what_the_end_uses(sends_results=not ctx.obj.get('offline'))
     ctx.params["forwarded_args"] = [
       *ctx.params["forwarded_args"],
       *ctx.obj.get("forwarded_args", []),
     ]
     run_context = RunContext.from_click_run_context(ctx, config)
+    if INPUT_ANNOTATIONS in run_context.extra_parameters and 'annotations' not in ctx.meta:
+      # it would replace the run that had them
+      ui.fail("This run is one of a batch with `annotations`, and its command doesn't have them: its results would be scored against nothing.",
+              hint="Start it with `qa batch`, or copy the whole command it prints, with its --annotations.")
     keep_previous = keep_previous or 'QABOARD_RUN_KEEP' in os.environ
 
     # Results saved in the storage are not replaced in place: a run that is done again gets its own directory,
@@ -426,6 +443,7 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
         "configurations": run_context.configurations,
         "extra_parameters": run_context.extra_parameters,
         "platform": run_context.platform,
+        **annotations_in_folder(run_context),
       }, f, sort_keys=True, indent=2, separators=(',', ': '))
 
     # Without this, we can only log runs from `qa batch`, on linux, via LSF
@@ -538,6 +556,13 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
           if not getattr(run_context, 'end_sent', False):
             mark_aborted(run_context, message="qa could not save the run's results: marked as failed.")
           raise
+
+
+def annotations_in_folder(run_context) -> dict:
+  """In the run's run.json: all the annotations it got, that QA-Board keeps in part, and what tells whether they changed (run_annotations.same_as)"""
+  from .run_annotations import told
+  used = told(run_context.annotation, run_context.annotations, run_context.annotations_at)['annotations_used']
+  return {'annotation': run_context.annotation, 'annotations': run_context.annotations, 'annotations_used': used} if used else {}
 
 
 def choose_public_id(ctx, run_context) -> None:
@@ -1021,11 +1046,11 @@ def say_region_not_read(run_context) -> None:
   """The run is about a region of its input that its code never read (qaboard/region_use.py): said in its log, and by `qa batch` once for all its runs"""
   region_use.note(run_context.output_dir)
   if 'QA_BATCH' not in os.environ:
-    ui.warning(region_use.message(), hint=region_use.HOW_TO_READ)
+    ui.warning(region_use.message(), hint=region_use.how_to_read(run_context))
     return
   try:
     with (run_context.output_dir / 'log.txt').open('a') as log:
-      log.write(f"warning: {region_use.message()}\n{region_use.HOW_TO_READ}\n")
+      log.write(f"warning: {region_use.message()}\n{region_use.how_to_read(run_context)}\n")
   except OSError:
     pass
 
@@ -1200,6 +1225,16 @@ def postprocess(ctx, input_path, output_path, forwarded_args):
     *ctx.obj.get("forwarded_args", []),
   ]
   run_context = RunContext.from_click_run_context(ctx, config)
+  run_json = run_context.output_dir / 'run.json'
+  try:
+    saved = json.loads(run_json.read_text())
+    if 'annotations' not in ctx.meta: # by hand: those the run got
+      run_context.annotation, run_context.annotations = saved.get('annotation') or run_context.annotation, saved.get('annotations')
+      run_context.annotations_at = (saved.get('annotations_used') or {}).get('at')
+    elif given := annotations_in_folder(run_context):
+      run_json.write_text(json.dumps({**saved, **given}, sort_keys=True, indent=2, separators=(',', ': ')))
+  except (OSError, ValueError, AttributeError):
+    pass
   with redirect_std_streams(run_context.output_dir / 'log.txt', color=ctx.obj['color']):
     click.echo(click.style("Outputs: ", fg='cyan') + click.style(str(run_context.output_dir), fg='cyan', bold=True), err=True)
     print_url(ctx)
@@ -1357,26 +1392,38 @@ def default_options(command: str | None) -> dict:
     'action_on_pending': config.get('outputs', {}).get('action_on_pending', "wait"),
   }
 
-def describe_params(ctx, kwargs, params_changes):
-  """`qa batch --params`: what the entrypoint's params(context) says, per configuration of the batch's tests (params_contract.py)."""
+
+def describe_params(ctx, kwargs):
+  """`qa batch --list-params`: what the entrypoint's params(context) says, per configuration of the batch's tests (params_contract.py)."""
   from .config import config
-  from .params_contract import describe, parse_changes
+  from .params_contract import describe, likely_mistakes
   from .conventions import with_extra_batches_files
-  try:
-    changes = parse_changes(params_changes)
-  except ValueError as e:
-    raise click.UsageError(str(e))
+  for option, value in (('--commit', kwargs.get('on_commit')), ('--runs-file', kwargs.get('runs_file'))):
+    if value:
+      raise click.UsageError(f"--list-params describes the parameters of batches, with the code here: it doesn't go with {option}.")
   names, _ = split_batch_names(kwargs.get('batch_names') or ())
   batches = [*names, *(kwargs.get('batches') or ())]
   if not batches:
-    ui.fail("Give the batch whose parameters to describe.", hint="qa batch BATCH --params")
-  hook = getattr(entrypoint_module(config), 'params', None)
+    ui.fail("Give the batch whose parameters to describe.", hint="qa batch BATCH --list-params")
+  entrypoint = entrypoint_module(config)
+  if isinstance(entrypoint, FailingEntrypoint):
+    # not "there is no hook", which QA-Board would remember
+    ui.fail("Could not import the project's entrypoint, to read its params().")
+  hook = getattr(entrypoint, 'params', None)
   if not callable(hook):
+    ui.warning("The project's entrypoint has no params(context): it describes no parameter.")
     return describe([], None)
   batches_files = with_extra_batches_files(kwargs.get('batches_files') or ())
   contexts = iter_inputs(batches, batches_files, ctx.obj['database'], ctx.obj['configurations'], ctx.obj['platform'],
-                         {"type": "local"}, config, ctx.obj['inputs_settings'])
-  return describe(contexts, hook, changes)
+                         {"type": "local"}, config, ctx.obj['inputs_settings'], fail_if_unknown=True)
+  described = describe(contexts, hook, ctx.obj['extra_parameters'])
+  # (for people: QA-Board and agents read the JSON)
+  for c in described["configurations"]:
+    name = ' + '.join(part if isinstance(part, str) else json.dumps(part, default=str) for part in c["configs"]) or "no configuration"
+    click.echo(f"{c['tests']} test{'s' if c['tests'] != 1 else ''} with {name}: {len(c['params'])} parameters", err=True)
+  for warning in [*(c["error"] for c in described["configurations"] if c.get("error")), *described["warnings"], *likely_mistakes(described)]:
+    ui.warning(warning)
+  return described
 
 
 def batch_json_output(command):
@@ -1386,15 +1433,14 @@ def batch_json_output(command):
   """
   import functools
   @functools.wraps(command)
-  def wrapper(ctx, *args, as_json=False, list_batches=False, show_params=False, params_changes=None, **kwargs):
+  def wrapper(ctx, *args, as_json=False, list_batches=False, show_params=False, **kwargs):
     from .json_output import stdout_to_stderr, print_json
     if show_params:
       with stdout_to_stderr():
-        described = describe_params(ctx, kwargs, params_changes)
-      print_json(described)
+        described = describe_params(ctx, kwargs)
+      # (indented, it's twice as big: MAX_ANSWER_BYTES)
+      print_json(described, indent=2 if sys.stdout.isatty() else None)
       return
-    if params_changes:
-      raise click.UsageError("--params-changes goes with --params.")
     if list_batches:
       names = completion.batch_names(kwargs.get('batches_files') or [])
       if as_json:
@@ -1474,7 +1520,7 @@ def print_batch_summary(jobs):
       *([f"  ... and {len(unsent) - 20} more"] if len(unsent) > 20 else []),
     ]), hint="Each run said why above, or in its log.")
   if not_read := [job for job in jobs if job not in failed and job.region_not_read()]:
-    ui.warning(region_use.message(len(not_read), total), hint=region_use.HOW_TO_READ)
+    ui.warning(region_use.message(len(not_read), total), hint=region_use.how_to_read(not_read[0].run_context))
   # failures last: they're why it exits with 1
   missed = [(job, missed) for job in jobs if job not in failed and (missed := job.missed())]
   if missed:
@@ -1734,8 +1780,10 @@ def known_run(run_context, existing_outputs: dict) -> dict | None:
   return matching_output(run_context, list(existing_outputs.values()))
 
 
-def already_succeeded(run_context, known: dict | None) -> bool:
+def already_succeeded(run_context, known: dict | None, action_on_existing: str) -> bool:
   """Whether the run was done before, successfully: says QA-Board when it has it (`known`), else its folder"""
+  if action_on_existing == 'skip' and not run_annotations.same_as(run_context, known):
+    return False # someone changed the annotations it uses
   if known is None:
     # is_failed first: it makes NFS look again at the run's folder
     return not run_context.is_failed() and run_context.ran()
@@ -1796,7 +1844,7 @@ def set_ci_status(obj, jobs, is_failed: bool) -> None:
 BATCH_HELP_SECTIONS = [
   ("What to run", ['batches', 'batches_files', 'runs_file', 'tuning_search_dict', 'tuning_search_file', 'on_commit']),
   ("Runs done before", ['action_on_existing', 'action_on_pending', 'prefix_outputs_path']),
-  ("Listing instead of running", ['list_batches', 'list_contexts', 'list_output_dirs', 'list_inputs', 'show_params', 'params_changes']),
+  ("Listing instead of running", ['list_batches', 'list_contexts', 'list_output_dirs', 'list_inputs', 'show_params']),
   ("Output", ['as_json', 'save_runs', 'no_wait']),
   ("Runner", ['runner'], "The celery and kubernetes runners take their options from `runners:` in qaboard.yaml."),
   ("Local runner (--runner local)", ['local_concurrency', 'local_timeout'], "Defaults: runners.local in qaboard.yaml."),
@@ -1834,8 +1882,7 @@ BATCH_HELP_SECTIONS = [
 @click.option('--action-on-pending', type=click.Choice(ACTIONS_ON_PENDING), shell_complete=complete_actions_on_pending, help="When there are already pending runs, whether to do wait (then run) / sync (use those runs' results) / skip (don't run) / run (run as usual, can cause races)")
 @click.option('--prefix-outputs-path', type=PathType(), default=None, help='Save the runs under this folder instead: $prefix/$output_path')
 @click.option('--list-batches', is_flag=True, help="Print the batches and aliases of the batches files, one per line (with --json: {\"batches\": [{\"name\", \"kind\": batch|alias, \"file\"}]}).")
-@click.option('--params', 'show_params', is_flag=True, help="Print as JSON the parameters the project describes for the tuning form: the entrypoint's params(context), called once per configuration of the batch's tests. Nothing runs.")
-@click.option('--params-changes', help="With --params: parameter values the hook gets in context.params, e.g. another version of a block, as JSON.")
+@click.option('--list-params', 'show_params', is_flag=True, help="Print as JSON the parameters the project describes for the tuning form: the entrypoint's params(context), called once per configuration of the batch's tests. Nothing runs.")
 @click.option('--json', 'as_json', is_flag=True, help="Print a summary as JSON on stdout once the batch is done (or started, with --no-wait): its runs as --list describes them, the exit code, the batch's page... What the runs print goes to stderr. --list already prints JSON.")
 @click.argument('batch_names', nargs=-1, type=click.UNPROCESSED, shell_complete=complete_batches)
 @click.pass_context
@@ -1856,8 +1903,10 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
 
   Exits with 1 if a run failed. Batches: https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs
   """
-  from .config import config, subproject, default_input_type
+  from .config import config, subproject, default_input_type, uploads_files
   from .runners import runners, Job, JobGroup
+  if 'annotations' in ctx.meta:
+    raise click.UsageError("--annotations is for `qa run`. A batch chooses its own, with `annotations: {sets: labels/cars}` in its definition: https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs#annotations")
   if on_commit is not None:
     if save_runs:
       raise click.UsageError("--save-runs can't be used with --commit: QA-Board starts the batch, the runs aren't known here.")
@@ -1868,7 +1917,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
                            tuning_search=(tuning_search_dict, tuning_search_file),
                            action_on_existing=action_on_existing if given_action else None,
                            forwarded_args=forwarded if forwarded is not None else ctx.obj.get("forwarded_args", []))
-  load_what_the_end_uses()
+  load_what_the_end_uses(sends_results=not ctx.obj.get('offline') and not (list_contexts or list_output_dirs or list_inputs))
   check_storage(ctx)
   from .conventions import with_extra_batches_files
   batches_files = with_extra_batches_files(batches_files)
@@ -1948,46 +1997,28 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
     inputs_iter = iter_inputs(batches, batches_files, ctx.obj['database'], ctx.obj['configurations'], ctx.obj['platform'], base_runner_options, config, ctx.obj['inputs_settings'], cli_runner_overrides=cli_runner_overrides, fail_if_unknown=True)
   else:
     explicit_runner_overrides = overrides_of_runs(cli_runner_overrides, keeps_runner=keeps_runs_runner)
-    inputs_iter = iter_runs(runs, default_input_type, ctx.obj['platform'], default_runner_options, explicit_runner_overrides)
+    inputs_iter = run_annotations.of_redone(iter_runs(runs, default_input_type, ctx.obj['platform'], default_runner_options, explicit_runner_overrides), config)
     # They start together, with the options of the first run, e.g. its concurrency
     jobs = JobGroup(job_options=rerun_job_options(runs_job_options, default_runner_options, explicit_runner_overrides), split_by_job_options=False)
-
-  # tuning parameters the project describes for some tests only go to those tests (params_contract.TunedParameters)
-  tuned_parameters = None
-  if runs is None and tuning_search and tuning_search.get('parameter_search'):
-    hook = getattr(entrypoint_module(config), 'params', None)
-    if callable(hook):
-      from .params_contract import TunedParameters
-      inputs_iter = list(inputs_iter)
-      tuned_parameters = TunedParameters(inputs_iter, hook)
-  # with them, tests without a parameter would run once per value: they run once
-  started_runs: set = set()
 
   to_notify: list = []
   # What --list and --save-runs print, in order: the jobs we start, and the runs we skip (as --list prints them)
   listed: list = []
+  # (batch, input, parameters) of all the runs of these batches, those we skip too
+  in_batches: list = []
   for run_context in inputs_iter:
     extra_parameters, input_forwarded_args = ctx.obj['extra_parameters'], forwarded_args
     if runs is not None:
       # Each run from --runs-file has its own tuning parameters and forwarded arguments
       extra_parameters = {**ctx.obj['extra_parameters'], **run_context.extra_parameters}
       input_forwarded_args = [*forwarded_args, *extra_parameters.pop('forwarded_args', [])]
-    elif INPUT_REGION in run_context.extra_parameters:
-      # a collection's member about a region of its input (a crop): the region is the run's (RunContext.input_region)
-      extra_parameters = {**ctx.obj['extra_parameters'], INPUT_REGION: run_context.extra_parameters[INPUT_REGION]}
+    else:
+      # the region of its input it's about (RunContext.annotation), and which annotations its batch asked for
+      extra_parameters = {**ctx.obj['extra_parameters'], **{key: run_context.extra_parameters[key] for key in (INPUT_REGION, INPUT_ANNOTATIONS) if key in run_context.extra_parameters}}
     for tuning_params, tuning_str, tuning_hash in iter_parameters(tuning_search, filetype=filetype, extra_parameters=extra_parameters):
-      if tuned_parameters is not None:
-        kept = tuned_parameters.kept(run_context, tuning_params)
-        run_key = json.dumps([str(run_context.input_path), str(run_context.platform), run_context.configurations, kept], sort_keys=True, default=str)
-        if run_key in started_runs:
-          continue
-        started_runs.add(run_key)
-        if kept != tuning_params:
-          from .conventions import pretty_hash
-          tuning_params, tuning_str = kept, json.dumps(kept, sort_keys=True)
-          tuning_hash = pretty_hash(tuning_str)
       run_context.output_dir = run_output_dir(ctx.obj, run_context, tuning_params, tuning_hash, prefix_outputs_path)
       run_context.extra_parameters = run_parameters(tuning_params, input_forwarded_args)
+      in_batches.append((run_context.batch, run_context.rel_input_path.as_posix(), run_context.extra_parameters))
 
       if list_inputs:
         print(run_context.input_path)
@@ -2005,7 +2036,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
         break
 
       is_pending = matching_existing_output['is_pending'] if matching_existing_output else False
-      succeeded = already_succeeded(run_context, matching_existing_output)
+      succeeded = already_succeeded(run_context, matching_existing_output, action_on_existing)
       should_run = not is_pending and (action_on_existing=='run' or not succeeded)
       # With assert-exists, like skip, we don't do anything with the runs that succeeded
       if (not should_run and action_on_existing in ('skip', 'assert-exists') and not is_pending) or (is_pending and action_on_pending == 'skip'):
@@ -2027,7 +2058,8 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
       if getattr(Runner, "platform", default_platform) != default_platform:
         run_context.platform = getattr(Runner, "platform")
       command = run_command(ctx.obj, run_context, 'run' if starts_run else action_on_existing, tuning_str if tuning_params else None,
-                            input_forwarded_args, gives_output=bool(prefix_outputs_path))
+                            input_forwarded_args, gives_output=bool(prefix_outputs_path),
+                            annotations=run_annotations.as_option(run_context, Path(ctx.obj['batch_dir']), shares_folder=not (uploads_files and run_context.job_options['type'] == 'kubernetes'), dryrun=dryrun))
       if "QA_BATCH_QUIET" not in os.environ:
         click.secho(command, fg='cyan', err=True)
         click.secho(f"   {run_context.output_dir if run_context.output_dir.is_absolute else run_context.output_dir.relative_to(subproject)}", fg='blue', err=True)
@@ -2040,7 +2072,11 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
         if len(to_notify) >= 1_000 and not os.environ.get("QA_BATCH_ALLOW_MANY_RUNS"):
           raise ValueError("Sorry you are sending too many runs at once. Consider using --offline or get an approval.")
         # sent after the loop, several at a time (notify_runs)
-        to_notify.append((job, new_run_data(ctx.obj, run_context, matching_existing_output, root_command_id)))
+        told = new_run_data(ctx.obj, run_context, matching_existing_output, root_command_id)
+        if not starts_run and action_on_existing == 'sync':
+          # its metrics are still about the annotations it had
+          told = {key: value for key, value in told.items() if key not in ('annotations', 'annotations_used')}
+        to_notify.append((job, told))
       if is_pending and matching_existing_output:
         # we find the run's results by its id: if it has to run again, it will be in another directory
         job.id = matching_existing_output['id']
@@ -2050,6 +2086,15 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
 
   # QA-Board knows the runs before they start
   create_runs(to_notify)
+
+  if runs is None and 'QA_BATCH_ONLY' not in os.environ and (gone := run_annotations.of_gone_annotations(in_batches, existing_outputs.values())):
+    from .words import plural
+    ui.warning(f"{plural(len(gone), 'run')} of before {'are' if len(gone) > 1 else 'is'} about annotations that were moved or deleted since, and still count in the results: {', '.join(gone[:5])}{'…' if len(gone) > 5 else ''}.",
+               hint="Use another --label to have only the runs of now.")
+  if runs is None and 'QA_BATCH_ONLY' not in os.environ and (others := run_annotations.of_other_questions(in_batches, existing_outputs.values())):
+    from .words import plural
+    ui.warning(f"{plural(others, 'run')} of before got the annotations of other sets, dates or labels, and still {'count' if others > 1 else 'counts'} in the results of the batch.",
+               hint="Use another --label to have only the runs of now.")
 
   if list_contexts:
     print(json.dumps(listed_runs(listed), indent=2))
@@ -2267,45 +2312,28 @@ def send_artifacts(ctx, groups):
   exit_if_results_refused()
 
 
-from .commit_artifacts import fetch_artifacts
-qa.add_command(fetch_artifacts)
-from .batch_log import send_batch_log
-qa.add_command(send_batch_log)
-
-
-from .bit_accuracy import check_bit_accuracy, check_bit_accuracy_manifest
-qa.add_command(check_bit_accuracy)
-qa.add_command(check_bit_accuracy_manifest)
-
-
-from .optimize import optimize
-qa.add_command(optimize)
-
-
-from .gate.command import gate
-qa.add_command(gate)
-
-
-from .auth import auth
-qa.add_command(auth)
-from .upload_command import upload
-qa.add_command(upload)
-from .input_collections import collections
-qa.add_command(collections)
-from .inputs import inputs
-qa.add_command(inputs)
-from .restore import restore
-qa.add_command(restore)
-from .projects_command import project as project_command
-qa.add_command(project_command)
-from .agent import agent
-qa.add_command(agent)
-
-
-from .mcp_server import mcp_command
-qa.add_command(mcp_command)
-from .api_command import api as api_command
-qa.add_command(api_command)
+# The commands of other modules are imported when they're used: importing them all took a third of the time `qa` needs to
+# start. Here is what `qa --help` and completion say about them: the first sentence of their help, tests/test_startup.py checks it
+for _name, _target, _help in (
+  ('agent', '.agent:agent', "Run the batches people start from QA-Board, and write their exports, on your machines."),
+  ('annotations', '.annotations:annotations', "The regions people and tools marked on inputs, in QA-Board."),
+  ('api', '.api_command:api', "Call QA-Board's HTTP API with your sign-in, and print its answer."),
+  ('auth', '.auth:auth', "Sign in to QA-Board, so that runs you send are signed as yours."),
+  ('check-bit-accuracy', '.bit_accuracy:check_bit_accuracy', "Check that the runs of this commit have the same files as the reference's, bit for bit."),
+  ('check-bit-accuracy-manifest', '.bit_accuracy:check_bit_accuracy_manifest', "Check that the runs of this commit match the manifests saved next to their inputs, file by file."),
+  ('collections', '.input_collections:collections', "Collections of inputs saved in QA-Board."),
+  ('fetch-artifacts', '.commit_artifacts:fetch_artifacts', "Download a commit's artifacts from QA-Board, once, and print their folder: cd \"$(qa fetch-artifacts --project P --commit C)\"."),
+  ('gate', '.gate.command:gate', "Fail when quality regresses vs a reference (experimental)."),
+  ('inputs', '.inputs:inputs', "Inputs in QA-Board, before any run uses them."),
+  ('mcp', '.mcp_server:mcp_command', "Serve QA-Board to coding agents and chat clients, over MCP (stdio)."),
+  ('optimize', '.optimize:optimize', "Search for the parameters that optimize your metrics."),
+  ('project', '.projects_command:project', "Create projects on QA-Board before their first results, and archive them."),
+  ('restore', '.restore:restore', "Make a branch with the code a local run ran: its commit, and its uncommitted changes."),
+  ('upload', '.upload_command:upload', "Save files as a run in QA-Board, without a run() function: test reports, benchmark files, profiles, any file."),
+):
+  qa.add_lazy_command(_name, _target, _help)
+# started by the server's scripts
+qa.add_lazy_command('send-batch-log', '.batch_log:send_batch_log', "Copy stdin to stdout, and append it to the log of the batch QA-Board started (`command_id`), on the server.", hidden=True)
 
 
 @qa.command(name='runs')

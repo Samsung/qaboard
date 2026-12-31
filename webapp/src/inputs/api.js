@@ -11,17 +11,18 @@ import { is_audio } from "../viewers/fileTypes";
 import { clean_days, date_kinds, describe_days, time_zone } from "./dates";
 import { is_number } from "../utils/types";
 import { plural_number } from "../utils/plural";
+import { is_box } from "../utils/runArea";
 
 
 // -- Inputs
 
 // What the Inputs page asks for, from its URL: ?q=&folder=&database=&meta=&live=0&missing=show|only&unreachable=show|only&origin=runs&sort=path
-// and by annotations, facts about inputs in sets (docs/rfcs/input-facts.md): &fact_set=<id>&label=<label>&has_facts=1
+// and by annotations, annotations of inputs in sets (docs/rfcs/input-annotations.md): &annotation_set=<id>&label=<label>&has_annotations=1
 // `folder`: a folder of the inputs' full paths (/data/night), `meta`: filters on their metadata (JSON in the URL), each
 // key {key: [values]} (any of them, compared as text), {key: {not: [values]}} (none of them: the inputs without the key
 // stay) or {key: {min, max}} (numbers in the range, inclusive; a bound can be null)
 // `recorded`, `modified`: when, as ranges of days, 2025-03-01..2025-03-31 (dates.js)
-export const inputs_defaults = { q: '', folder: '', database: '', meta: {}, recorded: '', modified: '', live: true, missing: 'hide', unreachable: 'hide', origin: '', sort: 'last_run', fact_set: '', label: '', has_facts: false };
+export const inputs_defaults = { q: '', folder: '', database: '', meta: {}, recorded: '', modified: '', live: true, missing: 'hide', unreachable: 'hide', origin: '', sort: 'last_run', annotation_set: '', label: '', has_annotations: false };
 // where inputs come from: 'runs', those made from runs (exported files saved as a collection), or '' for all
 export const origin_filters = ['', 'runs'];
 // what to do with the inputs whose file the server found missing (Input.file_missing_since): hide them, show them, only them
@@ -150,9 +151,9 @@ export const inputs_filters_from_query = (query, { shared_paths = true } = {}) =
   origin: origin_filters.includes(query.origin) ? query.origin : inputs_defaults.origin,
   sort: is_sort(query.sort) ? query.sort : inputs_defaults.sort,
   // a set's integer or public id
-  fact_set: /^(\d+|[a-z2-7]{16})$/.test(text(query.fact_set)) ? text(query.fact_set) : '',
+  annotation_set: /^(\d+|[a-z2-7]{16})$/.test(text(query.annotation_set)) ? text(query.annotation_set) : '',
   label: text(query.label),
-  has_facts: query.has_facts === '1' || query.has_facts === 'true',
+  has_annotations: query.has_annotations === '1' || query.has_annotations === 'true',
   // smart search (servers with an embeddings service, `smart_search` in /api/v1/config): the inputs that match, by what
   // they show (`ask`, a text) or by how much they look like an input (`similar`, its id), the most similar first
   ask: text(query.ask),
@@ -173,7 +174,7 @@ export const looks_like_path = text => {
 export const inputs_page_size = 200;
 
 // The parameters of GET /inputs: only those that aren't the defaults, so that equal filters share their cache
-export const inputs_params = (project, { q, folder, database, meta, recorded, modified, live, missing, unreachable, origin, sort, fact_set, label, has_facts, ask, similar } = {}) => ({
+export const inputs_params = (project, { q, folder, database, meta, recorded, modified, live, missing, unreachable, origin, sort, annotation_set, label, has_annotations, ask, similar } = {}) => ({
   project,
   q: q?.trim() || undefined,
   folder: folder || undefined,
@@ -191,9 +192,9 @@ export const inputs_params = (project, { q, folder, database, meta, recorded, mo
   sort: ask?.trim() || similar ? undefined : sort || inputs_defaults.sort,
   ask: ask?.trim() || undefined,
   similar: ask?.trim() ? undefined : similar || undefined,
-  fact_set: fact_set || undefined,
+  annotation_set: annotation_set || undefined,
   label: label || undefined,
-  has_facts: has_facts ? 1 : undefined,
+  has_annotations: has_annotations ? 1 : undefined,
 });
 
 // "Check files": whether the files of the inputs that match the filters are still there, a chunk per request (POST
@@ -216,7 +217,7 @@ export const add_checks = (total, chunk) => {
   };
 };
 
-// {inputs: [Input]}, by pages (each Input has `facts`: how many annotations it has in the sets shown), without what the server counts (facets=0: total, folders and metadata are null): counting
+// {inputs: [Input]}, by pages (each Input has `annotations`: how many annotations it has in the sets shown), without what the server counts (facets=0: total, folders and metadata are null): counting
 // reads every matching input's metadata, seconds for 60k inputs, when a page takes 0.1 s. The page shows the inputs at
 // once and asks for the counts apart (facetsQuery).
 // Other servers' pages may have a total on pages[0]:
@@ -331,8 +332,8 @@ export const matchingRegionsQuery = (project, filters) => {
 export const filters_key = filters => JSON.stringify({ ...inputs_params('', filters), project: undefined, sort: undefined });
 
 // The filters in words: ['search "night"', 'folder /data/night/street', 'weather rain or snow', 'hiding inputs whose runs were deleted']
-// `fact_set_name`: the name of the set filtered by, when known
-export const describe_filters = ({ q, folder, database, meta, recorded, modified, live, missing, unreachable, origin, fact_set, fact_set_name, label, has_facts, ask, similar } = {}) => [
+// `annotation_set_name`: the name of the set filtered by, when known
+export const describe_filters = ({ q, folder, database, meta, recorded, modified, live, missing, unreachable, origin, annotation_set, annotation_set_name, label, has_annotations, ask, similar } = {}) => [
   ask?.trim() && `smart search "${ask.trim()}"`,
   !ask?.trim() && similar && `looking like input ${similar}`,
   q?.trim() && `search "${q.trim()}"`,
@@ -340,9 +341,9 @@ export const describe_filters = ({ q, folder, database, meta, recorded, modified
   database && `database ${database}`,
   ...Object.entries(clean_meta(meta)).map(([key, filter]) => describe_meta(key, filter)),
   ...date_kinds.map(({ kind, words }) => describe_days({ recorded, modified }[kind]) && `${words} ${describe_days({ recorded, modified }[kind])}`),
-  fact_set && `annotations of ${fact_set_name || `set ${fact_set}`}`,
+  annotation_set && `annotations of ${annotation_set_name || 'a set'}`,
   label && `label "${label}"`,
-  has_facts && !fact_set && !label && 'with annotations',
+  has_annotations && !annotation_set && !label && 'with annotations',
   live !== false && 'hiding inputs whose runs were deleted',
   missing === 'only' && 'only inputs whose file is missing',
   unreachable === 'only' && 'only inputs not on the server',
@@ -497,14 +498,25 @@ export const parse_ref = ref => {
 
 export const collection_path = (project, collection, version) => `/${path_segment(project)}/collections/${typeof collection === 'object' ? ref(collection) : collection}${version ? `?version=${version}` : ''}`;
 export const collections_index_path = project => `/${path_segment(project)}/collections`;
+// the sets of annotations (AnnotationSetsPage.jsx)
+export const annotation_sets_path = project => `/${path_segment(project)}/annotations`;
 export const inputs_path = (project, query = {}) => {
   const search = stringify_query(Object.fromEntries(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== '')));
   return `/${path_segment(project)}/inputs${search ? `?${search}` : ''}`;
 };
 
 // Python, for the collection's page
-// `with_regions`: some of its members are about a region of their input
-export const python_snippet = (ref, { with_regions = false } = {}) => (with_regions ? [
+// `with_regions`: some of its members are about a region of their input. `with_times`: about some time of it
+export const python_snippet = (ref, { with_regions = false, with_times = false } = {}) => (with_times ? [
+  'from qaboard import collections',
+  '',
+  `collection = collections.get("${ref}")`,
+  'print(collection.version, len(collection))',
+  'for item in collection:',
+  '    if item.region:',
+  '        start, end = item.region["start"], item.region["end"]  # in seconds',
+  '        print(item.absolute_path, start, end)',
+] : with_regions ? [
   'from PIL import Image',
   'from qaboard import collections',
   '',
@@ -530,12 +542,37 @@ export const crop_snippet = [
   '',
   'def run(context):',
   '    image = Image.open(context.input_path)',
-  '    if region := context.input_region:',
-  '        x, y, w, h = (region[key] for key in "xywh")',
+  '    if context.annotation:',
+  '        x, y, w, h = (context.annotation["region"][key] for key in "xywh")',
   '        image = image.crop((x, y, x + w, y + h))',
+].join('\n');
+// ...of regions in time: of a sound, once it's read
+export const cut_snippet = [
+  'def run(context):',
+  '    samples, sample_rate = read(context.input_path)  # with your library',
+  '    if context.annotation:',
+  '        region = context.annotation["region"]',
+  '        start, end = region["start"], region["end"]  # in seconds',
+  '        samples = samples[int(start * sample_rate):int(end * sample_rate)]',
 ].join('\n');
 
 // A batch name from a collection's: "night/hard-cases" => "hard-cases"
+// Globs for a batch's inputs that look like this one: street/a.jpg => street/*.jpg
+export const inputs_like = path => {
+  const parts = String(path ?? '').split('/');
+  const extension = /[^.](\.[A-Za-z0-9]+)$/.exec(parts.pop())?.[1] ?? '';
+  const glob = [...parts.map(part => part.replace(/[*?[]/g, '[$&]')), `*${extension}`].join('/');
+  // YAML: *.jpg would be an alias
+  return /^[A-Za-z0-9_][\w./*-]*$/.test(glob) ? glob : JSON.stringify(glob);
+};
+// The path of one of the project's inputs, with annotations of the set when there's one: for examples
+export const exampleInputQuery = (project, annotation_set) => queryOptions({
+  queryKey: ['inputs', project, 'example', annotation_set],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/inputs', { params: { ...inputs_params(project, { annotation_set }), facets: 0, limit: 1 }, signal })).data?.inputs?.[0]?.path ?? null,
+  enabled: !!project,
+  staleTime: 5 * 60 * 1000,
+});
+
 export const batch_name = name => (short_name(name) || 'collection').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'collection';
 
 // A batch that runs on it, for the collection's page: in a batch file, listed in qaboard.yaml's inputs.batches.
@@ -577,9 +614,15 @@ export const collectionQuery = (id, version, project) => queryOptions({
 export const collection_keys = collection => [String(collection?.id ?? ''), collection?.public_id].filter(Boolean);
 
 // The inputs of a version, in their order. The server answers {inputs, total}, or a list
-// -- Members of a collection's version: an input, or a region of it (a crop: `region`, {x, y, w, h} in the input's
-// pixels). The same input with two regions is two members: the grid and the editing key them by `member_key`.
-export const region_text = region => ['x', 'y', 'w', 'h'].map(k => region?.[k]).join(',');
+// -- Members of a collection's version: an input, or a region of it (`region`: a crop, {x, y, w, h} in the input's pixels, or
+// some time of a sound or a video, {type: 'interval', start, end} in seconds, maybe with a box). The same input with two
+// regions is two members: the grid and the editing key them by `member_key`.
+// "x,y,w,h", "12.4-15s", or "12.4-15s,x,y,w,h": also in addresses (address.js)
+export const region_text = region => {
+  const box = ['x', 'y', 'w', 'h'].map(k => region?.[k]);
+  if (region?.type !== 'interval') return box.join(',');
+  return [`${region.start}-${region.end}s`, ...(is_box(region) ? box : [])].join(',');
+};
 export const member_key = input => input?.region ? `${input.id}@${region_text(input.region)}` : input?.id;
 // what POST /collections and /versions take for it: its id, or {input, region}
 export const member_of = input => input?.region ? { input: input.id, region: input.region } : input.id;
@@ -615,7 +658,7 @@ export const fetchMembers = async (id, version, { page = 5000, project } = {}) =
 // ...as POST /versions takes them back (member_of): input ids, and {input, region} for crops, to save the next version with all of them
 export const fetchMemberIds = async (id, version, options) => (await fetchMembers(id, version, options)).map(member_of);
 
-// "3 regions of 1 image", "12 inputs", "2 inputs and 3 regions". `members`: ids, {input, region} or Inputs, or how many a version
+// "3 regions of 1 input", "12 inputs", "2 inputs and 3 regions". `members`: ids, {input, region} or Inputs, or how many a version
 // has: {size, regions, region_inputs} (without `regions`: not counted, all are called inputs)
 export const members_words = members => {
   const counts = Array.isArray(members) ? {
@@ -626,7 +669,7 @@ export const members_words = members => {
   if (!regions) return plural_number(size, 'input');
   const words = plural_number(regions, 'region');
   if (size > regions) return `${plural_number(size - regions, 'input')} and ${words}`;
-  return region_inputs ? `${words} of ${plural_number(region_inputs, 'image')}` : words;
+  return region_inputs ? `${words} of ${plural_number(region_inputs, 'input')}` : words;
 };
 
 // What a version changed of the one before, from their Inputs: {added, removed: [{input}], changed: [{input, was}]}. `changed`:
@@ -655,8 +698,8 @@ export const changedRegionsQuery = (id, version, project) => queryOptions({
 // was before its annotation changed (`replaces`: these annotations' ids). `changed`: the version's changed regions (changedRegionsQuery)
 export const plan_adding = (members, ids, changed) => {
   const keys = new Set(members.map(key_of_member));
-  const facts = new Set(members.map(member => member?.region?.fact).filter(Boolean).map(String));
-  const stale = new Set((changed?.regions ?? []).map(({ region }) => String(region.fact)));
+  const annotations = new Set(members.map(member => member?.region?.annotation?.id).filter(Boolean).map(String));
+  const stale = new Set((changed?.regions ?? []).map(({ region }) => String(region.annotation.id)));
   const added = [], replaces = [];
   let already = 0;
   const seen = new Set();
@@ -664,8 +707,8 @@ export const plan_adding = (members, ids, changed) => {
     const key = key_of_member(member);
     if (seen.has(key)) continue;
     seen.add(key);
-    const fact = member?.region?.fact ? String(member.region.fact) : null;
-    if (fact && facts.has(fact) && (!keys.has(key) || stale.has(fact))) replaces.push(fact);
+    const annotation = member?.region?.annotation?.id ? String(member.region.annotation.id) : null;
+    if (annotation && annotations.has(annotation) && (!keys.has(key) || stale.has(annotation))) replaces.push(annotation);
     else if (keys.has(key)) already++;
     else added.push(member);
   }

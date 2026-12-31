@@ -529,6 +529,8 @@ UNAUTHENTICATED_ENDPOINTS = {
   ("ci_trust.py", "token_exchange"),
   # apps get or revoke tokens for the users who allowed them (backend/oauth.py): they authenticate with their secret
   ("oauth.py", "oauth_token"), ("oauth.py", "oauth_revoke"),
+  # it changes nothing: as open as an input's annotations (GET), it checks project.read
+  ("input_annotations.py", "find_annotations"),
   # users waiting for an admin say why they need access: it checks their pending session itself
   ("sign_in.py", "my_access_request"),
   # the CLI sends results, checked by ingest_access: anonymous unless ingest.auth is "token" (see "Known issues" in SECURITY.md)
@@ -1772,6 +1774,8 @@ PROJECT_CHECKS = {
   "manifest_output", "readable_output", "hidden_refusal",
   # who creates projects (backend/projects.py)
   "check_create",
+  # what POST /annotations/find answers (api/input_annotations.py): require_project_access on the request's project
+  "annotations_found",
   # a project's buckets (api/project_storage.py): project.access for a project's, admins for groups' and everyone's
   "scope_param",
   # people's pages (api/people.py): can('project.read') on each project of what they list, memoized
@@ -1786,7 +1790,7 @@ PROJECT_CHECKS = {
   "read_request",
   # exports made later, and those agents write (api/export_agents.py): read_request again, as who asked (export_jobs.plan_again)
   "plan_again",
-  "get_milestone", "get_collection", "get_fact_set", "get_fact", "editable_fact", "resolved", "managed_account", "check_read_access", "readable_file", "_video_path", "input_path", "github_workflow", "gitlab_project", "jenkins_trigger_access",
+  "get_milestone", "get_collection", "get_annotation_set", "get_annotation", "editable_annotation", "resolved", "managed_account", "check_read_access", "readable_file", "_video_path", "input_path", "github_workflow", "gitlab_project", "jenkins_trigger_access",
 }
 UNCHECKED_PROJECT_ROUTES = {
   # the first admin of a new server saves the recommended projects.* settings: no project yet, the setup token checks

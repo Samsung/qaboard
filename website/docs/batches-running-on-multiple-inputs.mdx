@@ -148,6 +148,77 @@ hard-cases:
 - From scripts: `for item in qaboard.collections.get("night/hard-cases@2"): item.path`, or
   `qa collections show night/hard-cases@2`.
 
+## Annotations in a batch {/* #annotations */}
+To score runs against what people [marked on their inputs](/docs/user-guide/annotations), say which annotations your code gets, by set and by label:
+
+```yaml title="qa/batches.yaml"
+street:
+  inputs: [street/*.jpg]
+  annotations:
+    sets: labels/road-users            # a name, a pattern like noise/*, or a list
+    labels: [cyclist, pedestrian]      # those with one of these
+```
+
+```python title="qa/main.py"
+def run(context):
+    found = detect(context.input_path)
+    truth = [a["region"] for a in context.annotations]    # [] when this input has none
+    return {"recall": recall(found, truth)}
+```
+
+- `annotations` doesn't choose which inputs run: one without any runs too, with an empty list.
+- `sets` is required: anyone can add a set to these inputs, and it would change your scores. `labels` is optional.
+- To count false alarms, don't filter by label: a pedestrian that your detector finds correctly looks like one when `annotations` only keeps cyclists.
+- Patterns like `noise/*` leave personal sets out: name yours in full to use it. Someone else who starts the batch then gets an error, unless you share it. In a script,
+  [`qaboard.annotations.find()`](/docs/data-lifecycle#regions) reads your personal sets too.
+- A set that was renamed still answers to its old name.
+- `qa batch` says when a set or a label has nothing on these inputs, e.g. for a typo, and when a set was archived. It stops on annotations of a kind it doesn't know, that a newer server can have: upgrade `qa` then.
+- Each annotation is a dictionary, with its `region`, `labels`, `set`, `description`, and the `attributes` a tool or a script gave it (`{"occluded": true}`): see [the context](/docs/running-your-code#useful-context-properties-reference).
+- `qa batch` asks for them once, when it starts: all its runs use the same, even if someone draws meanwhile.
+
+**A run per annotation.** With `one_run_per: annotation`, the batch makes a run for each, and none for inputs without any. `context.annotation` is the one the run is
+about, for you to [cut the input there](/docs/user-guide/annotations#run-on-regions). `context.annotations` still has all those of the input, e.g. to see what else is in the crop:
+
+```yaml title="qa/batches.yaml"
+street-crops:
+  inputs: [street/*.jpg]
+  annotations: {sets: labels/road-users}
+  one_run_per: annotation              # default: input
+```
+
+**When someone changes an annotation**, run the batch again: its runs replace those they had on this commit. With
+[`--action-on-existing skip`](/docs/using-the-qa-cli#dealing-with-existing-results), only those whose annotations changed run again.
+
+Until the reference runs again too, its runs were scored against other annotations. QA-Board doesn't compare their numbers, as the same code would give others: these runs are apart, in
+**Not the same annotations**, and averages and the [quality gate](/docs/quality-gate) leave them out and say how many. Run the reference's batch again to compare them. Only what can change a
+score counts: regions, labels in any order, and attributes, not descriptions, colors or which set they're in. For a run about a region, only the annotations that overlap it.
+
+It's the same when the batches ask for other `sets` or `labels`, or when only one of the two runs got annotations. Those runs say **Other annotations**, **Reference has no annotations** or
+**No annotations**. Running the same reference again doesn't help: its commit has to run with the same `annotations`.
+
+With a run per annotation, those about an annotation that was deleted or moved stay on the commit, and count: `qa batch` says which. It says too when you changed `sets` or `labels`, as
+the runs that had the old ones also stay. Use another [`--label`](/docs/using-the-qa-cli) to start afresh.
+
+### Keep the annotations of a date {/* #annotation-dates */}
+By default, a batch uses the annotations of now. Add a date to use those of then, whatever people change later:
+
+```yaml title="qa/batches.yaml"
+street:
+  inputs: [street/*.jpg]
+  annotations: {sets: labels/road-users@2027-09-01}
+```
+
+- **A date is all of that day**, in UTC. It has to be over: until then, its annotations can still change. For now, or between two changes, write a time: `labels/road-users@2027-09-01T14:05Z`.
+- **Each set has its own date**: `sets: [labels/road-users@2027-09-01, review/missed]`. A set named without a date is as it is now, even when a pattern next to it has one.
+- **A pattern leaves out the sets made since**: `noise/*@2027-09-01`. It keeps those renamed or archived since. But who sees a set is always as now: one that was made personal since is left out.
+- **To move to newer annotations**, change the date, and run the reference with it too: until then, their numbers aren't compared.
+- **To run old results again**, use their time: each run has it in `data.annotations_used.at`, in [the API](/docs/http-api).
+
+Dates suit a ground truth that people keep correcting: the gate doesn't move when they do, and you choose when it follows. To choose the regions that run one by one, save them as a [collection](#collections) instead, and pin its version.
+
+To try your code without a server, give the annotations yourself:
+`qa --annotations '[{"labels": ["car"], "region": {"type": "bbox", "x": 8, "y": 8, "w": 64, "h": 64}}]' run --input street/a.jpg` (or the path of a JSON file).
+
 ## Database and platform {/* #setting-a-custom-database */}
 A batch can set its own `database`, where its inputs are (a folder, or a [bucket](/docs/inputs-in-buckets) like
 `s3://team-datasets/camera`), and its `platform`, like the camera ISP's `bitexact` batch

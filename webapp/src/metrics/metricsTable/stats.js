@@ -2,7 +2,7 @@
 // Tables can have 5,000 runs and 30 metrics: each column's numbers are computed once for the same runs (column_stats).
 import { is_same_value, diff_cell, is_absolute } from "../../utils/compare";
 import { with_thousands } from "../../utils/numbers";
-import { compared_run } from "../../utils/runArea";
+import { compared_run } from "../../utils/annotationsChange";
 import { is_number } from "../../utils/types";
 
 

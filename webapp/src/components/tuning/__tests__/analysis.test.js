@@ -16,6 +16,15 @@ const grid = () => [1, 2, 3].flatMap(threshold => ['fast', 'slow'].flatMap(mode 
 ))));
 
 describe('analyze', () => {
+  it("counts the tests whose sets weren't scored against the same annotations", () => {
+    const scored = (input, threshold, digest) => run(input, { threshold }, { loss: threshold }, { data: digest ? { annotations_used: { version: 1, digest, count: 1 } } : {} });
+    const mixed = analyze([scored('a.jpg', 1, 'car'), scored('a.jpg', 2, 'van'), scored('b.jpg', 1, 'car'), scored('b.jpg', 2, 'car'), scored('c.jpg', 1, null), scored('c.jpg', 2, 'car')]);
+    expect(mixed.relabeled).toBe(2);
+    expect(insights(mixed, compare(mixed, 'loss', 'min')).find(i => i.kind === 'relabeled')).toMatchObject({ tests: 2 });
+    // each test has its own annotations: that's fine
+    expect(analyze([scored('a.jpg', 1, 'car'), scored('a.jpg', 2, 'car'), scored('b.jpg', 1, 'van'), scored('b.jpg', 2, 'van')]).relabeled).toBe(0);
+  });
+
   it('groups runs by the parameters that change, and averages each set over its tests', () => {
     const analysis = analyze([...grid(), run('c.jpg', { threshold: 1, mode: 'fast' }, { loss: 100 }, { is_failed: true })]);
     expect(analysis.parameters.map(p => [p.name, p.type, p.values])).toEqual([
@@ -81,7 +90,7 @@ describe('analyze', () => {
     expect(Object.values(with_roi.names)).toContain('a.jpg · base · [5,5,10,10]');
     // even on a single image
     expect(analyze([run('a.jpg', { crop: { x: 0 } }, {}), run('a.jpg', { crop: { x: 9 } }, {})]).inputs).toEqual([{ name: 'crop.x', reason: 'region' }]);
-    // a collection's crops: `qa batch` gives each run its region (RunContext.input_region)
+    // a collection's crops: `qa batch` gives each run its region (RunContext.annotation)
     expect(analyze([run('a.jpg', { input_region: { x: 0, y: 0, w: 5, h: 5 } }, {}), run('a.jpg', { input_region: { x: 9, y: 0, w: 5, h: 5 } }, {})]).inputs).toEqual([{ name: 'input_region.x', reason: 'region' }]);
     const crop = (x, labels, threshold) => ({ ...run('a.jpg', { input_region: { x, y: 0, w: 5, h: 5 }, threshold }, {}), extra_parameters: { input_region: { x, y: 0, w: 5, h: 5 }, threshold }, data: { annotations: [{ id: `${x}`, labels }] } });
     expect(Object.values(analyze([crop(0, ['sky'], 1), crop(9, [], 1), crop(0, ['sky'], 2), crop(9, [], 2)]).names)).toEqual(['a.jpg · sky · base', 'a.jpg · 5×5 at (9, 0) · base']);

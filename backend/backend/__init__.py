@@ -76,7 +76,7 @@ import backend.api.agents
 import backend.api.project_secrets
 import backend.api.export_agents
 import backend.api.collections
-import backend.api.input_facts
+import backend.api.input_annotations
 import backend.api.auth
 import backend.api.tokens
 import backend.api.oauth

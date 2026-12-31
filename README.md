@@ -30,7 +30,7 @@ performance, test suites and LLM agents: anything whose quality you measure.
 
 <p align="center">
   <a href="https://samsung.github.io/qaboard">
-    <img src="https://samsung.github.io/qaboard/media/shots/landing/hero/ed57d39dfbc199c0.webp" width="820"
+    <img src="https://samsung.github.io/qaboard/media/shots/landing/hero/4c2d0214d11081e5.webp" width="820"
       alt="The Metrics diff of a new denoiser, PSNR up and edge overshoot up, above its image and the reference's with their difference between them.">
   </a>
 </p>

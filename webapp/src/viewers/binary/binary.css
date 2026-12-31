@@ -1,0 +1,181 @@
+/* The viewer of binary files (BinaryReport.jsx). Colors follow the theme: the page's variables, else Blueprint's. */
+.qa-binary {
+  --binary-first: #2d72d2;
+  --binary-second: #9752fe;
+  --binary-first-text: #215db0;
+  --binary-second-text: #6b26d9;
+  --binary-difference: #cd4246;
+  --binary-text: var(--qa-text, #1c2127);
+  --binary-muted: var(--qa-text-muted, #5f6b7c);
+  --binary-border: var(--qa-border, #d3d8de);
+  --binary-surface: var(--qa-surface, #ffffff);
+  --binary-hover: var(--qa-hover, rgba(143, 153, 168, 0.15));
+  --binary-differs: rgba(205, 66, 70, 0.2);
+  --binary-range: rgba(251, 179, 96, 0.45);
+  --binary-wrong: #ac2f33;
+  --binary-added: #1c6e42;
+  --binary-low: #1c6e42;
+  --binary-letters: #215db0;
+  --binary-high: #935610;
+  --binary-zero: #8f99a8;
+  font-size: 13px;
+  color: var(--binary-text);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.bp6-dark .qa-binary {
+  --binary-first: #4c90f0;
+  --binary-second: #bd6bbd;
+  --binary-first-text: #8abbff;
+  --binary-second-text: #d69fd6;
+  --binary-difference: #fa999c;
+  --binary-text: var(--qa-text, #f6f7f9);
+  --binary-muted: var(--qa-text-muted, #abb3bf);
+  --binary-border: var(--qa-border, #404854);
+  --binary-surface: var(--qa-surface, #252a31);
+  --binary-differs: rgba(250, 153, 156, 0.28);
+  --binary-range: rgba(200, 118, 25, 0.5);
+  --binary-wrong: #ffa1a4;
+  --binary-added: #72ca9b;
+  --binary-low: #72ca9b;
+  --binary-letters: #8abbff;
+  --binary-high: #fbb360;
+  --binary-zero: #738091;
+}
+.qa-binary code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+.qa-binary ul { margin: 4px 0; padding-left: 18px; }
+.qa-binary figure { margin: 0; min-width: 0; }
+.qa-binary figcaption { font-weight: 600; margin-bottom: 4px; }
+
+.qa-binary-lens, .qa-binary-hex, .qa-binary-inside { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.qa-binary-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.qa-binary-tight { gap: 4px; flex-wrap: nowrap; }
+.qa-binary-push { margin-left: auto; }
+.qa-binary-columns { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-start; }
+.qa-binary-muted { color: var(--binary-muted); }
+.qa-binary-wrong { color: var(--binary-wrong); }
+.qa-binary-empty { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; padding: 20px; color: var(--binary-muted); text-align: center; }
+
+.qa-binary-toolbar { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; border-bottom: 1px solid var(--binary-border); }
+.qa-binary-tabs { display: flex; flex-wrap: wrap; }
+.qa-binary-tab {
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.qa-binary-tab:hover { background: var(--binary-hover); }
+.qa-binary-tab[aria-selected="true"] { border-bottom-color: var(--binary-first); font-weight: 600; }
+.qa-binary-reading { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-left: auto; }
+.qa-binary-progress { width: 120px; }
+
+.qa-binary-input, .qa-binary-select {
+  padding: 3px 6px;
+  border: 1px solid var(--binary-border);
+  border-radius: 3px;
+  background: var(--binary-surface);
+  color: inherit;
+  font: inherit;
+  max-width: 100%;
+}
+.qa-binary-input { font-variant-numeric: tabular-nums; }
+.qa-binary-input:is(textarea) { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; resize: both; }
+.qa-binary-search { flex: 0 1 330px; min-width: 140px; }
+.qa-binary-input-wrong { border-color: var(--binary-wrong); }
+.qa-binary-field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.qa-binary-choice { display: inline-flex; flex-wrap: wrap; }
+.qa-binary-link { padding: 0; border: 0; background: none; color: var(--binary-first-text); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+.qa-binary-link:hover { text-decoration: underline; }
+
+.qa-binary-side { display: inline-flex; align-items: center; gap: 5px; }
+.qa-binary-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.qa-binary-mark { font-size: 12px; font-weight: 600; }
+.qa-binary-added { color: var(--binary-added); }
+.qa-binary-removed { color: var(--binary-wrong); }
+.qa-binary-changed { color: var(--binary-high); }
+
+/* What changed */
+.qa-binary-verdict { padding: 6px 10px; border: 1px solid var(--binary-border); border-radius: 4px; background: var(--binary-hover); }
+.qa-binary-verdict-same strong { color: var(--binary-added); }
+.qa-binary-verdict-changed strong { color: var(--binary-wrong); }
+.qa-binary-verdict-small strong { color: var(--binary-high); }
+
+/* What it may be */
+.qa-binary-guesses { display: flex; flex-wrap: wrap; gap: 10px; }
+.qa-binary-guess { display: flex; gap: 10px; padding: 8px 10px; border: 1px solid var(--binary-border); border-radius: 4px; flex: 1 1 320px; max-width: 560px; }
+.qa-binary-guess ul { color: var(--binary-muted); }
+.qa-binary-preview canvas { display: block; max-width: 160px; border-radius: 2px; }
+.qa-binary-sure { padding: 0 6px; border-radius: 8px; border: 1px solid var(--binary-border); font-size: 12px; color: var(--binary-muted); }
+.qa-binary-sure-likely { color: var(--binary-added); border-color: currentColor; }
+.qa-binary-shares { display: inline-flex; width: 180px; height: 10px; border-radius: 2px; overflow: hidden; }
+.qa-binary-share-zero { background: var(--binary-zero); }
+.qa-binary-share-low { background: var(--binary-low); }
+.qa-binary-share-text { background: var(--binary-first); }
+.qa-binary-share-high { background: var(--binary-high); }
+.qa-binary-share-ff { background: var(--binary-text); }
+
+/* The map in a strip */
+.qa-binary-strip-canvas { position: relative; cursor: crosshair; touch-action: none; }
+.qa-binary-strip-canvas canvas { display: block; }
+.qa-binary-strip-cursor { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--binary-text); pointer-events: none; }
+.qa-binary-strip-view { position: absolute; top: 0; bottom: 0; border: 1px solid var(--binary-text); opacity: 0.6; pointer-events: none; }
+.qa-binary-strip-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; min-height: 19px; margin-top: 3px; font-size: 12px; }
+.qa-binary-strip-legend > span { display: inline-flex; align-items: center; gap: 4px; white-space: pre-wrap; }
+.qa-binary-strip-legend i { width: 9px; height: 9px; border: 1px solid var(--binary-border); }
+.qa-binary-map { cursor: crosshair; }
+
+/* Bytes */
+.qa-binary-hex-main { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.qa-binary-hex-rows { position: relative; overflow: auto; flex: 1 1 560px; min-width: 0; border: 1px solid var(--binary-border); border-radius: 3px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+.qa-binary-hex-page { position: absolute; left: 0; min-width: 100%; }
+.qa-binary-hex-row { display: flex; gap: 24px; padding: 0 8px; align-items: center; white-space: pre; width: max-content; min-width: 100%; box-sizing: border-box; }
+.qa-binary-hex-added .qa-binary-bytes[data-side="first"] { background: color-mix(in srgb, var(--binary-added) 14%, transparent); }
+.qa-binary-hex-removed .qa-binary-bytes[data-side="second"] { background: color-mix(in srgb, var(--binary-wrong) 14%, transparent); }
+.qa-binary-bytes { display: inline-flex; gap: 12px; user-select: none; cursor: default; }
+.qa-binary-address { color: var(--binary-muted); }
+.qa-binary-byte { padding: 1px 0; margin-right: 0.45em; }
+.qa-binary-gap { margin-left: 0.6em; }
+.qa-binary-zero { color: var(--binary-zero); }
+.qa-binary-low { color: var(--binary-low); }
+.qa-binary-text { color: var(--binary-letters); }
+.qa-binary-high { color: var(--binary-high); }
+.qa-binary-ff { color: var(--binary-text); font-weight: 600; }
+.qa-binary-in-range { background: var(--binary-range); }
+.qa-binary-differs { background: var(--binary-differs); font-weight: 700; }
+.qa-binary-here { outline: 2px solid var(--binary-first); outline-offset: -1px; }
+.qa-binary-inspector { flex: 0 0 auto; min-width: 220px; }
+.qa-binary-inspector table { border-collapse: collapse; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.qa-binary-inspector th { text-align: left; font-weight: 400; color: var(--binary-muted); padding: 1px 10px 1px 0; }
+.qa-binary-inspector thead th { color: inherit; }
+.qa-binary-inspector td { padding: 1px 10px 1px 0; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+
+/* Tables */
+.qa-binary-scroll { max-height: 560px; overflow: auto; }
+.qa-binary-table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.qa-binary-table th { text-align: left; font-weight: 500; }
+.qa-binary-table th, .qa-binary-table td { padding: 3px 12px 3px 0; border-bottom: 1px solid var(--binary-border); vertical-align: top; }
+.qa-binary-table tbody th { color: var(--binary-muted); }
+.qa-binary-row-differs, .qa-binary-table .qa-binary-row-differs td { font-weight: 600; }
+.qa-binary-row-differs:is(td) { background: var(--binary-differs); }
+.qa-binary-was { color: var(--binary-muted); font-weight: 400; text-decoration: line-through; }
+.qa-binary-records th, .qa-binary-records td { white-space: nowrap; padding: 2px 8px; }
+.qa-binary-records thead { position: sticky; top: 0; background: var(--binary-surface); }
+.qa-binary-strings code { white-space: pre-wrap; word-break: break-word; }
+.qa-binary-text-removed code { text-decoration: line-through; }
+.qa-binary-tree .qa-binary-same { color: var(--binary-muted); }
+.qa-binary-value, .qa-binary-name { word-break: break-word; }
+.qa-binary-facts { display: flex; flex-direction: column; gap: 4px; }
+.qa-binary-plot { display: block; border: 1px solid var(--binary-border); border-radius: 3px; }
+.qa-binary-plot text { font-size: 11px; fill: var(--binary-muted); }
+.qa-binary-plot-button { padding: 0; border: 0; background: none; cursor: crosshair; display: block; }
+.qa-binary-image-header { min-height: 26px; }
+.qa-binary-readout { font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) {
+  .qa-binary-tab { padding: 10px 12px; }
+}

@@ -65,6 +65,22 @@ describe('TableCompare', () => {
     expect(row_b).toHaveTextContent('failed');
   });
 
+  it("says when the reference run got other annotations, and doesn't compare their scores", () => {
+    const used = label => ({ data: { annotations: [{ id: 'a', labels: [label] }], annotations_used: { version: 1, digest: label, count: 1 } } });
+    const { new_batch, ref_batch } = photos();
+    const batches = (now, then) => ({
+      new_batch: { ...new_batch, outputs: { 1: { ...new_batch.outputs[1], ...used(now) } } }, ref_batch: { outputs: { 2: { ...ref_batch.outputs[2], ...used(then) } } },
+    });
+    for (const Table of [TableCompare, TableKpi]) {
+      renderWithProviders(<Table {...batches('van', 'car')} metrics={['psnr']} available_metrics={kpi_metrics}/>);
+      expect(screen.getByText('Annotations changed')).toBeInTheDocument();
+      cleanup();
+      renderWithProviders(<Table {...batches('van', 'van')} metrics={['psnr']} available_metrics={kpi_metrics}/>);
+      expect(screen.queryByText('Annotations changed')).not.toBeInTheDocument();
+      cleanup();
+    }
+  });
+
   it('shows small changes with enough precision, and colors them', () => {
     const { new_batch, ref_batch } = photos();
     renderWithProviders(<TableCompare new_batch={new_batch} ref_batch={{ outputs: { 2: { ...ref_batch.outputs[2], metrics: { psnr: 26.8 } } } }} metrics={['psnr']} available_metrics={kpi_metrics}/>);
@@ -415,6 +431,24 @@ describe('MetricsSummary', () => {
     // values that aren't all above 0
     summary({ aggregation: 'geomean', new_batch: batch([run('a', 0, { reference_id: 'r1' })]) });
     expect(cells()).toEqual(['–', '', '4']);
+  });
+
+  it("says once which runs aren't compared, as their annotations changed", () => {
+    const used = label => ({ data: { annotations: [{ id: 'a', labels: [label] }], annotations_used: { version: 1, digest: label, count: 1 } } });
+    const runs = (...outputs) => ({ used_metrics: new Set(['loss']), outputs: Object.fromEntries(outputs.map(r => [r.id, r])), filtered: { outputs: outputs.map(r => r.id) } });
+    const now = runs(output('a', { loss: 1 }, { reference_id: 'r1' }), output('b', { loss: 50 }, { reference_id: 'r2', ...used('van') }));
+    const then = runs(output('r1', { loss: 2 }), output('r2', { loss: 10 }, used('car')));
+    const averages = () => [...screen.getAllByRole('row')[1].querySelectorAll('td')].slice(0, 3).map(td => td.textContent);
+    const summary = props => renderWithProviders(<MetricsSummary metrics={{ available_metrics, summary_metrics: ['loss'] }} new_batch={now} ref_batch={then} onCountsAll={() => {}} {...props}/>);
+    const { unmount } = summary();
+    expect(averages()).toEqual(['1', '-50%', '2']);
+    expect(screen.getByText('1 run not compared: other annotations')).toBeInTheDocument();
+    expect(screen.queryByText(/left out/)).toBeNull();
+    expect(screen.getByRole('radio', { name: 'All runs' })).toBeInTheDocument();
+    unmount();
+    summary({ counts_all: true });
+    expect(screen.queryByText(/not compared/)).toBeNull();
+    expect(screen.getByText(/^Includes 2 runs without a match/)).toBeInTheDocument();
   });
 
   it("says which of the reference's runs it leaves out, and can count them", () => {

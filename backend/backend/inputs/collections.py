@@ -12,6 +12,7 @@ from typing import Optional, Tuple, List, NamedTuple, Iterable, Dict
 from urllib.parse import quote, urlencode
 
 import yaml
+from qaboard.matching import MAX_TIME
 
 from ..access.policy import prefixes, is_valid_project_id
 from .metadata_sync import numeric_sql
@@ -64,7 +65,7 @@ def normalize_name(name) -> str:
   if len(normalized) > MAX_NAME:
     raise CollectionError(f"The name is too long (at most {MAX_NAME} characters)", reason='invalid_name')
   for part in segments:
-    if not NAME_SEGMENT.match(part) or part in ('.', '..'):
+    if not NAME_SEGMENT.fullmatch(part) or part in ('.', '..'):
       raise CollectionError(
         f"Invalid name: \"{part}\". Use letters, digits, spaces, dots, dashes and underscores, with / for groups.",
         reason='invalid_name')
@@ -85,65 +86,119 @@ def clean_text(value, max_length: int, name: str) -> str:
 # A member of a version: an input's integer id, and the region of it the member is about (a crop), or None
 Member = Tuple[int, Optional[dict]]
 
-# A region's keys: `type` (`bbox`, the only one for now, like facts': facts.REGION_TYPES), x, y, w, h in the input's pixels (as shown: EXIF orientation applied), the input's size they're in,
-# and the box it came from (`fact`: a fact's id, sent as an integer or public id, stored as its public id once the API
-# checked that the user sees it: api/collections.py check_regions).
-# `annotation` ({labels, description, color, set, project, version}): the box as it was when the member was saved. Only the server writes it, versions
-# are frozen: clients that send members back send it too, it's ignored
+# A region's keys: `type` (`bbox` or `interval`, like annotations': annotations.REGION_TYPES), x, y, w, h in the input's pixels (as shown: EXIF orientation applied), the input's size they're in,
+# an interval's start and end in seconds (its box is optional), and `annotation`, the box it came from: {id, labels, description, color, attributes, set, project, version},
+# as it was when the member was saved. Clients send its `id` (integer or public). The server writes the rest once it checked that the user sees it
+# (api/collections.py check_regions). Versions are frozen: clients that send members back send it all, only its id is read
 REGION_COORDINATES = ('x', 'y', 'w', 'h')
-REGION_KEYS = ('type', *REGION_COORDINATES, 'image_width', 'image_height', 'fact')
-SAVED_WITH_REGION = 'annotation'
+REGION_TIMES = ('start', 'end')
+REGION_KEYS = {
+  'bbox': ('type', *REGION_COORDINATES, 'image_width', 'image_height', 'annotation'),
+  'interval': ('type', *REGION_TIMES, *REGION_COORDINATES, 'image_width', 'image_height', 'annotation'),
+}
 MAX_COORDINATE = 1_000_000
+
+
+def clean_times(value: dict, current: Optional[dict] = None, where: str = '', error=CollectionError) -> dict:
+  """An interval's {start, end}, in seconds, 0 <= start < end, kept to the microsecond: those sent, else those of `current`"""
+  times = {}
+  for key in REGION_TIMES:
+    item = value.get(key)
+    if item is None:
+      if current is None:
+        raise error(f"`{where}{key}` is required: an interval has a start and an end, in seconds from the start of the file", reason='invalid_region')
+      item = current[key]
+    # not NaN either: it's between no numbers
+    if isinstance(item, bool) or not isinstance(item, (int, float)) or not 0 <= item <= MAX_TIME:
+      raise error(f"`{where}{key}` must be a number of seconds from 0 to {MAX_TIME:,}", reason='invalid_region')
+    # always floats (+ 0.0: not -0.0 either): the same interval is always written the same way
+    times[key] = round(float(item), 6) + 0.0
+  if times['start'] >= times['end']:
+    raise error(f"`{where}end` must be after `{where}start`: {times['start']:g} to {times['end']:g} s is empty", reason='invalid_region')
+  return times
+
+
+def clean_pixels(item, key: str, where: str = '', error=CollectionError):
+  """
+  x, y, w or h: a number of pixels, w and h > 0, kept to 1/100th: boxes of datasets (COCO...) and of models aren't on whole pixels.
+  Always written the same way: 12, never 12.0
+  """
+  # not NaN either: it's between no numbers
+  if isinstance(item, bool) or not isinstance(item, (int, float)) or not 0 <= item <= MAX_COORDINATE:
+    raise error(f"`{where}{key}` must be a number of the input's pixels from 0 to {MAX_COORDINATE:,}", reason='invalid_region')
+  pixels: float = round(float(item), 2)
+  if key in ('w', 'h') and not pixels:
+    raise error(f"`{where}{key}` must be more than 0", reason='invalid_region')
+  return int(pixels) if pixels == int(pixels) else pixels
+
+
+def goes_out(region: dict, width: float, height: float) -> bool:
+  """Whether a box goes out of an image of this size. Each number is rounded: their sum can be 1/100th more"""
+  return round(region['x'] + region['w'] - width, 2) > 0.01 or round(region['y'] + region['h'] - height, 2) > 0.01
 
 
 def clean_region(value, where: str = 'region') -> Optional[dict]:
   """
-  A member's region: {x, y, w, h} (integers, w, h > 0) and optionally image_width, image_height (both: x + w and
-  y + h within them), fact (an id: the box it came from). None for none. Raises CollectionError.
+  A member's region: {x, y, w, h} (w, h > 0) and optionally image_width, image_height (both: x + w and
+  y + h within them), or an interval's {start, end}, whose box is optional; and annotation ({id}: the box it came from).
+  None for none. Raises CollectionError.
   """
   from ..public_ids import parse_ref
   if value is None:
     return None
   if not isinstance(value, dict):
-    raise CollectionError(f"`{where}` must be {{x, y, w, h}} in the input's pixels", reason='invalid_region')
-  from .facts import REGION_TYPES
+    raise CollectionError(f"`{where}` must be {{x, y, w, h}} in the input's pixels, or an interval's {{type, start, end}} in seconds", reason='invalid_region')
+  from .annotations import REGION_TYPES
   kind = value.get('type') or 'bbox'
   if kind not in REGION_TYPES:
     raise CollectionError(f"`{where}.type` is one of: {', '.join(REGION_TYPES)}", reason='unknown_region_type')
-  unknown = [str(k) for k in value if k not in REGION_KEYS and not (k == SAVED_WITH_REGION and isinstance(value[k], dict))]
+  keys = REGION_KEYS[kind]
+  unknown = [str(k) for k in value if k not in keys]
   if unknown:
-    raise CollectionError(f"`{where}` has unknown keys: {', '.join(unknown[:5])}. It has {', '.join(REGION_KEYS)}", reason='invalid_region')
+    raise CollectionError(f"`{where}` has unknown keys: {', '.join(unknown[:5])}. A region of type {kind} has {', '.join(keys)}", reason='invalid_region')
   region: dict = {'type': kind}
-  for key in (*REGION_COORDINATES, 'image_width', 'image_height'):
+  if kind == 'interval':
+    region.update(clean_times(value, where=f"{where}."))
+  has_box = kind == 'bbox' or any(value.get(key) is not None for key in REGION_COORDINATES)
+  # (without a box there's no size to say)
+  for key in (*REGION_COORDINATES, 'image_width', 'image_height') if has_box else ():
     item = value.get(key)
     if item is None:
       if key in REGION_COORDINATES:
-        raise CollectionError(f"`{where}.{key}` is required: x, y, w, h in the input's pixels", reason='invalid_region')
+        raise CollectionError(f"`{where}.{key}` is required: x, y, w, h in the input's pixels{', or none of them for the whole picture' if kind == 'interval' else ''}", reason='invalid_region')
+      continue
+    if key in REGION_COORDINATES:
+      region[key] = clean_pixels(item, key, f"{where}.")
       continue
     if isinstance(item, float) and item.is_integer():
       item = int(item)
-    minimum = 0 if key in ('x', 'y') else 1
-    if isinstance(item, bool) or not isinstance(item, int) or not minimum <= item <= MAX_COORDINATE:
-      raise CollectionError(f"`{where}.{key}` must be an integer from {minimum} to {MAX_COORDINATE:,}", reason='invalid_region')
+    if isinstance(item, bool) or not isinstance(item, int) or not 1 <= item <= MAX_COORDINATE:
+      raise CollectionError(f"`{where}.{key}` must be an integer from 1 to {MAX_COORDINATE:,}", reason='invalid_region')
     region[key] = item
   if ('image_width' in region) != ('image_height' in region):
     raise CollectionError(f"`{where}`: send both image_width and image_height, or neither", reason='invalid_region')
-  if 'image_width' in region and (region['x'] + region['w'] > region['image_width'] or region['y'] + region['h'] > region['image_height']):
+  if 'image_width' in region and goes_out(region, region['image_width'], region['image_height']):
     raise CollectionError(f"`{where}` goes out of the image ({region['image_width']}x{region['image_height']})", reason='invalid_region')
-  if value.get('fact') is not None:
-    parsed = parse_ref(value['fact']) if not isinstance(value['fact'], bool) else None
+  if value.get('annotation') is not None:
+    ref = value['annotation'].get('id') if isinstance(value['annotation'], dict) else None
+    parsed = parse_ref(ref) if ref is not None and not isinstance(ref, bool) else None
     if parsed is None:
-      raise CollectionError(f"`{where}.fact` must be an id", reason='invalid_region')
-    region['fact'] = parsed[1]
+      raise CollectionError(f"`{where}.annotation` must be {{id}}, an annotation's", reason='invalid_region')
+    region['annotation'] = {'id': parsed[1]}
   return region
+
+
+def annotation_id(region: Optional[dict]):
+  """The id of the annotation a region came from, None when it came from none"""
+  return ((region or {}).get('annotation') or {}).get('id')
 
 
 def region_key(region: Optional[dict]) -> Optional[tuple]:
   """
-  What makes two regions of an input the same member: x, y, w, h (the web app's member_key in src/inputs/api.js), not
-  where they came from nor the size they were sent with
+  What makes two regions of an input the same member: x, y, w, h, and start, end for intervals (the web app's member_key in
+  src/inputs/api.js), not where they came from nor the size they were sent with
   """
-  return None if region is None else tuple(region.get(k) for k in REGION_COORDINATES)
+  return None if region is None else tuple(region.get(k) for k in (*REGION_COORDINATES, *REGION_TIMES))
 
 
 def clean_members(value) -> List[Member]:
@@ -263,7 +318,7 @@ def clean_version(value, name: str = 'version') -> Optional[int]:
 
 
 def clean_project(value) -> str:
-  if not isinstance(value, str) or not value.strip('/') or not is_valid_project_id(value):
+  if not isinstance(value, str) or not value.isprintable() or not value.strip('/') or not is_valid_project_id(value):
     raise CollectionError("Which project? Send ?project=group/repo", reason='invalid_project')
   return value.strip('/')
 

@@ -2,7 +2,7 @@
 id: other-viewers
 title: Plots, flame graphs, 3D and more
 sidebar_label: Plots, 3D and more
-description: "Compare plots, CSV files, training curves, flame graphs, test reports, benchmarks, LLM transcripts, text, HTML reports, point clouds, trajectories, fields of numbers, 3D volumes and robotics recordings with the reference's in the web app."
+description: "Compare plots, CSV files, training curves, flame graphs, test reports, benchmarks, LLM transcripts, text, HTML reports, point clouds, trajectories, fields of numbers, 3D volumes, robotics recordings and binary files with the reference's in the web app."
 ---
 Runs show more than images and videos: plots, CPU profiles, conversations with LLMs, the reports your code writes, 3D maps and
 trajectories. Each viewer puts the reference's result next to the new one, or over it, so you see what the change did.
@@ -26,6 +26,7 @@ trajectories. Each viewer puts the reference's result next to the new one, or ov
 | 3D volumes: CT, MRI and ultrasound scans, microscopy stacks, cryo-EM maps, with their segmentations | [Volumes](#volumes): the slices through a point, next to the reference's at the same point |
 | Robotics recordings: MCAP files with ROS 2 or Foxglove messages, Rerun's *.rrd* | [Recordings](#recordings), replayed in the Rerun viewer next to the reference's, at the same time |
 | What happened during a run and when: a robot's collisions, its planner's errors, timeouts | [Events](#events): what is new and what is gone, by time |
+| Binary files: matrices dumped by C code, arrays of structs, firmware, model weights | [Binary files](#binary-files): what they may be, what changed in a sentence, and the values as images, tables or bytes |
 | Many files per run: an ISP's stages, the frames of a sequence, the images of a test set | [A slider](#pipeline-stages-and-frames) that picks the file every card shows |
 | Images and videos | The [image viewer](/docs/user-guide/image-viewer) and the [video viewer](/docs/user-guide/video-viewer) |
 
@@ -199,6 +200,9 @@ the same time axis.
   shows. Your browser remembers it.
 - **Loop a moment**: drag on a track to select it. When your project named the moments to listen to, they are buttons
   above the tracks: click one, or go from one to the next with <kbd>[</kbd> and <kbd>]</kbd>.
+- **What people marked** on the run's input: the regions the run used are on a track under the waveforms. Point at one to read
+  it. **Annotations** in the toolbar, with their number, shows the others too, on all your runs' sounds and videos, until you turn it off. Mark yours
+  [on the Inputs page](/docs/user-guide/annotations#time).
 - **Send what you hear**: the page's link keeps the view, the difference and the last moment you selected. The view and the
   difference are the same for all the sounds of the page.
 
@@ -498,6 +502,34 @@ page when it has a chance: it may be slow or stop, or show only the recording's 
 The viewer downloads once, the first time a recording shows on screen (19 MB). It needs WebGL 2 or WebGPU. Integrators: see
 [Robotics recordings](/docs/viewers#recordings) for the layout, the coordinate frame and what fits in a browser, and [how to count the
 errors of a robot's log](/docs/robot-recordings).
+
+## Binary files {/* #binary-files */}
+Files that no other viewer reads, like *depth.bin*, open too. QA-Board says **what the file may be** and why it thinks so, then **what changed**
+since the reference, in a sentence: *Only the field hits changed, of 6*, *22 bytes were added at 0x9C40, the rest is the same*,
+*The same 16-bit numbers in the other byte order*.
+
+A matrix of numbers opens as an image, in the [image viewer](/docs/user-guide/image-viewer): side by side, wipe, difference, zoom.
+Each tab is another way to look at the same bytes:
+
+| To... | Open |
+|---|---|
+| Know what the file is, what changed, and how random its bytes are | **Overview** |
+| See a matrix, with the values under the mouse | **Image** |
+| Read bytes, and jump from change to change with **Previous** and **Next** | **Bytes**. Search a text, `DE AD ?? EF`, or a number like `float32 1.5` |
+| Compare the values: lowest, highest, mean, largest difference, PSNR | **Numbers** |
+| Read an array of C structs as a table | **Records**. Paste the struct from your code: fields that changed are marked |
+| Find a version, a path or an error message, added or removed | **Texts** |
+| See what's in an archive, a program or a model, and which entries changed | **Structure** |
+| Spot zones in the file: zeros, text, compressed data, a header | **Map**, or the strip above the other tabs. Click to see the bytes |
+
+- **If the image is slanted, the width is wrong**: change it with **−** and **+** until it's straight, or type what your code writes, like
+  `uint16 640x480 +32` (32 is a header's size, in bytes). The page's link keeps it: send it to someone else, or give it to the person who
+  configures your project, so that the file opens right for everyone.
+- **Bytes added or removed don't make the rest look different**: both files are aligned first.
+- **Large files aren't downloaded whole.** Above 8 MB, QA-Board reads parts of the file, says how much, and what it says is about those parts.
+  **Read the whole file** gets the rest, up to 512 MB. Above, you still see the bytes and the images you go to.
+
+Integrators: see [Binary files](/docs/viewers#binary-files) to say what your files are.
 
 ## Step through pipeline stages and frames {/* #pipeline-stages-and-frames */}
 Some visualizations have several files per run: one per stage of a camera pipeline, per frame of a sequence, per image

@@ -201,11 +201,15 @@ describe('TuningForm', () => {
     expect(await screen.findByText('Start 4 runs')).toBeEnabled();
 
     act(() => usePrefsStore.getState().updateTuning('proj', { selected_group: 'smoke' }));
-    expect(await screen.findByText('Counting the runs…')).toBeInTheDocument();
+    // at once, not only when we ask for its tests, once people stop choosing
+    expect(answer_smoke).toBe(undefined);
+    expect(screen.getByText('Counting the runs…')).toBeInTheDocument();
     expect(screen.getByText('Counting the tests…')).toBeInTheDocument();
     expect(screen.getByTestId('tuning-start')).toHaveTextContent('Start runs');
     expect(screen.getByTestId('tuning-start')).toBeDisabled();
 
+    await waitFor(() => expect(answer_smoke).toBeDefined());
+    expect(screen.getByTestId('tuning-start')).toBeDisabled();
     await act(async () => answer_smoke(new Response(JSON.stringify({ tests: [{ input_path: 'a.jpg', configurations: ['base'] }] }), { headers: { 'Content-Type': 'application/json' } })));
     expect(await screen.findByText('Start 2 runs')).toBeEnabled();
   });
@@ -336,6 +340,22 @@ describe('TuningForm', () => {
     afterEach(() => {
       vi.useRealTimers();
       vi.restoreAllMocks();
+    });
+
+    it('counts every value on every test, also of parameters only some tests have', async () => {
+      usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp', selected_group: 'night_tests', parameter_search: '{"sigma": [10, 30]}' });
+      vi.spyOn(globalThis, 'fetch').mockImplementation(url => url.startsWith('/api/v1/tests/group?')
+        ? json({ tests: [{ input_path: 'a.jpg', configurations: ['day'] }, { input_path: 'a.jpg', configurations: ['night'] }] })
+        : json({ version: 1, available: true, warnings: [], configurations: [
+          { configs: ['day'], tests: 1, params: [{ key: 'gain', type: 'Real', value: 1 }] },
+          { configs: ['night'], tests: 1, params: [{ key: 'gain', type: 'Real', value: 1 }, { key: 'sigma', type: 'Real', value: 20 }] },
+        ] }));
+      renderWithProviders(
+        <TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>,
+        { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} },
+      );
+      expect(await screen.findByTestId('parameters-partial', {}, { timeout: 3000 })).toHaveTextContent('Only in 1 test of 2 (night)');
+      expect(screen.getByText('Start 4 runs')).toBeInTheDocument();
     });
 
     it('asks the project for its parameters once people stop choosing batches', async () => {
@@ -477,6 +497,36 @@ describe('TuningForm', () => {
       await waitFor(() => expect(screen.getByTestId('tuning-params-status')).toHaveTextContent("This server doesn't run projects' code"));
     });
 
+    it('describes the parameters again after a structural value the project fails on', async () => {
+      const version = { key: 'denoise.__Version__', type: 'Categorical', value: '1.1.0', categories: ['1.1.0', '1.2.0'], structural: true };
+      const answer = { version: 1, available: true, warnings: [], configurations: [{ configs: ['base.yaml'], tests: 1, params: [version] }] };
+      usePrefsStore.getState().updateTuning('proj', {
+        experiment_name: 'exp', selected_group: 'nightly', values_mode: 'text', parameter_search: '{"denoise.__Version__": ["1.2.0"]}',
+      });
+      let fails = true;
+      const fetch = described_by((url, init) => fails && JSON.parse(init.body).changes['denoise.__Version__']
+        ? json({ error: 'KeyError: 1.2.0' }, 400) : json(answer));
+      render_form();
+      const status = () => screen.getByTestId('tuning-params-status');
+      await waitFor(() => expect(status()).toHaveTextContent('KeyError: 1.2.0'));
+      expect(params_calls(fetch)).toHaveLength(2);
+
+      // another value: from the answer we had, without asking the question that failed again
+      fireEvent.change(screen.getByTestId('editor-tuning-set'), { target: { value: '{"denoise.__Version__": ["1.1.0", "1.2.0"]}' } });
+      await waitFor(() => expect(screen.getByTestId('tuning-params-count')).toHaveTextContent('1 parameter'));
+      expect(params_calls(fetch)).toHaveLength(2);
+
+      // the same values, once the project is fixed
+      fireEvent.change(screen.getByTestId('editor-tuning-set'), { target: { value: '{"denoise.__Version__": ["1.2.0"]}' } });
+      await waitFor(() => expect(status()).toHaveTextContent('KeyError: 1.2.0'));
+      fails = false;
+      const asked = params_calls(fetch).length;
+      fireEvent.click(within(status()).getByText('Try again'));
+      await waitFor(() => expect(screen.getByTestId('tuning-params-count')).toHaveTextContent('1 parameter'));
+      await act(async () => new Promise(resolve => setTimeout(resolve, 300)));
+      expect(params_calls(fetch)).toHaveLength(asked + 1);
+    });
+
     it("doesn't send the previous batch's structural changes to the next one", async () => {
       // nightly: giving a block's version makes another block structural (the loop the guard exists for).
       // smoke: that block isn't there, a different one is structural: its answer must be followed, once.
@@ -519,6 +569,37 @@ describe('TuningForm', () => {
       // and that answer doesn't ask for anything more
       await act(async () => new Promise(resolve => setTimeout(resolve, 300)));
       expect(params_calls(fetch)).toHaveLength(4);
+    });
+
+    it('checks with the previous answer while a structural value is asked, and what code returns', async () => {
+      const answer = { version: 1, available: true, warnings: [], configurations: [{ configs: ['base.yaml'], tests: 1, params: [
+        { key: 'v', type: 'Categorical', value: '1.1', categories: ['1.1', '1.2'], structural: true }, { key: 'gain', type: 'Real', value: 1, max: 3 }] }] };
+      usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp', selected_group: 'nightly', values_mode: 'text', parameter_search: '{"gain": [99]}' });
+      let finish;
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+        if (url.startsWith('/api/v1/tests/group?')) return json({ tests: [{ input_path: 'a.jpg', configurations: [] }] });
+        if (url.startsWith('/api/v1/tests/params?')) return JSON.parse(init.body).changes.v ? new Promise(resolve => { finish = () => resolve(json(answer)); }) : json(answer);
+        return json({ errors: [], warnings: [] });
+      });
+      renderWithProviders(
+        <TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>,
+        { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} },
+      );
+      await waitFor(() => expect(screen.getByTestId('tuning-start')).toBeDisabled());
+      expect(await screen.findByText(/gain: 99 is above the maximum, 3/)).toBeInTheDocument();
+      // 1.2 is the option "1.2"
+      fireEvent.change(screen.getByTestId('editor-tuning-set'), { target: { value: '{"v": [1.2], "gain": [99]}' } });
+      await waitFor(() => expect(finish).toBeDefined());
+      expect(params_bodies(fetch).at(-1).changes).toEqual({ v: '1.2' });
+      expect(screen.getByTestId('tuning-params-status')).toHaveTextContent('Those below are from before v = 1.2');
+      expect(screen.getByTestId('tuning-start')).toBeDisabled();
+      await act(async () => finish());
+      fireEvent.change(screen.getByTestId('editor-tuning-set'), { target: { value: '{"v": [1.2], "gain": [2]}' } });
+      await waitFor(() => expect(screen.getByTestId('tuning-start')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('tuning-start'));
+      await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.includes('/batch?'))).toBe(true));
+      const [, init] = fetch.mock.calls.find(([url]) => url.includes('/batch?'));
+      expect(JSON.parse(init.body).tuning_search.parameter_search).toEqual({ v: ['1.2'], gain: [2] });
     });
 
     it("a failed answer for another batch leaves nothing of the previous batch's in the form", async () => {
