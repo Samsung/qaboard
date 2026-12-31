@@ -2,6 +2,7 @@
  * The simulation of a run: its blocks, parameters and images, running it again and its history.
  * Run with: cd webapp && npm test -- simulation
  */
+import { useContext } from 'react';
 import { act, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
@@ -17,9 +18,10 @@ import { ComparisonContext } from '../../comparison/useComparison';
 import { renderWithProviders } from '../../test-utils';
 import { run_ref } from '../../utils/runFilters';
 import { usePrefsStore } from '../../stores/prefs';
+import { ImageViewerOutside } from '../../viewers/images/outside';
 
 vi.mock('../../viewers/OutputCard', () => ({
-  OutputCard: ({ config, output_new, output_ref }) => <div data-testid="image">{config.outputs?.visualizations[0].path} {output_new.id}{output_ref && ` vs ${config.outputs?.visualizations[0].path_ref} ${output_ref.id}`}</div>,
+  OutputCard: ({ config, output_new, output_ref }) => <div data-testid="image" data-alone={useContext(ImageViewerOutside)?.withoutReference}>{config.outputs?.visualizations[0].path} {output_new.id}{output_ref && ` vs ${config.outputs?.visualizations[0].path_ref} ${output_ref.id}`}</div>,
 }));
 
 const run = { id: 11, test_input_path: 'night/street.txt', test_input_database: '/db', platform: 'linux', configurations: ['base.yaml'], extra_parameters: { 'denoise.radius': 3 }, metrics: {}, is_pending: false };
@@ -346,6 +348,16 @@ describe('SimulationView', () => {
     expect(screen.getByRole('region', { name: 'Output of original' })).toHaveAttribute('data-selected');
     fireEvent.click(screen.getByRole('button', { name: 'Show the input' }));
     expect(screen.getByRole('region', { name: 'Input of original' })).toBeInTheDocument();
+  });
+
+  it('keeps the output alone while the tools are the input\'s', async () => {
+    usePrefsStore.setState({ simulationOutputAlone: true });
+    show(commit_with());
+    const input = await screen.findByRole('region', { name: 'Input of original' });
+    fireEvent.pointerDown(input);
+    expect(input).toHaveAttribute('data-selected');
+    expect(within(screen.getByRole('region', { name: 'Output of original' })).getByTestId('image')).toHaveAttribute('data-alone', 'true');
+    usePrefsStore.setState({ simulationOutputAlone: false });
   });
 
   it('takes the whole screen, until people leave it', async () => {
