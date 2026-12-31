@@ -66,7 +66,7 @@ Built in December 2026: `qaboard/run_annotations.py`.
 - **What the batch asks is part of what makes a run another run, what the run got isn't.** `sets` and `labels` are in its parameters (`input_annotations`), next to the region
   it's about. We first decided that the labels would be too. But then, once someone corrects a label, running the batch again on the same commit would leave the old run next to the new one, and the batch
   would average scores against two ground truths. Instead, the run is done again in its place. Runs record what they got, `data.annotations` (100 at most) and `data.annotations_used`
-  (`{version, digest, count}` of all), so `--action-on-existing skip` does again those whose annotations changed, and comparisons say when the reference's run had others (`annotations_changed`). They tell apart what someone changed (run the reference again), batches that ask for other sets or labels
+  (`{version, digest, count}` of all), so `--action-on-existing skip` does again those whose annotations changed, and comparisons say when the reference's run had others (`annotations_changed`). They tell apart what someone changed (run the reference again), batches that ask for other sets, dates or labels
   (`asked`: the same reference run again changes nothing), and runs that got none (`only`). When the ids differ, like in a set imported again, annotations are matched by their content.
 - **An automated search keeps the annotations it started with** (`_kept_or` in `qaboard/run_annotations.py`, a folder next to the search's log): all its evaluations have to be scored against the same.
   A tuning started by hand can't, so its analysis says when a test was scored against several.
@@ -76,6 +76,12 @@ Built in December 2026: `qaboard/run_annotations.py`.
 - **What counts as a change** is what a score depends on: the annotations' regions, their labels, their attributes (`occluded`, a score: scoring code reads them). Not their descriptions, colors, the order of the labels nor the set's name. For a run
   about a region, only those that overlap it. `annotations_used` has a `version`, of what the digest reads.
   It also has `sets`, the ids of the sets these come from, and `at`, when the server gave them (about 100 bytes, no request more): they aren't in the digest. Nor are the annotations' ids: the same boxes imported in another set are no change.
+- **Dates** (`labels/cars@2027-09-01`): the annotations as they were, read from their history (`annotation_changes`), never copied. Collections have versions, that someone saves; annotations change one by one, so a time is
+  their version. `name_and_date` and `choose_sets` in `backend/inputs/annotations.py`, `annotations_then` in `annotation_catalog.py`:
+  - *Only the past*, and a day is all of that day (UTC): a date that isn't over would give other annotations tomorrow. A date before the set was made is refused rather than empty: a wrong year would score against nothing.
+  - *A name leads to the set it led to* (`annotation_set_names`, with `since` and `until`), a pattern to those that existed, not archived, with the name they had. A set named exactly wins over a pattern, whatever their dates.
+  - *Cheap*: an annotation that didn't change since (`updated_at`) is read as it is, the others take one lookup in the index of the history. 5,000 of 20,000 annotations: 0.1 s without a date, 0.15 to 0.35 s with one.
+  - The date is in the run's parameters, like the set's name: moving it makes other runs. The digest is of what they got, so two dates that give the same annotations compare.
 - **`sets` is required**: everyone sees new sets by default, so with "all of them" a note that someone leaves on an image would change results.
 - **Two annotations at the same place are two runs**: `input_region` has the annotation's id too, with `one_run_per: annotation`.
 - **Personal sets count only when they're named**: with `noise/*`, the same batch would give other results to each person who starts it. The server chooses

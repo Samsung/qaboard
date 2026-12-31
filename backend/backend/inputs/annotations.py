@@ -7,13 +7,15 @@ Annotations of other apps (read-only sources a site installs) are backend/annota
 An annotation is about a region of an input (a box, or some time of a sound or a video), and says {labels, description (why it's there,
 what to look at), color, attributes (what tools and scripts say)}. The same names everywhere: the API, qaboard.annotations, run()'s context.
 """
+import datetime
 import fnmatch
 import json
 import re
-from typing import Dict, Optional, List, Tuple
+from typing import Dict, Optional, List, Sequence, Tuple
 
 # is_visible_to: re-exported for the API, like is_shared and is_owner
 from ..access.policy import prefixes
+from ..clock import utcnow
 from .collections import CollectionError, normalize_name, user_of, iso, is_shared, is_owner, is_visible_to, clean_times, clean_pixels, goes_out, MAX_NAME, REGION_COORDINATES, REGION_TIMES  # noqa: F401
 from qaboard.conventions import is_id
 from qaboard.matching import REGION_TYPES
@@ -427,33 +429,95 @@ def clean_path(name: str) -> str:
   return '/'.join(part.strip() for part in name.split('/') if part.strip())
 
 
-def choose_sets(rows: List[dict], names: Optional[List[str]], personal_sets: str = 'all', old_names: Optional[Dict[str, int]] = None) -> Tuple[List[dict], List[str]]:
+# `labels/cars@2027-09-01`: the names of sets have no @ (collections.normalize_name)
+SET_DATE = re.compile(r'\d{4}-\d\d-\d\d([T ]\d\d:\d\d(:\d\d(\.\d{1,6})?)?(Z|[+-]\d\d:?\d\d)?)?')
+
+
+def name_and_date(asked: str, now: datetime.datetime) -> Tuple[str, Optional[datetime.datetime]]:
   """
-  (the sets of `rows` with one of these names, the names that no set has). Without `names`: all but the archived. A name can
+  What `sets` asks for: ('labels/cars', None), or with the time (UTC, without a time zone like the database's) whose annotations are wanted: `labels/cars@2027-09-01`,
+  all of that day, or `labels/cars@2027-09-01T14:05Z`. UTC when no time zone is said. Only the past: what's asked for always gives the same
+  """
+  name, at_sign, text = asked.partition('@')
+  name, text = clean_path(name), text.strip()
+  if not at_sign:
+    return name, None
+  try:
+    if not SET_DATE.fullmatch(text):
+      raise ValueError(text)
+    at = datetime.datetime.fromisoformat(text)
+    if at.tzinfo is not None:
+      at = at.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+    if len(text) == len('2027-09-01'):
+      at += datetime.timedelta(days=1, microseconds=-1)
+  except (ValueError, OverflowError):
+    raise AnnotationError(f"{asked}: after the @, write a date, {name}@2027-09-01 (all of that day, UTC), or a time, {name}@2027-09-01T14:05Z", reason='invalid_date') from None
+  if at > now:
+    example = f"{name}@{now.strftime('%Y-%m-%dT%H:%MZ')}"
+    raise AnnotationError(f"{asked}: that day isn't over yet (UTC), its annotations can still change. Write the time: {example}" if at.date() == now.date() and len(text) == len('2027-09-01')
+                          else f"{asked}: that's in the future. To keep the annotations of now: {example}", reason='invalid_date')
+  return name, at
+
+
+def name_then(annotation_set: dict, at: datetime.datetime, names: Sequence[dict]) -> str:
+  """The set's name at that time. `names`: annotation_catalog.names_ever()"""
+  had = [row for row in names if row['set_id'] == annotation_set['id'] and row['since'] <= at]
+  return max(had, key=lambda row: (row['since'], row['id']))['name'] if had else annotation_set['name']
+
+
+def choose_sets(rows: List[dict], asked: Optional[List[str]], personal_sets: str = 'all', old_names: Optional[Dict[str, int]] = None,
+                names: Sequence[dict] = (), now: Optional[datetime.datetime] = None) -> Tuple[List[dict], List[str]]:
+  """
+  (the sets of `rows` that are asked for, the names that no set has). Without `asked`: all but the archived. A name can
   be a set's public id, a name it had before it was renamed (`old_names`: {name: set id}), or a pattern, whose * matches / too: `noise/*`.
   Archived sets only answer to their exact name, or their id.
   `personal_sets`: 'named' leaves out the personal ones, but by their exact name: what batches ask, for their results not to depend on
   who starts them.
+  With a date (name_and_date), sets have `at`, and are those of then (`names`: annotation_catalog.names_ever()): a name leads to the set it led to, and a pattern leaves out
+  the sets made since, and keeps those renamed or archived since. Who sees them is always as now.
   """
   shared = rows if personal_sets != 'named' else [row for row in rows if row['visibility'] != 'personal']
   current = [row for row in shared if row.get('archived_at') is None]
-  if names is None:
+  if asked is None:
     return current, []
-  chosen: dict = {}
-  missing = []
+  now = now or utcnow()
   # where namespaces have their own names, theirs comes before the server's
   by_name = {row['name']: row for row in sorted(rows, key=lambda row: bool(row.get('scope')))}
   by_id = {row['id']: row for row in rows}
   by_public_id = {row['public_id']: row for row in rows if row.get('public_id')}
-  for asked in names:
-    name = clean_path(asked)
+
+  def exactly(name: str, at: Optional[datetime.datetime]) -> Tuple[Optional[dict], bool]:
+    """(the set with this name, whether the name is known: maybe of a set that isn't seen)"""
+    led_to = [] if at is None else [n for n in names if n['name'] == name and n['since'] <= at and (n['until'] is None or n['until'] > at)]
+    if led_to:
+      return by_id.get(max(led_to, key=lambda n: bool(n['scope']))['set_id']), True
     # a name that looks like an id is a name
-    exact = by_name.get(name) or by_id.get((old_names or {}).get(name)) or by_public_id.get(name)
-    found = [exact] if exact else [row for row in current if fnmatch.fnmatchcase(row['name'], name)]
+    return by_name.get(name) or by_id.get((old_names or {}).get(name)) or by_public_id.get(name), False
+
+  chosen: Dict[int, dict] = {}
+  by_pattern: Dict[int, dict] = {}
+  missing = []
+  def choose(into: Dict[int, dict], row: dict, at: Optional[datetime.datetime]):
+    before = into.setdefault(row['id'], row if at is None else {**row, 'at': at})
+    if before.get('at') != at:
+      raise AnnotationError(f"{row['name']} is asked for at two dates in `sets`: keep one", reason='invalid_sets')
+
+  for text in asked:
+    name, at = name_and_date(text, now)
+    exact, is_a_name = exactly(name, at)
+    if exact:
+      if at is not None and exact['created_at'] > at:
+        raise AnnotationError(f"{text}: {exact['name']} didn't exist yet, it was made on {exact['created_at']:%Y-%m-%d at %H:%M} (UTC)", reason='invalid_date')
+      choose(chosen, exact, at)
+      continue
+    found = [] if is_a_name else [row for row in current if fnmatch.fnmatchcase(row['name'], name)] if at is None else [
+      row for row in shared if row['created_at'] <= at and (row.get('archived_at') is None or row['archived_at'] > at) and fnmatch.fnmatchcase(name_then(row, at, names), name)]
     if not found:
-      missing.append(asked)
-    chosen.update((row['id'], row) for row in found)
-  return list(chosen.values()), missing
+      missing.append(text)
+    for row in found:
+      choose(by_pattern, row, at)
+  # what's said of one set wins over a pattern's date
+  return [*chosen.values(), *(row for set_id, row in by_pattern.items() if set_id not in chosen)], missing
 
 
 def names_of_file(database: str, path: str) -> List[Tuple[str, str]]:

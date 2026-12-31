@@ -73,7 +73,7 @@ def apis(monkeypatch):
     setattr(fake, name, mock)
   annotations = SimpleNamespace()
   for name in ('sets_of', 'set_by_id', 'set_named', 'create_set', 'update_set', 'annotations_of_input', 'sets_on_input', 'counts_of_sets', 'lock_set', 'imported_annotations', 'live_counts', 'add_imported', 'renumber_imported', 'names_of_before', 'is_used_by', 'change_imported', 'follow_source', 'annotators', 'annotated_inputs',
-               'annotation_counts', 'inputs_named', 'inputs_seen', 'sets_on_inputs', 'find_annotations', 'count_live', 'annotation_by_id', 'create_annotation', 'change_annotation', 'history', 'labels_of_set'):
+               'annotation_counts', 'inputs_named', 'inputs_seen', 'sets_on_inputs', 'find_annotations', 'names_ever', 'count_live', 'annotation_by_id', 'create_annotation', 'change_annotation', 'history', 'labels_of_set'):
     mock = MagicMock(name=name)
     monkeypatch.setattr(annotation_catalog, name, mock)
     setattr(annotations, name, mock)
@@ -1328,3 +1328,72 @@ def test_runs_say_which_input_they_used():
   serializer = source[source.index('def serialize_output('):source.index('def outputs_of_batches(')]
   assert "'test_input_public_id': columns.get('test_input_public_id')" in serializer and "'test_input_id'" not in serializer
   assert "columns['test_input_public_id'] = public_ids.get(columns['test_input_id'])" in source
+
+
+def test_the_dates_of_sets():
+  from backend.inputs.annotations import name_and_date, AnnotationError
+  now = datetime.datetime(2027, 9, 14, 12, 30)
+  dated = lambda text: name_and_date(text, now)
+  assert dated(' labels / cars ') == ('labels/cars', None)
+  # all of that day. In UTC, or with a time zone
+  assert dated('labels/cars@2027-09-13') == ('labels/cars', datetime.datetime(2027, 9, 13, 23, 59, 59, 999999))
+  for text in ('2027-09-13T14:05Z', '2027-09-13 14:05', '2027-09-13T17:05:00+03:00', '2027-09-13T14:05:00.000000Z'):
+    assert dated(f'noise/*@{text}') == ('noise/*', datetime.datetime(2027, 9, 13, 14, 5)), text
+  assert dated('x@2027-09-14T12:30')[1] == now
+  for wrong in ('x@', 'x@3', 'x@latest', 'x@2027-9-1', 'x@2027-02-30', 'x@2027-09-13T25:00', 'x@20270913', 'x@2027-W37-1', 'x@2027-09-13@2027-09-13', 'x@0001-01-01T00:00+10:00'):
+    with pytest.raises(AnnotationError, match='write a date') as e:
+      dated(wrong)
+    assert e.value.reason == 'invalid_date'
+  # what can still change isn't a date to keep: it says what to write
+  with pytest.raises(AnnotationError, match=r"isn't over yet.*x@2027-09-14T12:30Z"):
+    dated('x@2027-09-14')
+  for future in ('x@2027-09-15', 'x@2027-09-14T12:31', 'x@9999-12-31'):
+    with pytest.raises(AnnotationError, match='in the future'):
+      dated(future)
+
+
+def test_choose_sets_as_they_were():
+  from backend.inputs.annotations import choose_sets, AnnotationError
+  day = lambda n: datetime.datetime(2027, 9, n)
+  now = day(28)
+  rows = [everyones(id=1, name='labels/cars', created_at=day(1)), everyones(id=2, name='noise/old', created_at=day(1), archived_at=day(10)), everyones(id=3, name='noise/new', created_at=day(10)),
+          everyones(id=4, name='moved', created_at=day(1), public_id='uri77krxte74puod'), set_row(id=5, name='noise/mine', created_at=day(1), visibility='personal')]
+  had = lambda id, set_id, name, since, until=None: {'id': id, 'set_id': set_id, 'scope': '', 'name': name, 'since': since, 'until': until}
+  names = [had(1, 1, 'labels/cars', day(1)), had(2, 2, 'noise/old', day(1)), had(3, 3, 'noise/new', day(10)), had(4, 4, 'noise/moved', day(1), day(20)), had(5, 4, 'moved', day(8)),
+           had(6, 5, 'noise/mine', day(1)), had(7, 3, 'noise/moved', day(20)), had(8, 99, 'secret', day(1), day(15)), had(9, 1, 'secret', day(15))]
+  def chosen(*asked, personal_sets='named'):
+    found, missing = choose_sets(rows, list(asked), personal_sets, {'noise/moved': 3, 'secret': 1}, names, now)
+    return {row['id']: row['at'].day if row.get('at') else None for row in found}, missing
+  assert chosen('labels/cars@2027-09-05') == ({1: 5}, []) and chosen('labels/cars') == ({1: None}, [])
+  # a pattern: not those made since, but those archived or renamed since
+  assert chosen('noise/*@2027-09-05')[0] == {2: 5, 4: 5} and chosen('noise/*@2027-09-12')[0] == {3: 12} and chosen('noise/*')[0] == {3: None}
+  assert chosen('noise/*@2027-09-05', personal_sets='all')[0] == {2: 5, 4: 5, 5: 5}
+  # a name leads to who had it, even when it's a set one doesn't see
+  assert chosen('noise/moved@2027-09-05')[0] == {4: 5} and chosen('noise/moved@2027-09-25')[0] == {3: 25} and chosen('noise/moved')[0] == {3: None}
+  assert chosen('secret@2027-09-05') == ({}, ['secret@2027-09-05']) and chosen('secret@2027-09-16')[0] == {1: 16}
+  # a name it took since
+  assert chosen('moved@2027-09-05')[0] == {4: 5} and chosen('uri77krxte74puod@2027-09-05')[0] == {4: 5}
+  # what's said of one set wins over patterns
+  assert chosen('*@2027-09-05', 'labels/cars')[0] == {1: None, 2: 5, 4: 5} and chosen('labels/cars@2027-09-05', 'labels/*')[0] == {1: 5}
+  for asked in (['labels/cars@2027-09-05', 'labels/cars'], ['labels/*@2027-09-05', 'labels/*@2027-09-06']):
+    with pytest.raises(AnnotationError, match='two dates'):
+      chosen(*asked)
+  # not made yet: a wrong year isn't an empty set
+  with pytest.raises(AnnotationError, match="didn't exist yet, it was made on 2027-09-10") as e:
+    chosen('noise/new@2026-09-12')
+  assert e.value.reason == 'invalid_date'
+  assert chosen('labels/*@2026-09-12') == ({}, ['labels/*@2026-09-12'])
+
+
+def test_find_annotations_as_they_were(apis, dummy_app):
+  apis.annotations.sets_of.return_value = [set_row(created_at=DATE), everyones(id=8, name='noise/hum')]
+  apis.annotations.find_annotations.return_value = [found_row()]
+  assert find(apis, dummy_app, sets=['isp/cars@2026-12-01', 'noise/hum']).status_code == 200
+  assert apis.annotations.find_annotations.call_args[1]['at'] == {7: datetime.datetime(2026, 12, 1, 23, 59, 59, 999999)}
+  # sets that were emptied since are looked for only then
+  assert apis.annotations.sets_of.call_args[1]['emptied'] is True
+  find(apis, dummy_app, sets=['isp/cars'])
+  assert apis.annotations.sets_of.call_args[1]['emptied'] is False and 'at' not in apis.annotations.find_annotations.call_args[1]
+  for wrong in ('isp/cars@3', 'isp/cars@2999-01-01', 'isp/cars@2001-01-01'):
+    refused = find(apis, dummy_app, sets=[wrong])
+    assert (refused.status_code, refused.get_json()['reason']) == (400, 'invalid_date'), wrong

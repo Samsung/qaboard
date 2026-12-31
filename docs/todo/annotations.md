@@ -52,7 +52,6 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **A region opened from a collection isn't outlined on the image**, only named in the title. [S, behaviour]
 
 ### Python and `qa`
-- **Dates in batches**: `sets: [labels/cars@2027-09-01]`, the annotations as they were then, read from `annotation_changes`; a pattern ignores the sets made since. Runs already say when they got theirs (`annotations_used.at`). [M, API]
 - **Annotations about a whole input** (a photo's label): the server refuses them. When they come, `context.annotations`, collections (`{input, region: null, annotation}`) and the editor need them. [M, API]
 - **Renaming a set in *batches.yaml* too** makes other runs than those with its old name (`input_annotations` has the names as written): the reference has to run again. Keeping the old name in YAML doesn't. [S, behaviour]
 - **A project whose inputs are in its repository** (`database: data`), imported from another folder with absolute paths: they're other inputs than its runs', and `find()` gives both. [S, behaviour]
@@ -117,6 +116,7 @@ inputs and collections in general are in [inputs.md](inputs.md).
 - **There are ten automatic colors for sets**, one per set everywhere: two sets of an image can have the same, choose one's. Labels are written for up to 60 regions on an image.
 - **What was copied by a run or a collection doesn't follow the annotation**: a collection says what changed since, and updates in one click.
 - **Regions saved in collections before December 2026** only say if they moved or were deleted.
+- **With a date, who sees a set is as now**: a pattern leaves out one made personal since. When it was archived is only known for the last time. An import that was still saving at that time can count or not. Sets renamed before September 2027 only know their name of then.
 - **The list of sets of a project** has those that everyone sees only once they have a region on one of its inputs. To draw in someone else's before, type its name in **New set…**.
 - **Nobody draws on a folder's pictures** (which file would a region be on?), nor on the preview of an input whose size the server doesn't know, e.g. from a site's decoder that doesn't say
   `image.info['qaboard_size']`.

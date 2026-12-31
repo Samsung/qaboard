@@ -819,7 +819,7 @@ export type Comparison = {
      * many to compare.
      */
     annotations_changed?: {
-      /** `true` when their batches ask for other sets or labels: running the reference again changes nothing. */
+      /** `true` when their batches ask for other sets, dates or labels: running the reference again changes nothing. */
       asked?: boolean;
       /** Only this one got annotations. */
       only?: "run" | "reference";

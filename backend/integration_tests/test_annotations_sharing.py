@@ -241,6 +241,41 @@ def test_a_renamed_set(world):
   assert find('labels/cars') == ([], [])
 
 
+def test_annotations_as_they_were(world):
+  """`labels/cars@<time>`, through the API: after an import that changes and deletes, a new name, and the set archived"""
+  alice, bob, x, y, project = world['alice'], world['bob'], world['x.png'], world['y.png'], {"project": "optics/denoise"}
+  box = lambda id, label: {"id": id, "region": {**REGION, "x": id}, "labels": [label]}
+  def send(*inputs):
+    answer = alice.post('/api/v1/annotations/import', json={**project, "set": "labels/cars", "inputs": [{"input": input_id, "annotations": boxes} for input_id, boxes in inputs]})
+    assert answer.status_code == 200, answer.get_json()
+    return answer.get_json()['set']
+  def find(client, *sets, **body):
+    return client.post('/api/v1/annotations/find', json={**project, "sets": list(sets), **body}).get_json()
+  said = lambda answer: sorted((a['region']['x'], a['labels'][0], a['version']) for a in answer['annotations'])
+  made = send((x, [box(1, 'car'), box(2, 'bus')]), (y, [box(3, 'van')]))
+  then = find(alice, 'labels/cars')['at']
+  before = said(find(alice, 'labels/cars'))
+  send((x, [box(1, 'truck')]), (y, []))
+  assert alice.patch(f"/api/v1/annotation-sets/{made['id']}", json={**project, "name": "labels/vehicles", "archived": True}).status_code == 200
+  assert said(find(alice, 'labels/vehicles')) == [(1, 'truck', 2)]
+  for name in ('labels/cars', 'labels/vehicles', made['public_id'], 'labels/*'):
+    answer = find(alice, f'{name}@{then}')
+    assert (said(answer), answer['missing']) == (before, []), name
+  assert said(find(alice, f'labels/cars@{then}', labels=['bus'])) == [(2, 'bus', 1)]
+  # on an input where all were deleted since
+  assert said(find(alice, f'labels/cars@{then}', inputs=[{"database": "/data", "path": "y.png"}])) == [(3, 'van', 1)]
+  # page by page
+  pages, after = [], None
+  while True:
+    page = find(alice, f'labels/cars@{then}', limit=1, **({"after": after} if after else {}))
+    pages, after = [*pages, *said(page)], page['next']
+    if after is None:
+      break
+  assert sorted(pages) == before
+  # from a project that has none of its inputs, it's like a set that doesn't exist
+  assert 'labels/cars' not in str(bob.post('/api/v1/annotations/find', json={"project": "mobile/night", "sets": [f'labels/*@{then}']}).get_json()['sets'])
+
+
 def test_sets_of_private_projects(world):
   """Bob doesn't learn of a set that everyone sees, but by its annotations on inputs he sees"""
   alice, bob, y = world['alice'], world['bob'], world['y.png']

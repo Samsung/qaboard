@@ -2053,7 +2053,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
                hint="Use another --label to have only the runs of now.")
   if runs is None and 'QA_BATCH_ONLY' not in os.environ and (others := run_annotations.of_other_questions(in_batches, existing_outputs.values())):
     from .words import plural
-    ui.warning(f"{plural(others, 'run')} of before got the annotations of other sets or labels, and still {'count' if others > 1 else 'counts'} in the results of the batch.",
+    ui.warning(f"{plural(others, 'run')} of before got the annotations of other sets, dates or labels, and still {'count' if others > 1 else 'counts'} in the results of the batch.",
                hint="Use another --label to have only the runs of now.")
 
   if list_contexts:

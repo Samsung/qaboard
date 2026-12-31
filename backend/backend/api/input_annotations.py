@@ -37,7 +37,7 @@ from ..inputs.scopes import is_relative, scope_of
 from ..inputs.collections import CollectionError, clean_project, clean_text, flag, iso, user_of
 from ..inputs.annotation_imports import clean_import, plan_import, AUTO
 from ..inputs.annotations import (
-  AnnotationError, clean_strings, clean_asked_inputs, choose_sets, names_of_file, MAX_SETS_ASKED, MAX_LABELS_ASKED, MAX_ANNOTATIONS_FOUND,
+  AnnotationError, clean_strings, clean_asked_inputs, choose_sets, name_and_date, names_of_file, MAX_SETS_ASKED, MAX_LABELS_ASKED, MAX_ANNOTATIONS_FOUND,
   normalize_set_name, clean_ref, clean_refs, clean_region, with_input_size, clean_said, clean_method,
   clean_version, clean_label_query, clean_visibility, clean_editors, refuse_renamed, clean_path, clean_color, sees, is_owner, can_edit, can_share, own_set_name, serialize_set, serialize_annotation,
   serialize_change, stale_error, snapshot, scope_of as scope_of_sets, MAX_ANNOTATIONS, MAX_DESCRIPTION, DEFAULT_LABELS, MAX_LABELS_LISTED, REGION_COORDINATES,
@@ -484,7 +484,8 @@ def find_annotations():
   """
   {project, sets?, labels?, inputs?, after?, limit?} => {annotations: [Annotation], sets: [Set], inputs: [{id, database, path, metadata}], missing, renamed, at, next}
   The annotations seen from the project, by input. It only reads: a POST because `inputs` can be long. As open as an input's annotations (GET).
-  `sets`: names (also those that sets had before they were renamed), public ids, or patterns like `noise/*`, by default all but the archived. `labels`: the annotations with one of them. `inputs`:
+  `sets`: names (also those that sets had before they were renamed), public ids, or patterns like `noise/*`, by default all but the archived. With a date, `labels/cars@2027-09-01`,
+  their annotations as they were then (annotations.name_and_date). `labels`: the annotations with one of them. `inputs`:
   [{database, path}], as runs name them, by default all those the project sees. In the answer, `sets` and `inputs` are those of the
   page's annotations, `missing` the `sets` asked that don't exist, `renamed` {name asked: name now} of the sets asked by a name they had, `at` the server's time (UTC) of the answer, and `next` what to send as `after` for the next page.
   """
@@ -531,16 +532,20 @@ def annotations_found(body: dict):
     return None, forbidden
   viewer, scope, at = Viewer(), readable_scope(project_id), annotation_catalog.utcnow()
   input_ids = None if asked is None else asked_input_ids(asked, project_id, scope, viewer)
-  known = {} if input_ids is None else {row['id']: row for row in annotation_catalog.sets_on_inputs(input_ids, prefixes(project_id), viewer.user_id)}
+  bare_names = [(name, *name_and_date(name, at)) for name in names or []]
+  dated = any(date is not None for _, _, date in bare_names)
+  known = {} if input_ids is None else {row['id']: row for row in annotation_catalog.sets_on_inputs(input_ids, prefixes(project_id), viewer.user_id, emptied=dated)}
   if input_ids is None or names is not None:
     # a set the project lists exists, even without annotations on these inputs
-    known.update((row['id'], row) for row in annotation_catalog.sets_of(prefixes(project_id), scope, viewer.user_id, archived=True))
-  old_names = annotation_catalog.names_of_before([clean_path(name) for name in names or []], scope_of_sets(project_id))
-  chosen, missing = choose_sets(list(known.values()), names, personal_sets, old_names)
+    known.update((row['id'], row) for row in annotation_catalog.sets_of(prefixes(project_id), scope, viewer.user_id, archived=True, emptied=dated))
+  old_names = annotation_catalog.names_of_before([name for _, name, _ in bare_names], scope_of_sets(project_id))
+  names_ever = annotation_catalog.names_ever(list(known), [name for _, name, _ in bare_names], scope_of_sets(project_id)) if dated else []
+  chosen, missing = choose_sets(list(known.values()), names, personal_sets, old_names, names_ever, at)
   # an empty list of labels asks for none
   found = [] if labels == [] else annotation_catalog.find_annotations(
     [row['id'] for row in chosen], scope, prefixes(project_id), viewer.user_id, input_ids=input_ids, labels=labels,
-    after=None if after is None else id_of(Annotation, after) or MISSING, limit=limit + 1)
+    after=None if after is None else id_of(Annotation, after) or MISSING, limit=limit + 1,
+    **({"at": dates} if (dates := {row['id']: row['at'] for row in chosen if row.get('at') is not None}) else {}))
   if found is None:
     return None, (jsonify({"error": "`after` must be the `next` of the page before, for the same request: start again from the first page.", "reason": "invalid_after"}), 400)
   page = found[:limit]
@@ -551,7 +556,7 @@ def annotations_found(body: dict):
     "inputs": list({f['input_id']: {"id": f['input_id'], "public_id": f['input_public_id'], "database": f['input_database'], "path": f['input_path'],
                                     "metadata": f['input_metadata']} for f in page}.values()),
     "missing": missing,
-    "renamed": {name: known[old_names[clean_path(name)]]['name'] for name in names or [] if name not in missing and clean_path(name) in old_names},
+    "renamed": {asked: known[old_names[name]]['name'] for asked, name, _ in bare_names if asked not in missing and old_names.get(name) in known},
     "at": iso(at),
     "next": (page[-1]['public_id'] or page[-1]['id']) if len(found) > limit else None,
   }, None

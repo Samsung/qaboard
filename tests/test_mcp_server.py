@@ -302,7 +302,7 @@ class TestCompare(FakeServer):
     self.assertEqual((answer.data['missed'], answer.data['new_misses'], answer.data['misses'][0]['reference_missed']), (1, 0, None))
     self.assertIn("`a face is missing`, not compared with the reference's", answer.text)
     self.assertIn('1 test(s) aren\'t compared with their reference run: their annotations changed since the reference ran. Run the reference again', answer.text)
-    self.assertIn('other sets or labels: 2 removed', answer.text)
+    self.assertIn('other sets, dates or labels: 2 removed', answer.text)
 
   def test_misses_the_reference_has_too(self):
     psnr, ssim, reason = {'metric': 'psnr', 'value': 1, 'target': 30, 'smaller_is_better': False}, {'metric': 'ssim', 'value': 0, 'target': 1, 'smaller_is_better': False}, {'reason': 'too dark'}

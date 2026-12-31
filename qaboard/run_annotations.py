@@ -244,7 +244,7 @@ def _labels_on(contexts: Sequence['RunContext'], asked: Asked, qatools_config) -
 
 def of_other_questions(runs: Sequence[tuple[str | None, str, Mapping]], known: Iterable[Mapping]) -> int:
   """
-  How many of the runs that QA-Board has (`known`), of the batches and inputs of `runs`, [(batch, input, parameters)], got the annotations of other sets or labels: they're other
+  How many of the runs that QA-Board has (`known`), of the batches and inputs of `runs`, [(batch, input, parameters)], got the annotations of other sets, dates or labels: they're other
   runs, that these don't replace
   """
   question = lambda parameters: json.dumps((parameters or {}).get(INPUT_ANNOTATIONS), sort_keys=True)  # noqa: E731
@@ -367,13 +367,19 @@ def _say_what_is_unused(batch: str | None, asked: Asked, answers: Mapping[str, A
   sets, labels = {str(a.get('set')) for a in found}, {label for a in found for label in a['labels']}
   if found:
     renamed, ids = answers.get('renamed') or {}, {str(a.get('set_id')) for a in found}
-    empty = [name for name in asked.sets or () if name not in ids and not any(fnmatch.fnmatchcase(there, renamed.get(name, name)) or there == renamed.get(name, name) for there in sets)]
+    def is_there(asked_name: str) -> bool:
+      name, _, date = asked_name.partition('@')
+      name = renamed.get(asked_name, name)
+      # a pattern with a date can match the name a set had: we don't know it
+      return name in ids or name in sets or any(fnmatch.fnmatchcase(there, name) for there in sets) or bool(date and '*' in name)
+    empty = [name for name in asked.sets or () if not is_there(name)]
     nobody_has = [label for label in asked.labels or () if label not in labels]
     if empty:
       warning(f'The batch "{batch}" uses {", ".join(empty)}: nothing there{" with its labels" if asked.labels else ""} on its inputs.')
     if nobody_has:
       warning(f'The batch "{batch}" asks for the label{"s" if len(nobody_has) > 1 else ""} {", ".join(nobody_has)}: no annotation of its inputs has {"them" if len(nobody_has) > 1 else "it"}.')
-  if archived := sorted(answers.get('archived') or ()):
+  # with dates, sets archived since are wanted
+  if (archived := sorted(answers.get('archived') or ())) and not all('@' in name for name in asked.sets or ('',)):
     warning(f'The batch "{batch}" uses {", ".join(archived)}, archived in QA-Board: whoever did it may have made another set to use.')
 
 
@@ -440,7 +446,7 @@ def annotations_change(run: Mapping, reference: Mapping) -> dict[str, Any] | Non
   How the annotations of a run differ from its reference run's (dicts like the API's), None when they got the same, or both none:
   - {added, removed, changed}: how many. An annotation is the same when it says the same, whatever its id: a set imported again under another name is no
     change. A run about a region only counts those that overlap it: a box moved elsewhere in the image doesn't change what's there
-  - {asked: True, added, removed, changed}: their batches ask for other sets or labels. Running the reference again changes nothing
+  - {asked: True, added, removed, changed}: their batches ask for other sets, dates or labels. Running the reference again changes nothing
   - {only: 'run'} or {only: 'reference'}: the other one got none, its score is against nothing
   - {} (or {asked: True}) when they differ but one has more than what we keep
   Like the web app's (webapp/src/utils/annotationsChange.js), tested on tests/fixtures/annotations-change.json
@@ -506,7 +512,7 @@ def change_words(change: Mapping[str, Any]) -> str:
   if only := change.get('only'):
     return 'the reference has none' if only == 'run' else 'only the reference has some'
   counts = ', '.join(f"{change[key]} {key}" for key in ('added', 'removed', 'changed') if change.get(key))
-  return ': '.join(filter(None, ['other sets or labels', counts])) if change.get('asked') else counts or 'they differ'
+  return ': '.join(filter(None, ['other sets, dates or labels', counts])) if change.get('asked') else counts or 'they differ'
 
 
 # Why the numbers of a run and its reference run aren't compared, by kind_of_change: of a run, of several, and what to do. The web app's: utils/annotationsChange.js

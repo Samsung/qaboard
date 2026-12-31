@@ -64,7 +64,7 @@ aliases:
 ```
 Labels the team already has become a set with `qa annotations import labels/cars labels.json --images <folder>` (COCO), or `qaboard.annotations.save()`: https://samsung.github.io/qaboard/docs/data-lifecycle#import-labels
 `annotations` don't choose the inputs: one without any runs with `[]`, but not with `one_run_per: annotation`. When someone changes one, its runs are
-done again in place, also with `--action-on-existing skip`. A renamed set still answers to its old name. In a script: `start_run(path, annotations=list(qaboard.annotations.find("labels/cars", inputs=[path])))`, so that comparisons know when they changed. The reference must run again too: until then, comparisons and the gate leave these runs out. https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs#annotations
+done again in place, also with `--action-on-existing skip`. A renamed set still answers to its old name. For a gate that doesn't move when people correct labels, pin a day that is over (UTC): `sets: labels/cars@2027-09-01`, or a time, `@2027-09-01T14:05Z`. In a script: `start_run(path, annotations=list(qaboard.annotations.find("labels/cars", inputs=[path])))`, so that comparisons know when they changed. The reference must run again too: until then, comparisons and the gate leave these runs out. https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs#annotations
 
 Reuse with YAML anchors; select inputs by metadata; several files: https://samsung.github.io/qaboard/docs/batches-advanced
 

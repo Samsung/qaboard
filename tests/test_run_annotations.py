@@ -37,12 +37,15 @@ class Annotations:
   def __call__(self, body):
     self.asked.append(body)
     names = {'labels/old', *(s['name'] for s in SETS.values())}
+    # names with a date (labels/cars@2027-09-01): it's as it is now
+    asked = body.get('sets') or []
+    body = {**body, 'sets': [name.partition('@')[0] for name in asked]}
     # like the server: a file is the same however its path is split
     whole = lambda i: os.path.normpath(os.path.join(i['database'], i['path']))
     files = {whole(i) for i in body['inputs']}
     found = [f for f in self.annotations if (not body.get('sets') or {SETS[f['set_id']]['name'], *(['labels/old'] if f['set_id'] == 1 else [])} & set(body['sets'])) and (not body.get('labels') or set(f['labels']) & set(body['labels']))
              and whole({'database': f['database'], 'path': f['input_id']}) in files]
-    return {'annotations': found, 'sets': list(SETS.values()), 'next': None, 'at': AT, 'renamed': {n: 'labels/cars' for n in body.get('sets') or [] if n == 'labels/old'}, 'missing': [n for n in body.get('sets') or [] if n not in names],
+    return {'annotations': found, 'sets': list(SETS.values()), 'next': None, 'at': AT, 'renamed': {n: 'labels/cars' for n in asked if n.partition('@')[0] == 'labels/old'}, 'missing': [n for n in asked if n.partition('@')[0] not in names],
             'inputs': [{'id': f['input_id'], 'database': f['database'], 'path': f['input_id']} for f in found]}
 
 
@@ -170,6 +173,15 @@ class TestBatches(unittest.TestCase):
     self.assertEqual(said({'sets': 'labels/old'}), [])
     with mock.patch.dict(SETS[1], archived=True):
       self.assertEqual(said({'sets': 'labels/cars'}), ['The batch "street" uses labels/cars, archived in QA-Board: whoever did it may have made another set to use.'])
+      self.assertEqual(said({'sets': 'labels/cars@2027-09-01'}), [])
+    # with dates, that are the server's to read
+    self.assertEqual(said({'sets': ['labels/cars@2027-09-01', 'mine@2027-09-01T14:05Z']}), ['The batch "street" uses mine@2027-09-01T14:05Z: nothing there on its inputs.'])
+    self.assertEqual(said({'sets': 'labels/old@2027-09-01'}), [])
+    self.assertEqual(self.server.asked[-1]['sets'], ['labels/old@2027-09-01'])
+
+  def test_a_date_is_part_of_the_question(self):
+    run = self.given({'inputs': ['a.png'], 'annotations': {'sets': 'labels/cars@2027-09-01'}})[0]
+    self.assertEqual(run.extra_parameters['input_annotations'], {'sets': ['labels/cars@2027-09-01']})
     # none at all: what there is
     with mock.patch('qaboard.ui.warning') as warning:
       self.given({'inputs': self.INPUTS, 'annotations': {'sets': 'labels/cars', 'labels': 'Car'}})
