@@ -110,6 +110,8 @@ describe('many streams', () => {
   it('keeps one column when all the names are long', () => {
     expect(column_of({ a: 60, b: 150 })).toEqual({ column: 60, line: 150 });
     expect(column_of({ a: 130, b: 500 })).toEqual({ column: 500, line: 220 });
+    // whole names ask for all their room
+    expect(column_of({ a: 60, b: 500 }, true)).toEqual({ column: 60, line: 500 });
     expect(column_of({})).toEqual({ column: 0, line: 0 });
   });
 

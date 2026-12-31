@@ -376,6 +376,16 @@ describe('SimulationView', () => {
     expect(screen.getByRole('region', { name: 'Input of original' })).toBeInTheDocument();
   });
 
+  it('shows the whole names of the streams', async () => {
+    show(commit_with());
+    const names = await screen.findByRole('button', { name: 'Whole stream names' });
+    fireEvent.click(names);
+    expect(names).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('table', { name: 'Blocks' })).toHaveAttribute('data-full');
+    fireEvent.click(names);
+    expect(screen.getByRole('table', { name: 'Blocks' })).not.toHaveAttribute('data-full');
+  });
+
   it('keeps the output alone while the tools are the input\'s', async () => {
     usePrefsStore.setState({ simulationOutputAlone: true });
     show(commit_with());

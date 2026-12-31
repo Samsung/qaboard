@@ -265,6 +265,8 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 [data-side="outputs"] > .qa-sim-streams { grid-template-columns: repeat(auto-fill, minmax(min(var(--out), 100%), 1fr)); }
 .qa-sim-streams > .qa-sim-stream { min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; }
 .qa-sim-blocks[data-tight] tbody .qa-sim-stream { padding: 0 3px; }
+/* with whole names, those longer than the window has room for go on */
+.qa-sim-blocks[data-full] tbody .qa-sim-stream { white-space: normal; overflow-wrap: anywhere; }
 /* a long name has the whole line */
 .qa-sim-streams > .qa-sim-stream[data-long] { grid-column: 1 / -1; }
 /* each stream has a light round frame, a shade of its row's text */
@@ -605,6 +607,7 @@ html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim .qiv-fields dd { border-right
 .qa-sim-take-out { display: flex; padding: 3px 6px; color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); cursor: pointer; }
 .qa-sim-take-out:hover { background: var(--sim-caption-end); }
 .qa-sim-take-out:active { box-shadow: var(--sim-sunken); }
+.qa-sim-take-out[aria-pressed="true"] { background: var(--sim-tint); box-shadow: var(--sim-sunken); }
 .qa-sim-images-out { flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; padding: 10px 6px; writing-mode: vertical-rl; font: var(--sim-size)/16px var(--sim-font); color: var(--sim-text); background: var(--sim-face); cursor: pointer; }
 /* a window closed to a strip: its caption, on its side */
 .qa-sim-panels > [hidden] { display: none; }

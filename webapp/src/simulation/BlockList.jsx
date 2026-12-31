@@ -57,12 +57,12 @@ const tight_frame = 8;
 // A name wider than this is on a line of its own: it doesn't make all the columns wide
 const widest_column = 110;
 
-/** The width of a side's columns, from its names' `widths` ({name: px}), and how wide a line it would like for its long names */
-export const column_of = widths => {
+/** The width of a side's columns, from its names' `widths` ({name: px}), and how wide a line it would like for its long names: all of it with `is_full` */
+export const column_of = (widths, is_full) => {
   const all = Object.values(widths);
   const short = all.filter(width => width <= widest_column);
   const longest = Math.max(0, ...all);
-  return { column: short.length ? Math.max(...short) : longest, line: Math.min(longest, 2 * widest_column) };
+  return { column: short.length ? Math.max(...short) : longest, line: is_full ? longest : Math.min(longest, 2 * widest_column) };
 };
 
 /** A name cut in its middle to fit: names often differ by their end (level_0, level_1) */
@@ -100,8 +100,8 @@ const Widths = ({ rows, signs, has_streams, measured }) => {
 };
 
 /** `blocks`: from blocks_of_run(). `selected`: an index, -1 for none, `onSelect(index or null)`. `onStop(block or null)`, when runs can stop after a block. `onBypass(blocks, on)`.
- * `onNeed(px)`: how wide the list would like to be */
-export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_blocks, onStop, onBypass, onNeed }) => {
+ * `onNeed(px)`: how wide the list would like to be. `is_full`: the streams' names are never cut, on two lines if need be */
+export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_blocks, onStop, onBypass, onNeed, is_full }) => {
   const has_bypass = blocks.some(block => block.bypass);
   const rows = useMemo(() => rows_from(blocks), [blocks]);
   const has_chains = rows.some(row => row.group);
@@ -129,7 +129,7 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
     const part = side === 'in' ? 'inputs' : 'outputs';
     const is_long = widths[part][name] > columns[part].column;
     // (only the names wider than the whole line are cut: columns are as wide as the others)
-    const shown = widths[part][name] > rooms[part] ? cut_middle(name, rooms[part] - gap - (is_tight ? tight_frame : frame), text_width(font)) : name;
+    const shown = !is_full && widths[part][name] > rooms[part] ? cut_middle(name, rooms[part] - gap - (is_tight ? tight_frame : frame), text_width(font)) : name;
     return <Stream key={stream.name} {...{ stream, is_long, shown }} link={link_of(end)} onHover={on => setHovered(on ? end : null)} onSelect={() => onSelect(end.index)}/>;
   });
   const body = useRef(null);
@@ -138,7 +138,7 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
   const [widths, setWidths] = useState({ inputs: {}, outputs: {} });
   const [rooms, setRooms] = useState({ inputs: Infinity, outputs: Infinity });
   const [font, setFont] = useState('');
-  const columns = { inputs: column_of(widths.inputs), outputs: column_of(widths.outputs) };
+  const columns = { inputs: column_of(widths.inputs, is_full), outputs: column_of(widths.outputs, is_full) };
   const is_tight = ['inputs', 'outputs'].some(side => columns[side].column > rooms[side]);
   const [observer] = useState(() => typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(entries => {
     for (const { target } of entries) {
@@ -235,7 +235,7 @@ export const BlockList = ({ blocks, has_streams, selected, onSelect, edited_bloc
     });
   };
 
-  return <table className="qa-sim-blocks" aria-label="Blocks" data-tight={is_tight || undefined} ref={table} style={{ '--signs': signs, '--in': `${columns.inputs.column}px`, '--out': `${columns.outputs.column}px`, '--in-part': `${100 * need_in / (need_in + need_out || 1)}%` }}>
+  return <table className="qa-sim-blocks" aria-label="Blocks" data-tight={is_tight || undefined} data-full={is_full || undefined} ref={table} style={{ '--signs': signs, '--in': `${columns.inputs.column}px`, '--out': `${columns.outputs.column}px`, '--in-part': `${100 * need_in / (need_in + need_out || 1)}%` }}>
     <thead><tr>
       {signs > 0 && <th scope="col" className="qa-sim-gutter" aria-label="Stop, bypass, open or close"><div>
         {onStop && <span className="qa-sim-sign" data-sign="stop" title="Where the run stops"><PixelSign name="stop"/></span>}

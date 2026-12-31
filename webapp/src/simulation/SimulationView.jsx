@@ -22,11 +22,12 @@ import { no_catalog } from "../components/tuning/params";
 import { blocks_of_run, chain_from, change_label, run_images } from "./chain";
 import { close_simulation, find_run, same_value, simulation_batches, simulation_label, simulation_request, simulation_selection, simulations_of, url_defaults } from "./request";
 import { ListScroll } from "./ListScroll";
+import { usePrefsStore } from "../stores/prefs";
 import { BlockList } from "./BlockList";
 import { BlockParams } from "./BlockParams";
 import { CloseArrow, ClosedPanel, usePanels } from "./Panels";
 import { PalettePicker, useLook, usePalette } from "./Palette";
-import { PixelIcons } from "./PixelIcons";
+import { PixelIcons, Widen } from "./PixelIcons";
 import { RunHistory } from "./RunHistory";
 import { MetricsSettings, RunMetrics, useMetricKeys } from "./RunMetrics";
 import { ImagesPage, ImagesWindow, PanelImages, StreamsOf } from "./ImagesWindow";
@@ -185,7 +186,9 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
   });
   // how wide the list of blocks would like to be, with its border and what's around it
   const [need, setNeed] = useState(0);
-  const panels = usePanels(images_window.is_open, need && need + 6);
+  const full_names = usePrefsStore(state => state.simulationFullNames);
+  const setFullNames = usePrefsStore(state => state.setSimulationFullNames);
+  const panels = usePanels(images_window.is_open, need && need + 6, full_names);
   const { closed } = panels;
   const openImagesWindow = () => {
     if (!images_window.open()) toaster.show({ message: 'The browser blocked the window: allow pop-ups for this site, then try again', intent: Intent.WARNING, timeout: 10000 }, 'simulation-images');
@@ -250,9 +253,12 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
         {/* (closed, these two are only hidden: they keep the sub-chains people folded, how far they scrolled...) */}
         {closed.blocks && <ClosedPanel panels={panels} name="blocks" label="Blocks"/>}
         <div className="qa-sim-panel" hidden={!!closed.blocks}>
-          <h3>Blocks <span className="qa-sim-take-outs"><CloseArrow panels={panels} name="blocks" label="Blocks" to="left"/></span></h3>
+          <h3>Blocks <span className="qa-sim-take-outs">
+            {has_streams && <button type="button" className="qa-sim-take-out qa-sim-close" aria-pressed={full_names} aria-label="Whole stream names" title={full_names ? 'Back to short names' : 'Widen to show the whole names of the streams'} onClick={() => setFullNames(!full_names)}><Widen/></button>}
+            <CloseArrow panels={panels} name="blocks" label="Blocks" to="left"/>
+          </span></h3>
           <ListScroll>
-            {blocks.length > 0 ? <BlockList blocks={blocks} has_streams={has_streams} selected={selected} onSelect={index => setSelectedId(blocks[index]?.id ?? false)} edited_blocks={edited_blocks} onNeed={setNeed}
+            {blocks.length > 0 ? <BlockList blocks={blocks} has_streams={has_streams} selected={selected} onSelect={index => setSelectedId(blocks[index]?.id ?? false)} edited_blocks={edited_blocks} onNeed={setNeed} is_full={full_names}
               onStop={stop && (block => edit(stop, block?.id ?? ''))}
               onBypass={(skipped, on) => skipped.forEach(block => edit(block.bypass, on))}
             />

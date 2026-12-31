@@ -1040,6 +1040,11 @@ export const Arrow = ({ to }) => <svg width="9" height="7" viewBox="0 0 9 7" sha
   <path fill="currentColor" d="M0 3h9v1h-9zM5 0h1v1h-1zM6 1h1v1h-1zM7 2h1v1h-1zM7 4h1v1h-1zM6 5h1v1h-1zM5 6h1v1h-1z"/>
 </svg>;
 
+// To make columns as wide as what's in them, like the pointer between two columns of a spreadsheet
+export const Widen = () => <svg width="13" height="7" viewBox="0 0 13 7" shapeRendering="crispEdges" aria-hidden>
+  <path fill="currentColor" d="M0 0h1v7h-1zM12 0h1v7h-1zM2 3h9v1h-9zM3 2h1v3h-1zM4 1h1v1h-1zM4 5h1v1h-1zM9 2h1v3h-1zM8 1h1v1h-1zM8 5h1v1h-1z"/>
+</svg>;
+
 const menu = 'html[data-sim-palette]:not(.bp6-dark) #qa-sider';
 const image = (rows, colors) => `background-image: url("data:image/svg+xml,${encodeURIComponent(icon_svg(rows, colors))}")`;
 const rules = (icon, look) => `${icon} { ${look} }\n${icon} > svg { visibility: hidden; }`;
