@@ -10,9 +10,10 @@ Every metric, image, plot, flame graph and log line comes from running the proje
 flags its story sets at that commit. The only templated outputs are what needs infrastructure the demo doesn't have:
 links to CI jobs, and LSF job reports, whose numbers are still the run's measured ones.
 
-Two folders aren't part of that world, and have no story: small projects that show how one feature is used,
+Three folders aren't part of that world, and have no story. Small projects that show how one feature is used,
 [`annotations`](annotations/README.md) (test on what people marked on the inputs) and
-[`tuning-params`](tuning-params/README.md) (describe your parameters to the tuning form).
+[`tuning-params`](tuning-params/README.md) (describe your parameters to the tuning form), and modules to copy,
+[`image-readers`](image-readers/README.md) (read your own image formats).
 
 ## Kitefin Robotics (working name)
 

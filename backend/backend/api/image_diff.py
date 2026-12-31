@@ -172,8 +172,6 @@ def gray_difference(band_1, band_2, scale_1, scale_2):
 def largest_yiq_squared(image_1, image_2, factor, scale_1, scale_2):
   """The largest yiq_squared of the pixels of each cell of the grid"""
   height, width = image_1.shape[:2]
-  # memory-mapped arrays are slower to slice than plain ones (nothing is read here)
-  image_1, image_2 = np.asarray(image_1), np.asarray(image_2)
   # gray images: the distance grows with |difference|, we only compute it for the largest of each cell
   gray = is_gray(image_1) and is_gray(image_2)
   bytes_only = image_1.dtype == image_2.dtype == np.uint8 and image_1.shape == image_2.shape
@@ -188,12 +186,15 @@ def largest_yiq_squared(image_1, image_2, factor, scale_1, scale_2):
       out *= np.float32(scale)
 
   def cells(rows):
+    # read once: they may come from files (image_regions.py), and np.asarray(image) would be the whole image in memory
+    top, bottom = rows
+    rows_1, rows_2 = np.asarray(image_1[top:bottom]), np.asarray(image_2[top:bottom])
     buffers = None if gray else np.empty((6, chunk, width), dtype=np.float32)
     signed = np.empty((chunk, *image_1.shape[1:]), dtype=np.int16) if bytes_only and not gray else None
 
     def largest(start, stop):
       """The largest of each column of the rows, for each `factor` of them"""
-      band_1, band_2 = image_1[start:stop], image_2[start:stop]
+      band_1, band_2 = rows_1[start:stop], rows_2[start:stop]
       nb_cells = -(-(stop - start) // factor)
       if bytes_only and np.array_equal(band_1, band_2):
         return np.zeros((nb_cells, width), dtype=np.float32)
@@ -220,7 +221,7 @@ def largest_yiq_squared(image_1, image_2, factor, scale_1, scale_2):
       columns = values[:whole * factor].reshape(whole, factor, width).max(axis=1)
       return columns if whole == nb_cells else np.concatenate([columns, values[whole * factor:].max(axis=0)[None]])
 
-    start, stop = rows
+    start, stop = 0, bottom - top
     if chunk >= factor:
       columns = np.concatenate([largest(y, min(stop, y + chunk)) for y in range(start, stop, chunk)])
     else:
@@ -240,9 +241,8 @@ def largest_yiq_squared(image_1, image_2, factor, scale_1, scale_2):
 def reduced(image, factor, scale):
   """The image as RGB 0-255, averaged down by factor"""
   height, width = image.shape[:2]
-  image = np.asarray(image)
   # averaged as they are, without a float copy of the band
-  bands = _pool().map(lambda rows: block_reduce(image[rows[0]:rows[1]], factor, np.mean), _bands(height, width, factor))
+  bands = _pool().map(lambda rows: block_reduce(np.asarray(image[rows[0]:rows[1]]), factor, np.mean), _bands(height, width, factor))
   return as_rgb(np.concatenate(list(bands)), scale)
 
 

@@ -119,6 +119,24 @@ Other storage can still be mounted with `backend.extraVolumes`/`extraVolumeMount
 
 The backend also needs a volume for its own data (git clones, caches), `backend.data`. With several replicas, it must be `ReadWriteMany` too.
 
+### Keep the image cache on a local disk {/* #image-cache */}
+The image viewer reads pixel values from images decoded in `backend.data`, up to `storage.image_cache_gb` (20 GB). `ReadWriteMany` volumes are
+often network storage, slower for this. Give each pod a cache on its node's disk:
+
+```yaml
+backend:
+  env:
+    - {name: QABOARD_IMAGE_CACHE_DIR, value: /var/cache/qaboard-images}
+  extraVolumes:
+    - name: image-cache
+      emptyDir: {sizeLimit: 30Gi}
+  extraVolumeMounts:
+    - {name: image-cache, mountPath: /var/cache/qaboard-images}
+```
+
+Kubernetes evicts a pod whose `emptyDir` goes over its `sizeLimit`: keep it well above `storage.image_cache_gb`, which can be passed while an image
+is written. Each replica decodes the images it's asked for.
+
 ### Database
 - **CloudNativePG** (recommended): `database.cnpg.enabled: true` creates a PostgreSQL cluster with a primary, replicas and automatic failover. It needs the [CloudNativePG operator](https://cloudnative-pg.io/documentation/current/installation_upgrade/) in the cluster:
   ```bash

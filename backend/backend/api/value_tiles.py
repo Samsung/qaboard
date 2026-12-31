@@ -12,8 +12,9 @@ and adjusting their display (brightness, contrast, gamma) stretches those 8 bits
   cell (AGGREGATIONS). A cell with any difference never reads as none.
 
 Tiles are TILE x TILE cells; at scale s (a power of 2), a cell is s x s pixels of the image. The viewer asks only for
-the tiles it shows. Zoomed out, a tile covers many pixels: from scale CACHED_SCALE, tiles come from a reduced copy of
-the image (or of the difference), made once with one pass over the image and kept on disk (see api/image.py).
+the tiles it shows. Zoomed out, a tile covers many pixels (2048 x 2048 at scale 8): from scale 4, tiles come from reduced
+copies of the image (or of the difference), its levels, at the scales LEVELS. They are made together, once, with one pass
+over the image, and kept on disk (see api/image.py). Each is what the pixels give, not what the previous level gives.
 
 The 0-255 scale of the values is the display's (display_scale): what the image server and the browsers show, so that
 the viewer can show its own rendering of the 8-bit tiles until these arrive, and the two look the same.
@@ -28,12 +29,15 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
+from ..image_regions import Regions, chunk_rows
 from .image_diff import _bands, _pad_to, block_reduce
 
 
 TILE = 256
-# the reduced copies kept on disk: tiles at this scale or more come from them
-CACHED_SCALE = 16
+# the scales of the reduced copies kept on disk: tiles come from the one at their scale, or from the last when they're
+# further out. A color image of 200 megapixels: 150, 40 and 10 MB of means, 4 times less for its largest differences
+LEVELS = (4, 8, 16)
+CACHED_SCALE = LEVELS[-1]
 MAX_SCALE = 2 ** 12
 
 # Differences are coded in 8 bits, on a log scale: 0 is no difference at all, then STEPS_PER_OCTAVE codes per doubling
@@ -82,6 +86,11 @@ def display_scale(image, bits=None):
       return 255.0 if top <= 1.0 else 1.0
     return _once_per_file(image, from_sample)
   return None
+
+
+def needs_sample(image, bits=None):
+  """Whether display_scale reads values all over the image"""
+  return not (image.dtype.kind in 'ui' and (bits or image.dtype.itemsize <= 2)) and image.dtype != np.bool_
 
 
 # the bit depths of sensors and of image formats
@@ -159,10 +168,14 @@ def tile_region(shape, scale, tx, ty):
   return x0, y0, min(width, x0 + side), min(height, y0 + side)
 
 
-def _from_level(level, region, scale, func):
-  """The cells of a region at `scale` from a reduced copy at CACHED_SCALE"""
+def level_scale(scale):
+  """The scale of the reduced copy that tiles at `scale` come from, None for those that come from the image"""
+  return None if scale < LEVELS[0] else min(scale, CACHED_SCALE)
+
+
+def _from_level(level, region, scale, func, c=CACHED_SCALE):
+  """The cells of a region at `scale` from a reduced copy at the scale c"""
   x0, y0, x1, y1 = region
-  c = CACHED_SCALE
   part = np.asarray(level[y0 // c:math.ceil(y1 / c), x0 // c:math.ceil(x1 / c)])
   return block_reduce(part, scale // c, func)
 
@@ -189,38 +202,97 @@ def apply_tone(values_rgb, channel='rgb', exposure=0.0, gamma=1.0, brightness=0.
   return (np.clip(c, 0, 1) * 255 + 0.5).astype(np.uint8)
 
 
-# The whole images' reduced copies are computed by bands of rows in threads (numpy releases the GIL): ~4 times faster
-# on 4 cores, e.g. 0.5 s instead of 2 s for the differences of two 200-megapixel 16-bit images
+# The whole images' reduced copies are computed by bands of rows in threads (numpy and the decoders release the GIL)
 LEVEL_THREADS = min(4, os.cpu_count() or 1)
 
-def _by_bands(height, width, reduce):
-  """reduce(start, stop) of each band of rows of a whole image, concatenated"""
-  bands = list(_bands(height, width, CACHED_SCALE))
-  if LEVEL_THREADS < 2 or len(bands) < 2:
-    return np.concatenate([reduce(start, stop) for start, stop in bands])
-  with ThreadPoolExecutor(LEVEL_THREADS) as pool:
-    return np.concatenate(list(pool.map(lambda band: reduce(*band), bands)))
+def _by_bands(images, reduce):
+  """
+  {scale: array} of whole images of the same size: `reduce(bands of the images)` gives those of a band of rows, a
+  multiple of CACHED_SCALE but for the last. Images read from their files are read by larger chunks.
+  """
+  height, width = images[0].shape[:2]
+  if any(isinstance(image, Regions) for image in images):
+    step = chunk_rows(height, width, CACHED_SCALE, *images)
+    chunks = [(start, min(height, start + step)) for start in range(0, height, step)]
+  else:
+    chunks = list(_bands(height, width, CACHED_SCALE))
+  levels = {}
+  def reduce_chunk(chunk):
+    values = [np.asarray(image[slice(*chunk)]) for image in images]
+    for start, stop in _bands(chunk[1] - chunk[0], width, CACHED_SCALE):
+      for scale, part in reduce(*(value[start:stop] for value in values)).items():
+        if scale not in levels: # the first chunk is reduced alone
+          levels[scale] = np.empty((math.ceil(height / scale), *part.shape[1:]), dtype=part.dtype)
+        top = (chunk[0] + start) // scale
+        levels[scale][top:top + len(part)] = part
+  reduce_chunk(chunks[0])
+  if LEVEL_THREADS < 2 or len(chunks) < 3:
+    for chunk in chunks[1:]:
+      reduce_chunk(chunk)
+  else:
+    with ThreadPoolExecutor(LEVEL_THREADS) as pool:
+      list(pool.map(reduce_chunk, chunks[1:]))
+  return levels
+
+
+def _small_integers(dtype):
+  return dtype.kind in 'ui' and dtype.itemsize <= 2
+
+
+def _pooled(array, factor, func, dtype=None):
+  """Each factor x factor block of the first two axes (multiples of it) reduced with np.add or np.maximum: rows, then columns"""
+  h, w = array.shape[0] // factor, array.shape[1]
+  # whole rows at a time: numpy is slow on axes of a few values
+  rows = array.reshape(h, factor, w, *array.shape[2:])
+  total = func(rows[:, 0], rows[:, 1], dtype=dtype)
+  for i in range(2, factor):
+    func(total, rows[:, i], out=total)
+  columns = func(total[:, 0::factor], total[:, 1::factor])
+  for i in range(2, factor):
+    func(columns, total[:, i::factor], out=columns)
+  return columns
+
+
+def _mean_band(band):
+  height, width = band.shape[:2]
+  if not (_small_integers(band.dtype) or band.dtype == np.bool_):
+    return {scale: block_reduce(band, scale, np.mean).astype(np.float32, copy=False) for scale in LEVELS}
+  # integers: each level's sums are exactly those of the previous one's
+  sums = _pad_to(band, CACHED_SCALE, 'edge')
+  if band.dtype == np.bool_:
+    sums = sums.view(np.uint8)
+  levels = {}
+  previous = 1
+  for scale in LEVELS:
+    sums = _pooled(sums, scale // previous, np.add, np.int32 if band.dtype.kind == 'i' else np.uint32)
+    # past the edges, the cells of the padding
+    levels[scale] = (sums[:math.ceil(height / scale), :math.ceil(width / scale)] / (scale * scale)).astype(np.float32)
+    previous = scale
+  return levels
+
+
+def mean_levels(image):
+  """The image's values averaged down by each of LEVELS: {scale: float32 (h x w, or h x w x channels)}"""
+  return _by_bands([image], _mean_band)
 
 
 def mean_level(image):
   """The image's values averaged down by CACHED_SCALE, as float32 (h x w, or h x w x channels)"""
-  height, width = image.shape[:2]
-  level = _by_bands(height, width, lambda start, stop: block_reduce(np.asarray(image[start:stop]), CACHED_SCALE, np.mean))
-  return level.astype(np.float32, copy=False)
+  return mean_levels(image)[CACHED_SCALE]
 
 
 def levels_tile(image, scale, tx, ty, tone, level=None, bits=None):
   """
   The tile (tx, ty) at `scale` of the image with `tone` (apply_tone's arguments) applied: uint8, h x w x 3.
-  level: mean_level(image), for scales from CACHED_SCALE; else (or None) from the image. bits: see display_scale.
+  level: that of mean_levels(image) at level_scale(scale); None: from the image. bits: see display_scale.
   """
   factor = display_scale(image, bits)
   if factor is None:
     raise ValueError(f"Values of type {image.dtype} can't be shown")
   check_channels(image)
   region = tile_region(image.shape, scale, tx, ty)
-  if scale >= CACHED_SCALE and level is not None:
-    cells = _from_level(level, region, scale, np.mean)
+  if level is not None:
+    cells = _from_level(level, region, scale, np.mean, level_scale(scale))
   else:
     x0, y0, x1, y1 = region
     cells = block_reduce(np.asarray(image[y0:y1, x0:x1]), scale, np.mean)
@@ -277,12 +349,17 @@ def check_pair(a, b, bits=(None, None)):
 
 
 def _integer_differences(a, b):
-  """|a - b| per RGB channel of two images of the same integer type, in that type (no overflow, no conversion)"""
+  """|a - b| per RGB channel (one for two gray images) of two images of the same integer type, in that type (no overflow, no conversion)"""
   ca, cb = _color_channels(a), _color_channels(b)
   d = np.maximum(ca, cb) - np.minimum(ca, cb)
   if d.dtype.kind == 'i':
     d = d.view(np.dtype(f'u{d.dtype.itemsize}'))
-  return np.broadcast_to(d, (*d.shape[:2], 3)) if d.shape[2] == 1 else d
+  return d
+
+
+def _as_rgb(cells):
+  """Cells of one channel in each of the colors"""
+  return np.broadcast_to(cells, (*cells.shape[:2], 3)) if cells.shape[2] == 1 else cells
 
 
 def check_aggregation(aggregation):
@@ -346,8 +423,6 @@ def _cell_differences(a, b, region, scale, scales, aggregation='max'):
       cells = np.sqrt(cells)
     cells = _as_float32(cells)
     return cells if factor is None else cells * factor
-  if region == (0, 0, *a.shape[1::-1]) and scale == CACHED_SCALE:
-    return _by_bands(y1 - y0, width, reduce)
   return np.concatenate([reduce(start, stop) for start, stop in _bands(y1 - y0, width, scale)])
 
 
@@ -357,18 +432,63 @@ def _as_float32(values):
     return values.astype(np.float32)
 
 
-def diff_level(a, b, scales=None, aggregation='max'):
+def _codes_table(dtype, factor):
+  """encode_differences(d * factor) of every difference d of two images of an 8 or 16-bit integer type"""
+  return encode_differences(np.arange(1 << (8 * dtype.itemsize), dtype=np.float32) * np.float32(factor))
+
+
+def _diff_band(a, b, scales, aggregation, table):
+  """What the cells at each of LEVELS keep of the differences of two bands: see diff_levels"""
+  height, width = a.shape[:2]
+  as_integers = a.dtype == b.dtype and a.dtype.kind in 'ui' and scales[0] == scales[1]
+  d = np.ascontiguousarray(_integer_differences(a, b) if as_integers else differences(a, b, *scales))
+  factor = np.float32(scales[0]) if as_integers else None
+  levels = {}
+  previous = 1
+  if aggregation == 'max':
+    # the largest of a level's cells are those of the previous one's
+    d = _pad_to(d, CACHED_SCALE, 'constant')
+    for scale in LEVELS:
+      d = _pooled(d, scale // previous, np.maximum)
+      cells = d[:math.ceil(height / scale), :math.ceil(width / scale)]
+      levels[scale] = table[cells] if table is not None else encode_differences(cells if factor is None else cells.astype(np.float32) * factor)
+      previous = scale
+    return levels
+  if aggregation == 'rms':
+    with np.errstate(over='ignore'):
+      d = np.square(d, dtype=np.float32)
+  # sums of small integers (and of their squares) are exact in float64: each level's are those of the previous one's
+  exact = as_integers and _small_integers(a.dtype)
+  for scale in LEVELS:
+    with np.errstate(invalid='ignore'):
+      sums = _block_sums(d, scale // previous)
+      cells = _mean_of_cells(sums, height, width, scale)
+    if exact:
+      d, previous = sums, scale
+    if aggregation == 'rms':
+      cells = np.sqrt(cells)
+    cells = _as_float32(cells)
+    levels[scale] = cells if factor is None else cells * factor
+  return levels
+
+
+def diff_levels(a, b, scales=None, aggregation='max'):
   """
-  What each cell of CACHED_SCALE x CACHED_SCALE pixels keeps of the differences of two images (see AGGREGATIONS).
+  What each cell of scale x scale pixels keeps of the differences of two images (see AGGREGATIONS): {scale: array} for LEVELS.
   max: coded (uint8 h x w x 3), the largest code of cells being the code of their largest difference.
   rms, mean: the values (float32 h x w x 3, 0-255 display scale), that diff_tile combines by the cells' pixels.
+  Two gray images can have one channel instead of 3.
   scales: check_pair(a, b), if known.
   """
   check_aggregation(aggregation)
   scales = scales or check_pair(a, b)
-  height, width = a.shape[:2]
-  cells = _cell_differences(a, b, (0, 0, width, height), CACHED_SCALE, scales, aggregation)
-  return encode_differences(cells) if aggregation == 'max' else cells
+  table = _codes_table(a.dtype, scales[0]) if a.dtype == b.dtype and _small_integers(a.dtype) and scales[0] == scales[1] else None
+  return _by_bands([a, b], lambda band_a, band_b: _diff_band(band_a, band_b, scales, aggregation, table))
+
+
+def diff_level(a, b, scales=None, aggregation='max'):
+  """The level at CACHED_SCALE of diff_levels"""
+  return diff_levels(a, b, scales, aggregation)[CACHED_SCALE]
 
 
 def _aggregated_from_level(level, shape, region, scale, aggregation):
@@ -396,18 +516,20 @@ def diff_tile(a, b, scale, tx, ty, level=None, scales=None, aggregation='max'):
   The differences a - b of each cell of the tile (tx, ty) at `scale`, per channel, coded: uint8 h x w x 3.
   aggregation: what a cell keeps of its pixels' differences, one of AGGREGATIONS: the largest (max), their root mean
   square (rms) or their mean (mean). NaN against a number is 255 with all of them.
-  level: diff_level(a, b, aggregation=aggregation), for scales from CACHED_SCALE; else (or None) from the images.
+  level: that of diff_levels(a, b, aggregation=aggregation) at level_scale(scale); None: from the images.
   scales: check_pair(a, b), if known.
   """
   check_aggregation(aggregation)
   scales = scales or check_pair(a, b)
   region = tile_region(a.shape, scale, tx, ty)
-  if scale >= CACHED_SCALE and level is not None:
+  if level is not None:
     if aggregation == 'max':
       # the codes grow with the differences: the largest code is the code of the largest difference
-      return _from_level(level, region, scale, np.max)
-    return encode_differences(_aggregated_from_level(level, a.shape, region, scale, aggregation))
-  return encode_differences(_cell_differences(a, b, region, scale, scales, aggregation))
+      return _as_rgb(_from_level(level, region, scale, np.max, level_scale(scale)))
+    if scale < CACHED_SCALE:
+      return _as_rgb(encode_differences(_from_level(level, region, scale, np.mean, scale)))
+    return _as_rgb(encode_differences(_aggregated_from_level(level, a.shape, region, scale, aggregation)))
+  return _as_rgb(encode_differences(_cell_differences(a, b, region, scale, scales, aggregation)))
 
 
 def compress(codes):

@@ -2,21 +2,27 @@
 The pixel values of images, and the regions where two images differ most, for the image viewer.
 They need a logged-in user who can read the images (see files.readable_file).
 """
+import errno
+import functools
 import logging
+import math
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
-from flask import request, jsonify, Response
+from flask import request, jsonify, make_response, Response
 
 from backend.flask_app import app
 from .image_diff import METHODS, difference_map, find_regions, grid_factor
-from .. import decode_slots
-from ..images import is_big, read_image
+from .. import decode_slots, image_regions
+from ..image_regions import Changed, Regions, Unsure
+from ..images import BIG_PIXELS, is_big, read_image
 from ..sensor import sensor_info
 from .auth import login_required, reads_only
 from .files import readable_file
 from ..thumbnails import Busy
+from qaboard.images import site_reader
 
 import os
 import json
@@ -34,12 +40,37 @@ except ImportError: # not on Linux
 
 from backend.config import qaboard_data_dir
 
-# The pixel values of images, decoded once and kept on disk, memory-mapped.
-# We work with huge images (100-200MP). Decoding them can take seconds (e.g. raw formats), but the image viewer asks for
-# their values as users hover them, and for the regions they zoom on. Once decoded, reading a region only reads it.
-# An in-memory LRU cache would use too much memory: images can be 300MB, and each worker would keep its own copies.
+# The pixel values of images. We work with huge images (100-200MP), 0.4 to 1.2 GB once decoded, that the image viewer reads
+# a few pixels of, as users hover them and zoom. So, in this order:
+# 1. their regions are read from their file, when it's possible (image_regions.py): nothing is kept,
+# 2. else they are decoded once, by bands when we can, and kept on disk here, where regions are read.
+# Never in memory: each worker would keep its own copies. Nor memory-mapped: the cache can be on network storage, where
+# another host may remove a file we read, which kills a process that maps it.
 image_cache_dir = Path(os.environ.get('QABOARD_IMAGE_CACHE_DIR', qaboard_data_dir / 'cache' / 'images'))
 image_cache_dir.mkdir(exist_ok=True, parents=True)
+
+NETWORK_FILESYSTEMS = {'nfs', 'nfs4', 'cifs', 'smb3', 'smbfs', 'lustre', 'ceph', 'glusterfs', 'fuse.glusterfs', 'fuse.sshfs', 'afs', '9p'}
+
+def network_filesystem(path, mounts=Path('/proc/mounts')):
+  """The type of the network filesystem a folder is on, e.g. nfs4, or None: a local disk, or we don't know"""
+  try:
+    folder = os.path.realpath(path)
+    entries = [line.split() for line in mounts.read_text().splitlines()]
+  except OSError: # not on Linux
+    return None
+  found = ('', '')
+  for _, mount, kind, *_ in entries:
+    mount = mount.replace('\\040', ' ')
+    # the closest mount, the last of those at the same place
+    if (folder == mount or folder.startswith(mount.rstrip('/') + '/')) and len(mount) >= len(found[0]):
+      found = (mount, kind)
+  return found[1] if found[1] in NETWORK_FILESYSTEMS else None
+
+if (_network := network_filesystem(image_cache_dir)) is not None:
+  logger.warning("The cache of decoded images, %s, is on network storage (%s): each tile users see is read from there. "
+                 "Set QABOARD_IMAGE_CACHE_DIR to a folder of a local disk", image_cache_dir, _network)
+
+
 # The disk space they can use: we remove the least recently used
 def image_cache_bytes() -> float:
   """The size of the cache: storage.image_cache_gb (QABOARD_IMAGE_CACHE_GB)"""
@@ -56,149 +87,279 @@ _thread_locks_guard = threading.Lock()
 @contextlib.contextmanager
 def _image_lock(hash):
   """One process at a time decodes an image, and other images are decoded at the same time"""
-  if fcntl is None:
+  file = None
+  if fcntl is not None:
+    file = open(image_cache_dir / f"{hash}.lock", 'a')
+    try:
+      fcntl.flock(file, fcntl.LOCK_EX)
+    except OSError as e:
+      # network storage without locks: other processes may decode it too, to files of their own
+      file.close()
+      file = None
+      if e.errno not in (errno.ENOLCK, errno.EOPNOTSUPP, errno.ENOSYS):
+        raise
+  if file is None:
     with _thread_locks_guard:
       lock = _thread_locks.setdefault(hash, threading.Lock())
     with lock:
       yield
     return
-  with open(image_cache_dir / f"{hash}.lock", 'a') as f:
-    fcntl.flock(f, fcntl.LOCK_EX)
-    try:
-      yield
-    finally:
-      fcntl.flock(f, fcntl.LOCK_UN)
+  # closing it releases the lock
+  with file:
+    yield
 
 
-def clear_memmapped_cache_dir(keep=None):
-  """Removes the least recently used images until the cache fits in image_cache_bytes()"""
+def clear_memmapped_cache_dir(keep=()):
+  """Removes the least recently used images until the cache fits in image_cache_bytes(), but those of `keep`"""
   limit = image_cache_bytes()
+  now = time.time()
   entries = []
-  for data in image_cache_dir.glob('*.dat'):
-    try: # other processes may have deleted it
-      stat = data.stat()
-    except FileNotFoundError:
-      continue
-    entries.append((stat.st_mtime, stat.st_size, data))
+  # listed once: on network storage, each listing and each file's date can be a round trip
+  with os.scandir(image_cache_dir) as listing:
+    for entry in listing:
+      path = Path(entry.path)
+      try: # other processes may have deleted it
+        if path.suffix == '.dat':
+          stat = entry.stat()
+          entries.append((stat.st_mtime, stat.st_size, path))
+        elif path.suffix in ('.tmp', '.lock') and now - entry.stat().st_mtime > 3600:
+          # what interrupted processes left, and old locks
+          path.unlink(missing_ok=True)
+      except FileNotFoundError:
+        continue
   total = sum(size for _, size, _ in entries)
   for _, size, data in sorted(entries): # least recently used first
     if total <= limit:
       break
-    if data.stem == keep:
+    if data.stem in keep:
       continue
     logger.debug("Removing %s from the cache", data)
     data.unlink(missing_ok=True)
     data.with_suffix('.json').unlink(missing_ok=True)
     total -= size
-  # what interrupted processes left, old locks, and the regions where images differ that nobody asked for in a month
-  now = time.time()
-  for path, age in [
-    *((path, 3600) for path in image_cache_dir.glob('*.tmp')),
-    *((path, 3600) for path in image_cache_dir.glob('*.lock')),
-    *((path, 30 * 24 * 3600) for path in regions_cache_dir.glob('*.json')),
-  ]:
+  # the regions where images differ that nobody asked for in a month
+  for path in regions_cache_dir.glob('*.json'):
     try:
-      if now - path.stat().st_mtime > age:
+      if now - path.stat().st_mtime > 30 * 24 * 3600:
         path.unlink(missing_ok=True)
     except FileNotFoundError:
       pass
 
 
-# The images this process opened recently: hash => [array, meta, when we last marked it as used]
+# The decoded images this process read recently: hash => [their shape, type and metadata, when we last marked it as used]
 _opened = OrderedDict()
+# The images whose regions are read from their file: hash => (Regions, metadata), or None for those to decode
+_regions = OrderedDict()
 _opened_lock = threading.Lock()
-_opened_max = 32
+_opened_max = 64
 
-def _open_cached(hash, data_path, info_path):
+def _remember(entries, hash, entry):
+  with _opened_lock:
+    entries[hash] = entry
+    entries.move_to_end(hash)
+    while len(entries) > _opened_max:
+      entries.popitem(last=False)
+  return entry
+
+
+def _open_cached(hash):
+  """
+  (values, metadata) of a decoded image. Raises Changed when it isn't in the cache, ValueError when it's broken. The
+  values can be read as long as they're referenced, even once another process removed the file.
+  """
+  data_path = image_cache_dir / f"{hash}.dat"
+  file = image_regions.OpenFile(data_path)
   with _opened_lock:
     entry = _opened.get(hash)
-    if entry is not None:
-      _opened.move_to_end(hash)
   if entry is None:
-    info = json.loads(info_path.read_text())
-    entry = [np.memmap(data_path, dtype=info['dtype'], mode='r', shape=tuple(info['shape'])), info['meta'], 0]
-    with _opened_lock:
-      _opened[hash] = entry
-      while len(_opened) > _opened_max:
-        _opened.popitem(last=False)
+    try:
+      info = json.loads((image_cache_dir / f"{hash}.json").read_text())
+    except FileNotFoundError as e:
+      raise Changed("It was just removed") from e
+    entry = _remember(_opened, hash, [info, 0])
+  info = entry[0]
+  image = image_regions.FileRegions(data_path, info['shape'], info['dtype'], file=file)
+  if file.stat.st_size != math.prod(image.shape) * image.dtype.itemsize: # e.g. after a full disk
+    raise ValueError("The file is truncated")
   # Recently used images stay in the cache. Once a minute is enough.
   now = time.time()
-  if now - entry[2] > 60:
-    entry[2] = now
+  if now - entry[1] > 60:
+    entry[1] = now
     try:
       os.utime(data_path)
     except FileNotFoundError: # another process removed it: we still have it open
       pass
-  return entry[0], entry[1]
+  return image, info['meta']
 
 
-# Changes when images are decoded differently, so that what was decoded before isn't served (evicted as least used).
-# 2: 16-bit color PNGs and TIFFs keep their 16 bits. 3: the metadata is a dict, whoever read the image
-DECODER_VERSION = 3
+def _cached(hash):
+  """_open_cached, or None when it isn't there. A broken entry is removed"""
+  try:
+    return _open_cached(hash)
+  except Changed:
+    return None
+  except ValueError as e: # e.g. json.JSONDecodeError
+    logger.warning("The cached values %s can't be read (%s): decoding them again", hash, type(e).__name__)
+    with _opened_lock:
+      _opened.pop(hash, None)
+    for suffix in ('.dat', '.json'):
+      (image_cache_dir / f"{hash}{suffix}").unlink(missing_ok=True)
+    return None
 
-def _decode_to(hash, image_path, data_path, info_path):
-  """Decodes the image and writes its values in the cache"""
-  image, meta = read_image(image_path)
-  image = np.asarray(image)
+
+# In the background, at most this much of what we write waits to be on the disk: containers' memory limits count it
+SYNC_BYTES = 128 * 1024 ** 2
+DECODE_THREADS = min(4, os.cpu_count() or 1)
+
+def _write_cached(hash, image, meta):
+  """Writes the values of an image (an array, or Regions) in the cache, by bands: never the whole image in memory if it isn't already"""
   # unique names: on shared storage, processes on other hosts may write it too
   tmp = f"{hash}.{os.getpid()}.{threading.get_ident()}"
   tmp_data = image_cache_dir / f"{tmp}.dat.tmp"
   tmp_info = image_cache_dir / f"{tmp}.json.tmp"
+  height, width = image.shape[:2]
+  pixel_bytes = image.dtype.itemsize * math.prod(image.shape[2:])
   try:
-    fp = np.memmap(tmp_data, dtype=image.dtype, mode='w+', shape=image.shape)
-    fp[:] = image[:]
-    fp.flush()
-    del fp
-    tmp_info.write_text(json.dumps({"meta": meta, "shape": image.shape, "dtype": str(image.dtype)}))
-    tmp_data.rename(data_path)
-    tmp_info.rename(info_path)
+    with open(tmp_data, 'wb', buffering=0) as file:
+      written = 0
+      lock = threading.Lock()
+      def write(values, y, x=0):
+        nonlocal written
+        data, offset = memoryview(np.ascontiguousarray(values)).cast('B'), (y * width + x) * pixel_bytes
+        while data:
+          size = os.pwrite(file.fileno(), data, offset)
+          data, offset = data[size:], offset + size
+          with lock:
+            written += size
+            sync = written >= SYNC_BYTES
+            if sync:
+              written = 0
+          if sync:
+            os.fdatasync(file.fileno())
+      if isinstance(image, image_regions.ReaderRegions) and image.has_bands:
+        for y, values in image.bands():
+          write(values, y)
+      elif isinstance(image, Regions) and not image.by_rows:
+        # stored by columns: read by columns
+        columns = max(1, image_regions.CHUNK_BYTES * 8 // (height * pixel_bytes))
+        for x in range(0, width, columns):
+          values = image[:, x:x + columns]
+          for y in range(height):
+            write(values[y], y, x)
+      else:
+        rows = image_regions.chunk_rows(height, width, 1, image)
+        def copy(y):
+          write(image[y:y + rows], y)
+        if isinstance(image, image_regions.TiffRegions) and DECODE_THREADS > 1:
+          # decoding releases the GIL
+          with ThreadPoolExecutor(DECODE_THREADS) as pool:
+            list(pool.map(copy, range(0, height, rows)))
+        else:
+          for y in range(0, height, rows):
+            copy(y)
+      os.fsync(file.fileno())
+    tmp_info.write_text(json.dumps({"meta": meta, "shape": image.shape, "dtype": image.dtype.str}))
+    tmp_data.rename(image_cache_dir / f"{hash}.dat")
+    tmp_info.rename(image_cache_dir / f"{hash}.json")
   finally:
     tmp_data.unlink(missing_ok=True)
     tmp_info.unlink(missing_ok=True)
 
 
-def decoded_image(image_path):
+# Changes when images are decoded differently, so that what was decoded before isn't served (evicted as least used).
+# 2: 16-bit color PNGs and TIFFs keep their 16 bits. 3: the metadata is a dict, whoever read the image
+DECODER_VERSION = 3
+# Regions are read from compressed files when they need at most this many pixels decoded. For more, e.g. the analysis of a
+# whole view, that users ask for again as they move, the image is decoded once
+REGION_PIXELS = 6_000_000
+
+
+def file_key(path):
+  stat = path.stat()
+  return [str(path), stat.st_size, stat.st_mtime_ns]
+
+
+def image_key(path):
   """
-  The image's pixel values as a (memory-mapped) numpy array, and what they are. Raises if it can't be read, or Busy
-  when too many other images are being decoded (decode_slots.py).
+  What the values of an image depend on: its file, and for sites' formats their reader and the other files it reads, like
+  a raw's sidecar (qaboard/images.py)
+  """
+  key = file_key(path)
+  reader = site_reader(path)
+  if reader is None:
+    return key
+  others = []
+  for other in reader.other_files(path) if reader.other_files else []:
+    try:
+      others.append(file_key(Path(other)))
+    except OSError:
+      others.append([str(other), None, None])
+  return [*key, reader.name, reader.version, others]
+
+
+def _source(image_path):
+  """(values, metadata) of an image's file: Regions if its reader gives them, else an array, decoded"""
+  reader = site_reader(image_path)
+  if reader is not None and reader.open is not None:
+    image, meta = reader.open(image_path)
+    return image_regions.of_reader(image, image_path), meta or {}
+  image, meta = read_image(image_path)
+  return image_regions.of_reader(image, image_path), meta
+
+
+def _in_place(source, pixels):
+  """Whether to read `pixels` pixels (None: all) of an image from its file"""
+  if not isinstance(source, Regions) or not getattr(source, 'has_regions', True):
+    return False
+  return source.in_place or (pixels is not None and source.cost(pixels) <= REGION_PIXELS)
+
+
+def decoded_image(image_path, pixels=None):
+  """
+  (values, what they are) of an image. The values are Regions: `values[y0:y1, x0:x1]` are arrays. pixels: how many will be
+  read, None for all: a few are read from the file itself if we can, without decoding the rest.
+  Raises if it can't be read, or Busy when too many other images are being decoded (decode_slots.py).
   """
   # from now: requests that waited for another one to decode this image don't start waiting again
   deadline = time.monotonic() + decode_slots.WAIT_S
-  key = f"{DECODER_VERSION}-{image_path}-{image_path.stat().st_mtime}"
-  hash = hashlib.sha1(key.encode()).hexdigest()
-  data_path = image_cache_dir / f"{hash}.dat"
-  info_path = image_cache_dir / f"{hash}.json"
-  # Hot path: no lock needed, just read
+  hash = hashlib.sha1(json.dumps([DECODER_VERSION, *image_key(image_path)]).encode()).hexdigest()
   with _opened_lock:
-    opened = hash in _opened
-  if opened or (data_path.exists() and info_path.exists()):
-    try:
-      return _open_cached(hash, data_path, info_path)
-    except (FileNotFoundError, ValueError): # e.g. json.JSONDecodeError
-      pass # removed meanwhile, or broken: we check again with the lock
+    entry = _regions.get(hash)
+    known = hash in _regions
+  decode = known and entry is None
+  if entry is not None and _in_place(entry[0], pixels):
+    return entry
+  if (found := _cached(hash)) is not None:
+    return found
+  reader = site_reader(image_path)
+  if not known and (reader is None or reader.open is not None):
+    # opening them reads a header: no need to wait for our turn
+    source, meta = (image_regions.open_tiff(image_path), None) if reader is None else _source(image_path)
+    entry = _remember(_regions, hash, (source, source.meta if meta is None else meta) if isinstance(source, Regions) else None)
+    if entry is not None and _in_place(entry[0], pixels):
+      return entry
   with _image_lock(hash):
-    if data_path.exists() and info_path.exists():
-      try:
-        return _open_cached(hash, data_path, info_path)
-      except (FileNotFoundError, ValueError) as e: # e.g. a truncated file, after a full disk: we decode it again
-        logger.warning("The cached values of %s can't be read (%s): decoding it again", image_path, type(e).__name__)
-        with _opened_lock:
-          _opened.pop(hash, None)
-        data_path.unlink(missing_ok=True)
-        info_path.unlink(missing_ok=True)
+    if (found := _cached(hash)) is not None:
+      return found
     logger.debug("Not cached: %s", image_path)
-    # held until the values are written: they're in memory until then
+    # held until the values are written: they can be in memory until then
     with decode_slots.slot('big' if is_big(image_path) else 'image', deadline):
-      _decode_to(hash, image_path, data_path, info_path)
-    clear_memmapped_cache_dir(keep=hash)
-    return _open_cached(hash, data_path, info_path)
+      source, meta = entry if entry is not None else _source(image_path)
+      if not decode and _in_place(source, pixels):
+        # e.g. the reader gave a memory map
+        return _remember(_regions, hash, (source, meta))
+      _write_cached(hash, source, meta)
+    clear_memmapped_cache_dir(keep=(hash,))
+    return _open_cached(hash)
 
 
-def maybe_memmapped_read_image(image_path):
+def maybe_memmapped_read_image(image_path, pixels=None):
   """Like decoded_image, but returns (image, meta, error)"""
   try:
-    image, meta = decoded_image(image_path)
+    image, meta = decoded_image(image_path, pixels)
     return image, meta, None
+  except (Changed, Unsure):
+    raise # see again_if_changed
   except Exception as e:
     return None, None, e
 
@@ -210,50 +371,55 @@ def unreadable_image(error, message=None):
   return jsonify({"error": message or str(error)}), 400
 
 
-# Arrays computed from images (e.g. their reduced copies for the viewer's tiles: api/value_tiles.py), kept next to the
-# decoded images, memory-mapped, and evicted with them
-def cached_array(parts, compute):
+def again_if_changed(handler):
   """
-  The array `compute()` gives, computed once for `parts` (what it depends on: name the files with their mtime) and
-  kept on disk. Processes and threads asking at once wait for the one computing it.
+  For the endpoints that read images: once more when a file was replaced, or removed from the cache, while we read it
+  (then it's being written: the client can try again), or by decoding the image if a region couldn't be.
   """
-  key = json.dumps(parts, default=str)
-  hash = hashlib.sha1(key.encode()).hexdigest()
-  data_path = image_cache_dir / f"{hash}.dat"
-  info_path = image_cache_dir / f"{hash}.json"
-  for attempt in range(2):
-    if data_path.exists() and info_path.exists():
+  @functools.wraps(handler)
+  def wrapper(*args, **kwargs):
+    try:
+      return handler(*args, **kwargs)
+    except (Changed, Unsure) as e:
+      with _opened_lock:
+        if isinstance(e, Changed):
+          _regions.clear()
+        for hash, entry in _regions.items():
+          if isinstance(e, Unsure) and entry is not None and entry[0].filename == e.filename:
+            _regions[hash] = None
       try:
-        return _open_cached(hash, data_path, info_path)[0]
-      except (FileNotFoundError, ValueError):
-        pass
-    if attempt:
-      break
-    with _image_lock(hash):
-      if data_path.exists() and info_path.exists():
-        continue
-      array = np.ascontiguousarray(compute())
-      tmp = f"{hash}.{os.getpid()}.{threading.get_ident()}"
-      tmp_data = image_cache_dir / f"{tmp}.dat.tmp"
-      tmp_info = image_cache_dir / f"{tmp}.json.tmp"
-      try:
-        fp = np.memmap(tmp_data, dtype=array.dtype, mode='w+', shape=array.shape)
-        fp[:] = array
-        fp.flush()
-        del fp
-        tmp_info.write_text(json.dumps({"meta": None, "shape": array.shape, "dtype": str(array.dtype)}))
-        tmp_data.rename(data_path)
-        tmp_info.rename(info_path)
-      finally:
-        tmp_data.unlink(missing_ok=True)
-        tmp_info.unlink(missing_ok=True)
-      clear_memmapped_cache_dir(keep=hash)
-  # removed by another process as soon as it was written: computed again, not kept
-  return compute()
+        return handler(*args, **kwargs)
+      except Unsure as e:
+        # the other image of a difference, or a site's reader that can't read its own image
+        return unreadable_image(e)
+      except Changed as e:
+        return jsonify({"error": f"{e}: it's being written, try again in a few seconds", "reason": "busy"}), 503, {'Retry-After': '2', 'Cache-Control': 'no-store'}
+  return wrapper
+
+
+# Arrays computed from images (their reduced copies for the viewer's tiles: api/value_tiles.py), kept next to the decoded
+# images, and evicted with them
+def cached_arrays(keys, name, compute):
+  """
+  The array `name` of those `compute()` gives, {name: array}, computed once for keys[name] (what each depends on: name
+  the files with their dates) and kept on disk. Processes and threads asking at once wait for the one computing them.
+  """
+  hashes = {name: hashlib.sha1(json.dumps(parts, default=str).encode()).hexdigest() for name, parts in keys.items()}
+  if (found := _cached(hashes[name])) is not None:
+    return found[0]
+  with _image_lock(next(iter(hashes.values()))):
+    if (found := _cached(hashes[name])) is not None:
+      return found[0]
+    arrays = compute()
+    for other, array in arrays.items():
+      _write_cached(hashes[other], array, None)
+    clear_memmapped_cache_dir(keep=tuple(hashes.values()))
+  return arrays[name]
 
 
 @app.route("/api/v1/output/image/pixel", methods=['GET'])
 @login_required
+@again_if_changed
 def get_pixel():
   try:
     x = int(request.args['x'])
@@ -265,10 +431,7 @@ def get_pixel():
     return denied
   if not image_path.is_file():
     return jsonify({"error": f"Cannot find {image_path.name}"}), 404
-  # We work with huge images (100-200MP). Loading them each request can be very slow (~seconds).
-  # Since the frontend may request 5-10 pixel values per second, we need some form of caching.
-  # An in-memory LRU cache would use too much memory: images can be 300MB, and each worker would keep its own copies.
-  image, meta, error = maybe_memmapped_read_image(image_path)
+  image, meta, error = maybe_memmapped_read_image(image_path, pixels=1)
   if error:
     return unreadable_image(error)
   # numpy would answer negative coordinates with pixels from the other edge
@@ -300,6 +463,7 @@ def _for_javascript(region):
 
 @app.route("/api/v1/output/image/pixels", methods=['GET'])
 @login_required
+@again_if_changed
 def get_pixels():
   """
   The values of the pixels of a region of an image: image[y:y+h, x:x+w]. The region is cut at the image's right and
@@ -320,7 +484,7 @@ def get_pixels():
     return denied
   if not image_path.is_file():
     return jsonify({"error": f"Cannot find {image_path.name}"}), 404
-  image, meta, error = maybe_memmapped_read_image(image_path)
+  image, meta, error = maybe_memmapped_read_image(image_path, pixels=w * h)
   if error:
     return unreadable_image(error)
   height, width = image.shape[:2]
@@ -357,6 +521,27 @@ def get_pixels():
   })
 
 
+# In the ETags of what's computed from an image's values: change it when the answers do
+ANALYSIS_VERSION = 1
+
+def _validated(image_path, compute):
+  """
+  `compute()`, a response, with an ETag, or 304 if the browser has it already: users go back and forth between views, and
+  each reads up to the whole image. Browsers ask every time, so call this once the access was checked.
+  """
+  try:
+    key = [ANALYSIS_VERSION, DECODER_VERSION, *image_key(image_path), request.path, sorted(request.args.items(multi=True))]
+  except Exception: # e.g. not found: it says it
+    return compute()
+  etag = hashlib.sha1(json.dumps(key, default=str).encode()).hexdigest()
+  # weak: nginx makes them so when it compresses answers
+  response = Response(status=304) if request.if_none_match.contains_weak(etag) else make_response(compute())
+  if response.status_code in (200, 304):
+    response.set_etag(etag, weak=True)
+    response.headers['Cache-Control'] = 'private, no-cache'
+  return response
+
+
 def _analysis_request(image_path):
   """The image (at image_path, readable_file's), region and layout of an analysis request, or (None, an error response)"""
   from .. import image_analysis
@@ -376,7 +561,7 @@ def _analysis_request(image_path):
     return None, (jsonify({"error": f"Invalid layout: {e}"}), 400)
   if not image_path.is_file():
     return None, (jsonify({"error": f"Cannot find {image_path.name}"}), 404)
-  image, _, error = maybe_memmapped_read_image(image_path)
+  image, _, error = maybe_memmapped_read_image(image_path, pixels=region[2] * region[3])
   if error:
     return None, unreadable_image(error)
   height, width = image.shape[:2]
@@ -387,6 +572,7 @@ def _analysis_request(image_path):
 
 @app.route("/api/v1/output/image/analysis", methods=['GET'])
 @login_required
+@again_if_changed
 def get_image_analysis():
   """
   The analysis of a region of an image's own values, per channel, over all its pixels: statistics, histograms (linear
@@ -397,10 +583,14 @@ def get_image_analysis():
   channels) or layout=channels (count: how many of the pixels' channels); black and white: the levels known, for the
   shares of clipped values.
   """
-  from .. import image_analysis
   image_path, denied = readable_file(request.args.get('image_url'))
   if denied:
     return denied
+  return _validated(image_path, lambda: _analysis(image_path))
+
+
+def _analysis(image_path):
+  from .. import image_analysis
   parsed, error = _analysis_request(image_path)
   if error:
     return error
@@ -413,6 +603,7 @@ def get_image_analysis():
 
 @app.route("/api/v1/output/image/highlight", methods=['GET'])
 @login_required
+@again_if_changed
 def get_image_highlight():
   """
   Which pixels of a region of an image have their values in a range [lo, hi], for the viewer to highlight them: the
@@ -422,10 +613,14 @@ def get_image_highlight():
   each. Headers: X-Mask-Shape (h,w), X-Mask-Scale (pixels per cell, along x and y), X-Mask-Region (x,y,w,h, in the
   image's pixels), X-Mask-Selected and X-Mask-Total (pixels in the range, and with a value).
   """
-  from .. import image_analysis
   image_path, denied = readable_file(request.args.get('image_url'))
   if denied:
     return denied
+  return _validated(image_path, lambda: _highlight(image_path))
+
+
+def _highlight(image_path):
+  from .. import image_analysis
   parsed, error = _analysis_request(image_path)
   if error:
     return error
@@ -488,6 +683,7 @@ def image_access():
 @app.route("/api/v1/output/image/diff", methods=['POST'])
 @login_required
 @reads_only
+@again_if_changed
 def get_rois():
   """
   The regions where two images differ most, the largest difference first: [{x, y, w, h, peak_x, peak_y, value, diff}]
@@ -517,8 +713,7 @@ def get_rois():
     if not path.is_file():
       return jsonify({"error": f"The {label} run has no {path.name}"}), 404
 
-  stats = [path_new.stat(), path_ref.stat()]
-  images_key = [REGIONS_VERSION, str(path_new), str(path_ref), [(s.st_size, s.st_mtime_ns) for s in stats], method]
+  images_key = [REGIONS_VERSION, image_key(path_new), image_key(path_ref), method]
   key = json.dumps([*images_key, count, min_size, max_size])
   cached = regions_cache_dir / f"{hashlib.sha1(key.encode()).hexdigest()}.json"
   try:
@@ -540,7 +735,7 @@ def get_rois():
   decoded = time.time()
   # the difference is kept (4 MB at most), for other sizes or numbers of regions
   factor = grid_factor(image_new.shape)
-  delta = cached_array(['difference', *images_key], lambda: difference_map(image_new, image_ref, method)[0])
+  delta = np.asarray(cached_arrays({'difference': ['difference', *images_key]}, 'difference', lambda: {'difference': difference_map(image_new, image_ref, method)[0]}))
   body = json.dumps(find_regions(delta, factor, image_new.shape, count, min_size, max_size)).encode()
   tmp = cached.with_name(f"{cached.name}.{os.getpid()}.{threading.get_ident()}.tmp")
   tmp.write_bytes(body)
@@ -564,30 +759,50 @@ def _tile_index():
   return scale, tx, ty
 
 
-def _readable_image(url):
+def _readable_image(url, scale):
   """
-  (the decoded image at a URL the caller can read, its path, its values' bit depth if its reader says it, None), or
-  (None, None, None, an error response)
+  (the image at a URL the caller can read, for a tile at `scale`, its path, its values' bit depth if its reader says it,
+  None), or (None, None, None, an error response)
   """
+  from . import value_tiles
   image_path, denied = readable_file(url)
   if denied:
     return None, None, None, denied
   if not image_path.is_file():
     return None, None, None, (jsonify({"error": f"Cannot find {image_path.name}"}), 404)
-  image, meta, error = maybe_memmapped_read_image(image_path)
+  # Zoomed out, the tiles come from reduced copies, made with one pass over the image: it needn't be decoded on the disk too
+  side = value_tiles.TILE * scale if 1 <= scale < value_tiles.LEVELS[0] else 1
+  image, meta, error = maybe_memmapped_read_image(image_path, pixels=side * side)
   if error:
     return None, None, None, unreadable_image(error)
   # e.g. raws: 10-bit values in 64-bit integers
-  return image, image_path, (sensor_info(meta) or {}).get('bit_depth'), None
+  bits = (sensor_info(meta) or {}).get('bit_depth')
+  if isinstance(image, Regions) and not image.in_place and (value_tiles.needs_sample(image, bits) or not image.by_rows):
+    image, _, error = maybe_memmapped_read_image(image_path)
+    if error:
+      return None, None, None, unreadable_image(error)
+  return image, image_path, bits, None
 
 
-def file_key(path):
-  stat = path.stat()
-  return [str(path), stat.st_size, stat.st_mtime_ns]
+def _level(parts, scale, images, compute):
+  """The reduced copy of images that tiles at `scale` come from, None for those that come from the images. parts: what it depends on"""
+  from . import value_tiles
+  wanted = value_tiles.level_scale(scale)
+  if wanted is None:
+    return None
+  # CACHED_SCALE: the key it always had, so that the levels already cached are still used
+  keys = {level: [*parts, *([] if level == value_tiles.CACHED_SCALE else [f'1/{level}'])] for level in value_tiles.LEVELS}
+  def in_turn():
+    # reading decoded images takes little memory
+    decodes = any(math.prod(image.shape[:2]) >= BIG_PIXELS and not getattr(image, 'in_place', False) for image in images)
+    with decode_slots.slot('big' if decodes else 'image', time.monotonic() + decode_slots.WAIT_S):
+      return compute()
+  return cached_arrays(keys, wanted, in_turn)
 
 
 @app.route("/api/v1/output/image/levels-tile", methods=['GET'])
 @login_required
+@again_if_changed
 def get_levels_tile():
   """
   A tile of an image with display adjustments applied to its own values (16-bit, float...), as an 8-bit PNG: the image
@@ -612,15 +827,17 @@ def get_levels_tile():
     }
   except (KeyError, ValueError) as e:
     return jsonify({"error": f"scale, x and y are integers, exposure, gamma, brightness and contrast numbers: {e}"}), 400
-  image, image_path, bits, error = _readable_image(request.args.get('image_url'))
+  image, image_path, bits, error = _readable_image(request.args.get('image_url'), scale)
   if error:
     return error
   start = time.time()
   try:
-    level = None
-    if scale >= value_tiles.CACHED_SCALE:
-      level = cached_array(['levels', VALUE_TILES_VERSION, file_key(image_path)], lambda: value_tiles.mean_level(image))
+    value_tiles.tile_region(image.shape, scale, tx, ty) # before the levels are made
+    value_tiles.check_channels(image)
+    level = _level(['levels', VALUE_TILES_VERSION, image_key(image_path)], scale, [image], lambda: value_tiles.mean_levels(image))
     body = value_tiles.png(value_tiles.levels_tile(image, scale, tx, ty, tone, level, bits))
+  except Busy as e:
+    return unreadable_image(e)
   except ValueError as e:
     return jsonify({"error": str(e)}), 400
   return Response(body, mimetype='image/png', headers={
@@ -631,6 +848,7 @@ def get_levels_tile():
 
 @app.route("/api/v1/output/image/diff-tile", methods=['GET'])
 @login_required
+@again_if_changed
 def get_diff_tile():
   """
   A tile of the difference of two images' own values in each cell, per channel: the image viewer's difference shows
@@ -653,21 +871,22 @@ def get_diff_tile():
     value_tiles.check_aggregation(aggregation)
   except ValueError as e:
     return jsonify({"error": str(e)}), 400
-  a, path_a, bits_a, error = _readable_image(request.args.get('image_url'))
+  a, path_a, bits_a, error = _readable_image(request.args.get('image_url'), scale)
   if error:
     return error
-  b, path_b, bits_b, error = _readable_image(request.args.get('image_url_ref'))
+  b, path_b, bits_b, error = _readable_image(request.args.get('image_url_ref'), scale)
   if error:
     return error
   start = time.time()
   try:
     scales = value_tiles.check_pair(a, b, (bits_a, bits_b))
-    level = None
-    if scale >= value_tiles.CACHED_SCALE:
-      # max: the key it always had, so that the levels already cached are still used
-      key = ['diff', VALUE_TILES_VERSION, file_key(path_a), file_key(path_b)] + ([] if aggregation == 'max' else [aggregation])
-      level = cached_array(key, lambda: value_tiles.diff_level(a, b, scales, aggregation))
+    value_tiles.tile_region(a.shape, scale, tx, ty) # before the levels are made
+    # max: without its name, like the levels already cached
+    parts = ['diff', VALUE_TILES_VERSION, image_key(path_a), image_key(path_b)] + ([] if aggregation == 'max' else [aggregation])
+    level = _level(parts, scale, [a, b], lambda: value_tiles.diff_levels(a, b, scales, aggregation))
     codes = value_tiles.diff_tile(a, b, scale, tx, ty, level, scales, aggregation)
+  except Busy as e:
+    return unreadable_image(e)
   except ValueError as e:
     return jsonify({"error": str(e)}), 400
   return Response(value_tiles.compress(codes), mimetype='application/octet-stream', headers={

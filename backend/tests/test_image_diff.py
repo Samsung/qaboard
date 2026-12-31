@@ -8,7 +8,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from backend.api.image_diff import as_rgb, block_reduce, difference_map, find_regions, value_scale, yiq_distance
+from backend.api import image_diff
+from backend.api.image_diff import METHODS, as_rgb, block_reduce, difference_map, find_regions, value_scale, yiq_distance
 
 # their files are in the temporary folder (see conftest.py)
 pytestmark = pytest.mark.usefixtures('storage_in_tmp')
@@ -286,3 +287,26 @@ def test_endpoint_computes_the_difference_once(find):
     find(diff_type='ssim')
     find(path_ref='other.png')
     assert compute.call_count == 3
+
+
+@pytest.mark.parametrize('method', METHODS)
+@pytest.mark.parametrize('dtype,channels', [('u1', 3), ('u2', None), ('u2', 3)])
+def test_difference_of_images_read_from_their_files(tmp_path, monkeypatch, method, dtype, channels):
+  """The same as in memory, and never the whole image: np.asarray(image) would read 1.2 GB for 200 megapixels"""
+  from backend import image_regions
+  rng = np.random.default_rng(1)
+  shape = (1300, 900) if channels is None else (1300, 900, channels)
+  arrays, images = [], []
+  for name in ('new', 'ref'):
+    arrays.append(rng.integers(0, 200, shape).astype(dtype))
+    arrays[-1].tofile(tmp_path / name)
+    images.append(image_regions.FileRegions(tmp_path / name, shape, dtype))
+  monkeypatch.setattr(image_diff, 'BAND_PIXELS', 60_000)
+  reads = []
+  read = image_regions.FileRegions.read
+  monkeypatch.setattr(image_regions.FileRegions, 'read', lambda self, y0, y1, x0, x1: reads.append((y1 - y0) * (x1 - x0)) or read(self, y0, y1, x0, x1))
+  monkeypatch.setattr(image_regions, 'CHUNK_BYTES', 60_000)
+  found, factor = difference_map(*images, method)
+  expected, expected_factor = difference_map(*arrays, method)
+  assert factor == expected_factor and np.array_equal(found, expected)
+  assert max(reads) <= 70_000

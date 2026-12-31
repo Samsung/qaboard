@@ -4,7 +4,8 @@ channel, statistics, histograms and the profiles of the columns and rows; and wh
 
 The viewer used to read the region's pixels (requests of 256x256) and aggregate them in the browser: on large views,
 only strips across them. Here every pixel of the region counts, read where the decoded values are (memory-mapped), and
-the answer is small: histograms of at most 1024 bins, profiles of at most 1024 positions.
+the answer is small: histograms of at most 1024 bins, profiles of at most 1024 positions. Views of 200 megapixels are
+read by small bands of rows, in threads: 8 and 16-bit integers are counted, and summed as integers, not as floats.
 
 What a channel is comes from the viewer, which knows the sensor (CFA, what users set...):
 - layout "channels": the pixels' own channels (RGB...), the first `count` of them,
@@ -13,8 +14,13 @@ What a channel is comes from the viewer, which knows the sensor (CFA, what users
 Kept in step with the viewer's own computation, for apps that don't give it this (webapp/src/image-viewer/imageAnalysis.js).
 """
 import math
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
+
+from .image_regions import chunk_rows
 
 # the bins of the histograms shown
 HISTOGRAM_BINS = 512
@@ -27,6 +33,9 @@ MAX_EXACT_SPAN = 1 << 20
 MAX_POSITIONS = 1024
 # the values read at once (memory: a few times this, in 8-byte floats)
 BAND_PIXELS = 1 << 22
+# those of small integers, and of the highlight: in each of THREADS threads (memory: a few times this)
+SMALL_BAND_PIXELS = 1 << 19
+THREADS = min(4, os.cpu_count() or 1)
 # the log scale of floats shows 4 decades under their max
 LOG_DECADES = 4
 
@@ -67,14 +76,32 @@ def _plane(values, layout):
   return values[..., :3].max(axis=-1)
 
 
-def _pieces(image, layout, x0, y0, w, h):
+def _in_threads(work, items):
+  """work(item) of each, in threads (numpy releases the GIL), in any order"""
+  if len(items) < 2 or THREADS < 2:
+    for item in items:
+      work(item)
+    return
+  with ThreadPoolExecutor(THREADS) as pool:
+    for _ in pool.map(work, items):
+      pass
+
+
+def _band_rows(image, w, h, multiple, pixels):
+  """How many rows to read at once in a region w pixels wide: a multiple of `multiple`"""
+  rows = max(multiple, pixels // max(1, w) // multiple * multiple)
+  # an image read from its compressed file (small regions only): once
+  return max(rows, chunk_rows(h, w, multiple, image)) if getattr(image, 'chunk_rows', 1) > 1 else rows
+
+
+def _pieces(image, layout, x0, y0, w, h, band=None):
   """
   The region's values, by bands of rows: (channel, values (2D), first row position), positions in steps of
   layout.bin() from the region's corner. The values' columns are the positions 0, 1..., their rows from the first.
   Bands start at multiples of the period from the region's top: their rows' positions follow.
   """
   step = layout.bin()
-  band = max(step, (BAND_PIXELS // max(1, w)) // step * step)
+  band = band or max(step, (BAND_PIXELS // max(1, w)) // step * step)
   for yb in range(y0, y0 + h, band):
     block = np.asarray(image[yb:min(y0 + h, yb + band), x0:x0 + w])
     row0 = (yb - y0) // step
@@ -169,6 +196,38 @@ def _small_integers(dtype):
   return dtype.kind in 'uib' and dtype.itemsize <= 2
 
 
+def _count_small_integers(image, layout, region, narrow, lo_bin, counts, columns, rows):
+  """
+  The counts by value (from lo_bin) and the profiles of a region of integers that fit in the 8 or 16-bit type `narrow`.
+  In integers: exact, and several times faster than in floats.
+  """
+  x0, y0, w, h = region
+  step = layout.bin()
+  band = _band_rows(image, w, h, step, SMALL_BAND_PIXELS)
+  # sums of a band's values fit in 32 bits (rows aren't: views can be wider than 65536 pixels), of their squares in 64
+  signed = np.dtype(narrow).kind == 'i'
+  def work(yb):
+    counted = np.zeros_like(counts)
+    profiles = []
+    height = min(band, y0 + h - yb)
+    for c, piece, _ in _pieces(image, layout, x0, yb, w, height, band):
+      values = np.ascontiguousarray(piece, dtype=narrow)
+      wide = values.astype(np.int32 if signed else np.uint32, copy=False)
+      index = wide.ravel()
+      if lo_bin:
+        index = index.astype(np.int64) - lo_bin
+      counted[c] += np.bincount(index, minlength=counts.shape[1])
+      squares = np.square(wide).view(np.uint32)
+      profiles.append((columns, 0, c, (np.full(values.shape[1], values.shape[0]), wide.sum(axis=0, dtype=np.int64), squares.sum(axis=0, dtype=np.uint64), values.min(axis=0), values.max(axis=0))))
+      profiles.append((rows, (yb - y0) // step, c, (np.full(values.shape[0], values.shape[1]), wide.sum(axis=1, dtype=np.int64), squares.sum(axis=1, dtype=np.uint64), values.min(axis=1), values.max(axis=1))))
+    with lock:
+      np.add(counts, counted, out=counts)
+      for profile, start, c, sums in profiles:
+        profile.add(start, c, *sums)
+  lock = threading.Lock()
+  _in_threads(work, range(y0, y0 + h, band))
+
+
 def histogram_edges(lo, hi, integers, log=False, bins=HISTOGRAM_BINS):
   """
   The edges of the histogram shown, from lo to hi (included), and the log scale's constant c, or (None, None) when
@@ -213,7 +272,9 @@ def analyze(image, region, layout, black=None, white=None, max_positions=MAX_POS
   rows = _Profile(math.ceil(h / step), channels)
 
   # Counts by value: exact for integers (8 and 16 bits in one pass), else FINE_BINS bins between the min and max
+  narrow = None
   if _small_integers(dtype):
+    narrow = np.uint8 if dtype.kind == 'b' else dtype.newbyteorder('=')
     offset = int(np.iinfo(dtype).min) if dtype.kind == 'i' else 0
     span = 1 << (8 * dtype.itemsize) if dtype.kind != 'b' else 2
     lo_bin, width = offset, 1.0
@@ -229,6 +290,8 @@ def analyze(image, region, layout, black=None, white=None, max_positions=MAX_POS
     hi_all = highs.max() if np.isfinite(highs).any() else 0
     if integers and hi_all - lo_all < MAX_EXACT_SPAN:
       lo_bin, width, span = int(lo_all), 1.0, int(hi_all - lo_all) + 1
+      # e.g. raws read as 64-bit integers
+      narrow = next((kind for kind in (np.uint16, np.int16) if lo_all >= np.iinfo(kind).min and hi_all <= np.iinfo(kind).max), None)
     else:
       lo_bin, span = float(lo_all), FINE_BINS
       width = (float(hi_all) - float(lo_all)) / FINE_BINS or 1.0
@@ -239,7 +302,9 @@ def analyze(image, region, layout, black=None, white=None, max_positions=MAX_POS
   low = np.zeros(channels)
   high = np.zeros(channels)
 
-  for c, piece, row0 in _pieces(image, layout, x0, y0, w, h):
+  if narrow is not None:
+    _count_small_integers(image, layout, (x0, y0, w, h), narrow, lo_bin, counts, columns, rows)
+  for c, piece, row0 in _pieces(image, layout, x0, y0, w, h) if narrow is None else ():
     values = piece.astype(np.float64)
     valid = None if integers else np.isfinite(values)
     if exact:
@@ -365,10 +430,14 @@ def highlight(image, region, layout, lo, hi, shown, max_pixels=MASK_PIXELS):
   channels = layout.channels(image)
   if len(shown) < channels:
     shown = np.concatenate([shown, np.zeros(channels - len(shown), dtype=bool)])
-  band = max(scale, (BAND_PIXELS // max(1, w)) // scale * scale)
-  selected = total = 0
+  band = _band_rows(image, w, h, scale, SMALL_BAND_PIXELS)
   integers = image.dtype.kind in 'uib'
-  for yb in range(y0, y0 + h, band):
+  if _small_integers(image.dtype) and image.dtype != np.bool_:
+    # compared as they are, not as floats: from the first integer of the range to its last
+    info = np.iinfo(image.dtype)
+    lo, hi = (math.ceil(max(lo, info.min)), math.floor(min(hi, info.max))) if lo <= info.max and hi >= info.min and lo <= hi else (1, 0)
+  counts = []
+  def work(yb):
     block = np.asarray(image[yb:min(y0 + h, yb + band), x0:x0 + w])
     bh = block.shape[0]
     if layout.kind == 'channels':
@@ -398,12 +467,13 @@ def highlight(image, region, layout, lo, hi, shown, max_pixels=MASK_PIXELS):
             is_in[rows_cells, columns_cells] = (piece >= lo) & (piece <= hi)
       is_in &= ~none
     is_out = ~(none | is_in)
-    count_in = int(np.count_nonzero(is_in))
-    selected += count_in
-    total += count_in + int(np.count_nonzero(is_out))
+    counts.append((int(np.count_nonzero(is_in)), int(np.count_nonzero(is_out))))
     rows = slice((yb - y0) // scale, (yb - y0) // scale + math.ceil(bh / scale))
     inside[rows] = _share(is_in, scale)
     outside[rows] = _share(is_out, scale)
+  _in_threads(work, range(y0, y0 + h, band))
+  selected = sum(count for count, _ in counts)
+  total = selected + sum(count for _, count in counts)
   return {"x": x0, "y": y0, "w": w, "h": h}, scale, inside, outside, selected, total
 
 
@@ -415,7 +485,9 @@ def _share(mask, scale):
   mh, mw = math.ceil(h / scale), math.ceil(w / scale)
   padded = np.zeros((mh * scale, mw * scale), dtype=bool)
   padded[:h, :w] = mask
-  sums = padded.reshape(mh, scale, mw, scale).sum(axis=(1, 3), dtype=np.int32)
+  # rows, then columns: much faster than both at once
+  rows = padded.view(np.uint8).reshape(mh, scale, mw * scale).sum(axis=1, dtype=np.uint16)
+  sums = rows.reshape(mh, mw, scale).sum(axis=2, dtype=np.int32)
   # the cells at the right and bottom edges have fewer pixels
   areas = np.outer(np.minimum(scale, h - np.arange(mh) * scale), np.minimum(scale, w - np.arange(mw) * scale))
   return np.round(255 * sums / areas).astype(np.uint8)

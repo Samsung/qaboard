@@ -295,10 +295,11 @@ What each section means: [README.md](README.md).
 - **Tiles from the images' values** (the image viewer's levels and difference from the server, December 2026:
   `backend/backend/api/value_tiles.py`, `webapp/src/image-viewer/serverTiles.js`). Only for two images of the same
   size, not in the tiles of more than two images (n-way), not in the `qa mcp` app (its tokens are refused there).
-  Computed in the web server's processes: zoomed in past 1/16 they read the decoded image (memmapped); further out,
-  from copies reduced by 16 kept in the image cache. For two 200-megapixel 16-bit RGB images (4 cores): decoding each
-  the first time, ~2 s uncompressed, ~7 s with deflate; then reducing them, ~0.3 s each, ~0.8 s for their differences
-  (in 4 threads); then 3-30 ms a tile (a levels PNG: ~10-30 ms). Many users dragging sliders on many images would
+  Computed in the web server's processes: at 1/1 and 1/2 from the image (from its file for TIFFs with tiles or strips and
+  memory-mapped raws, else decoded once in the image cache); further out, from copies reduced by 4, 8 and 16 kept in the
+  image cache, made together with one pass over the image. For 200-megapixel images that pass is seconds of CPU when they're compressed
+  (deflate in 16 bits: ~10 s, most of it to decode), ~0.5 s for a raw; then 10-50 ms a tile. The copies are float32: 200 MB
+  for such an image in color, a third of it in gray, and 4 times less for the largest differences. Many users dragging sliders on many images would
   want their own service. Every tile is an API request: with `limits.requests_per_minute` set low, a few views reach it (they're
   not in `UNCOUNTED_PATHS`). The levels' tone ignores alpha, and float images whose max ≤ 1 are taken as 0-1.
   Integers of more than 16 bits (raws read by cde in 64 bits) are scaled by the bit depth their reader's metadata
@@ -308,8 +309,7 @@ What each section means: [README.md](README.md).
   (e.g. with the site's converter, with an exposure) would give them levels. Their value differences still come from
   the server: those of the raw values, shown over the image server's rendering.
   Also: 8-bit images get them too (no 8-bit steps to fix, but their difference shows changes the display rounds the
-  same; decoding a 200-megapixel JPEG fills ~600 MB of the image cache); zoomed in past 1/16 on a big image, every tile
-  of the difference reads the files' rows (a level reduced by 4, cached, would answer most zooms); the tiles are kept in
+  same; decoding a 200-megapixel JPEG fills ~600 MB of the image cache); the tiles are kept in
   the browser's cache by `Cache-Control` and the files they come from are immutable only by convention; palette PNGs
   are compared by index; the mask of where values differ is drawn again and sent to the GPU at each frame of a move,
   like the two images (fine at screen sizes). [M, perf]
