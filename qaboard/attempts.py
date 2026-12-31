@@ -11,7 +11,8 @@ next to them as log.attempt1.lsf.txt...: when a scheduler killed a job, e.g. it 
 Everything here only reads and writes the storage, so that it works offline, and from the server.
 
 The names of run directories only have 0-9 a-z . = - (conventions.slugify_hash): the "_" of the suffix can't come
-from an input's name, and needs no quoting in shells, on Windows or in URLs.
+from an input's name, and needs no quoting in shells, on Windows or in URLs. One name has a "_" too: "_database", for runs
+on the database itself (conventions.DATABASE_INPUT_DIR).
 """
 import os
 import re
