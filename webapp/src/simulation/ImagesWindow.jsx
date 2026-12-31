@@ -85,12 +85,12 @@ const icons = Object.fromEntries(Object.entries({
   sensor: 'sensor', 'region-diffs': 'region_diffs', 'region-presets': 'eye', 'timeline-line-chart': 'profile', th: 'table',
 }).map(([icon, name]) => [icon, <PixelSign key={icon} name={name}/>]));
 const not_selected = { tools: null, values: null, analysis: null, icons };
-// between the images compared. In the simulation each lies on its own sheet, with a border (simulation.css): as wide as
-// at the sides of a page, --around, with the borders of two sheets
-const gap = 27;
+// between the images compared. In the simulation, with little room, as much as at the sides of a page: --around (simulation.css)
+const wide_gap = 27;
+const small_gap = 12;
 const names_height = 24;
 const difference_height = 30;
-// in the simulation, around the output alone: its sheet stays off the page's edges
+// in the simulation, over the output alone: what the viewer says about the run
 const alone_margin = 14;
 
 // The room there is for the images in a frame: what its tabs and its page's edges leave. Its content doesn't change it
@@ -116,14 +116,16 @@ const useRoom = () => {
 // An image, or two when they're compared, on a page as wide as they are. A click selects it, but not on the arrows that resize it
 // `beside`: the image is at the height of the output's (simulation.css), under the room of its names and of the difference's settings. `onSize(width, height)`: of the images
 // `until`: up to which block the runs went, when they stopped before the end
-const Frame = ({ title, name, selected, onSelect, outside, sensor, after, beside, onSize, alone, until, tileColors, ...file }) => {
+const Frame = ({ title, name, selected, onSelect, outside, sensor, after, beside, onSize, gap = wide_gap, alone, until, tileColors, ...file }) => {
   const [room, height] = useRoom();
   const [width, setWidth] = useState(null);
   const onStageSize = useMemo(() => (width, height) => {
     setWidth(width);
     onSize?.(width, height);
   }, [onSize]);
-  const around = useMemo(() => ({ ...(selected ? outside : not_selected), sensor, gap, evenly: true, tileColors, onStageSize }), [selected, outside, sensor, tileColors, onStageSize]);
+  // (the output stays alone while the tools are the input's)
+  const { withoutReference, onWithoutReferenceChange } = outside;
+  const around = useMemo(() => ({ ...(selected ? outside : not_selected), withoutReference, onWithoutReferenceChange, sensor, gap, evenly: true, tileColors, onStageSize }), [selected, outside, withoutReference, onWithoutReferenceChange, sensor, tileColors, onStageSize, gap]);
   // (what its viewer puts elsewhere, e.g. its sensor's settings, isn't the image)
   const select = event => { if (event.currentTarget.contains(event.target) && !event.target.closest('.qa-sim-folds')) onSelect(); };
   return <section ref={room} className="qa-sim-panel qa-sim-frame" aria-label={`${title} of ${name}`} data-selected={selected || undefined} style={file.image && width ? { '--images': `${width}px` } : undefined} onPointerDownCapture={select} onFocusCapture={select}>
@@ -290,7 +292,8 @@ export const PanelImages = ({ tools, project, commit, output, original, label, i
           <Frame
             {...frame_of('Output', 'out', images.output)}
             sensor={sensor.output}
-            alone={withoutReference}
+            gap={small_gap}
+            alone={!original || withoutReference}
             file_ref={original ? original_images.output?.file : undefined}
             until={until_label({ label, original: withoutReference ? null : original, images, original_images })}
             tileColors={tile_colors[palette]}
