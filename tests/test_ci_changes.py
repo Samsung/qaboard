@@ -106,6 +106,8 @@ class TestDecide(unittest.TestCase):
     # the database's settings, for the tests on PostgreSQL
     self.assertEqual(runs(["services/db/qaboard.conf"])[1], {"python", "backend", "docker"})
     self.assertEqual(runs(["services/nginx/nginx.conf.template"])[1] & {"backend", "docker"}, {"docker"})
+    # the job mounts them
+    self.assertEqual(runs(["examples/image-readers/raws.py"])[1], {"python", "backend"})
 
   def test_unknown_files_run_the_python_tests(self):
     self.assertEqual(runs(["some-new-folder/thing.toml"])[1], {"python"})

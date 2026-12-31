@@ -10,6 +10,8 @@ import pytest
 from qaboard import images as site_images
 
 EXAMPLES = Path(__file__).resolve().parents[2] / 'examples' / 'image-readers'
+if not EXAMPLES.is_dir():
+  pytest.skip("needs the repository's examples/: the backend's image only has backend/, CI mounts them", allow_module_level=True)
 
 def load(name):
   spec = importlib.util.spec_from_file_location(name, EXAMPLES / f'{name}.py')
