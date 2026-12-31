@@ -41,6 +41,9 @@ export const Values = ({ values, base, signed = false }) => <span className="qiv
   {values.map(v => v === null ? '–' : signed ? formatSigned(v) : formatNumber(v, base)).join(' ')}
 </span>;
 
+// Gray: one value instead of three
+const gray = values => values.length === 3 && values[1] === values[0] && values[2] === values[0] ? values.slice(0, 1) : values;
+
 export const Chip = ({ children, title }) => <span className="qiv-chip" title={title}>{children}</span>;
 
 const same_values = (display, value) => !!value && !!display && (
@@ -73,8 +76,9 @@ export const ImageValues = ({ label, pixel, display, image, base, intent }) => {
 
 // The pixel under the pointer, in the order the images show (order: ['a', 'b'] or ['b', 'a']), named by `names`, e.g.
 // A and B during a blind test (neutral: no colors that tell new from reference).
+// fields: the images' size, for apps that show the values apart from the images (`outside`): each has its name and its field
 // labeled: the tiles' labels already say the images' sizes, the line doesn't repeat them
-export const Readout = ({ controller, tiles, images, comparing, names, order, neutral, diff, base, onToggleBase, sizes, labeled = false, pinHint = 'click a pixel to pin it', hint }) => {
+export const Readout = ({ controller, tiles, images, comparing, names, order, neutral, diff, base, onToggleBase, sizes, labeled = false, fields = null, pinHint = 'click a pixel to pin it', hint }) => {
   // It reads the viewers (what's under the pointer, the colors drawn) as it renders: nothing to memoize
   'use no memo';
   const pointer = useSyncExternalStore(controller.subscribePointer, controller.getPointer);
@@ -84,7 +88,8 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
   // The values stay once the pointer leaves the image, e.g. to switch them to hexadecimal. Users pin a pixel by clicking
   // it: its values stay while the mouse moves over the images, e.g. to select them
   const [last, setLast] = useState(null);
-  const hovering = pointer && !pointer.remote ? pointer.point : null;
+  // (in fields, also the pointer over the page's other images of the same input)
+  const hovering = pointer && (fields !== null || !pointer.remote) ? pointer.point : null;
   if (hovering && hovering !== last) setLast(hovering);
   const point = hovering ?? last;
   const pixel = {
@@ -103,7 +108,7 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
   const [first, second] = order;
   const intent = name => neutral ? 'neutral' : name === 'a' ? 'primary' : 'warning';
 
-  if (!point) {
+  if (fields === null && !point) {
     // Until a pixel is hovered: the sizes when they tell something (one image, or sizes that differ). The gestures are in the tooltips and the shortcuts, but on touch screens, which have no tooltips.
     const show_sizes = !labeled && (!comparing || sizesDiffer(sizes.a, sizes.b));
     return <div className="qiv-readout qiv-muted">
@@ -124,6 +129,22 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
   const coordinates = pixel[first] ?? pixel[second];
   const moved = pixel[first] && pixel[second] && (pixel[second].x !== pixel[first].x || pixel[second].y !== pixel[first].y);
   const pinned = !!pointer?.pinned;
+  if (fields !== null) {
+    const text = (values, signed) => values ? <Values values={gray(values)} base={base} signed={signed} /> : '–';
+    const of_image = name => value[name]?.value;
+    // (`data-field`: for apps with little room, that show marks instead of names)
+    const field = (label, content, title, id = label.toLowerCase()) => <div key={label} title={title} data-field={id}><dt>{label}</dt><dd>{content}</dd></div>;
+    return <div className={`qiv-readout-row ${pinned ? 'qiv-pinned' : ''}`}>
+      {pinned && <PinnedTag onUnpin={() => controller.unpin()} />}
+      <dl className="qiv-fields" data-pointed={!!coordinates || undefined} data-color={shown.some(name => gray(of_image(name) ?? display[name]?.slice(0, 3) ?? []).length > 1) || undefined}>
+        {field('Pixel', coordinates ? `x ${coordinates.x}, y ${coordinates.y}` : '–', `The pixel under the pointer: ${pinHint}`)}
+        {shown.map(name => field(names[name] ?? name, text(of_image(name) ?? display[name]?.slice(0, 3)), `${names[name] ?? name}: ${of_image(name) ? IMAGE_VALUES : DISPLAY_VALUES}`, name))}
+        {comparing && field('Change', text(image_delta ?? delta?.delta, true), `${names[first]} − ${names[second]}`)}
+        {field('Size', fields, 'The size of the image, in pixels')}
+      </dl>
+      <BaseToggle base={base} onToggle={onToggleBase} />
+    </div>;
+  }
   return <div className={`qiv-readout-row ${pinned ? 'qiv-pinned' : ''}`}>
     {pinned && <PinnedTag onUnpin={() => controller.unpin()} />}
     <div
@@ -187,7 +208,7 @@ export const ValuesPanel = ({ source, available, unavailable, onChange }) => {
         {option.disabled && <span className="qiv-option-description">{unavailable ?? 'Not available for these images.'}</span>}
       </span>
     </label>)}
-    <div className="qiv-hint">They show once you zoom in enough. The line above the images shows both for the pixel under the pointer. <kbd>p</kbd> shows or hides them.</div>
+    <div className="qiv-hint">They show once you zoom in enough. Both also show for the pixel under the pointer, with the images. <kbd>p</kbd> shows or hides them.</div>
   </div>;
 };
 
@@ -935,12 +956,19 @@ export const RegionDetails = ({ region }) => {
   </div>;
 };
 
+// The regions on a page of their own, for apps that have room for it: the sets on the left, the regions of the one shown
+export const RegionsPage = ({ icon, title, menu, strip, hint }) => <div className="qiv-analysis qiv-regions-page">
+  <span className="qiv-analysis-views"><Button icon={icon} text={title} active /></span>
+  <div className="qiv-regions-sets">{menu}</div>
+  <div className="qiv-regions-shown">{strip ?? <span className="qiv-muted">{hint}</span>}</div>
+</div>;
+
 // Regions listed at a time, around the one shown: images can have hundreds, and pages a hundred viewers
 const MAX_LISTED = 40;
 
 // The regions users step through: a set's, or the layers' (`layers`: { all: how many show }), whose names are between them.
 // index: the region shown, null: all of them, on the whole image (layers, and sets with `overview`)
-export const RegionsStrip = ({ set, layers = false, index, image, size, onSelect, onRetry, outlines, onOutlinesChange }) => {
+export const RegionsStrip = ({ set, layers = false, index, image, size, onSelect, onRetry, outlines, onOutlinesChange, thumbnailHeight = 40 }) => {
   const regions = set.regions ?? [];
   const strip = useRef(null);
   const first = Math.max(0, Math.min((index ?? 0) - MAX_LISTED / 2, regions.length - MAX_LISTED));
@@ -987,7 +1015,7 @@ export const RegionsStrip = ({ set, layers = false, index, image, size, onSelect
         const i = first + n;
         const clipped = size?.width ? clipRegion(region, size) : region;
         // Without the size, we can't tell which regions are outside: the image server refuses those
-        const url = clipped && thumbnailUrl(image, clipped, 40);
+        const url = clipped && thumbnailUrl(image, clipped, thumbnailHeight);
         const thumbnail = size?.width ? url : null;
         const name = region.label ?? `Region ${i + 1}`;
         const starts = region.layer && (n === 0 || listed[n - 1].layer !== region.layer);
@@ -1004,7 +1032,7 @@ export const RegionsStrip = ({ set, layers = false, index, image, size, onSelect
             onClick={() => onSelect(i)}
           >
             {/* an image server that can't: no broken image */}
-            {thumbnail && <img src={thumbnail} alt="" height={40} loading="lazy" onError={event => { event.currentTarget.style.display = 'none'; }} />}
+            {thumbnail && <img src={thumbnail} alt="" height={thumbnailHeight} loading="lazy" onError={event => { event.currentTarget.style.display = 'none'; }} />}
             {url && !thumbnail && <span className="qiv-region-pending" />}
             <span>
               {region.color && <span className="qiv-swatch" style={{ background: region.color }} />}

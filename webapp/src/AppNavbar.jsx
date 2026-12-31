@@ -20,6 +20,7 @@ import { useRouter } from "./routing/router";
 import { format_local_date, parse_local_date } from "./utils/dateRange";
 import { path_segment, updateSelected } from "./routing/selection";
 import { ComparisonHeader } from "./commitPage/ComparisonHeader";
+import { RunHeader } from "./simulation/RunHeader";
 import { SelectBatchesNav } from "./components/tuning/SelectBatches";
 import { useBranches } from "./hooks/projects";
 import { useCommitsList, useComparison } from "./comparison/useComparison";
@@ -197,8 +198,11 @@ const StyledNavbar = styled(Navbar)`
    }
 `
 
-// When comparing commits: a row for each side (commitPage/ComparisonHeader.jsx)
-const CommitsNavbars = () => <ComparisonHeader/>;
+// When comparing commits: a row for each side (commitPage/ComparisonHeader.jsx). The simulation is about one run.
+const CommitsNavbars = () => {
+  const { selected_views } = useComparison();
+  return selected_views.includes('simulation') ? <RunHeader/> : <ComparisonHeader/>;
+};
 
 
 const NO_DATES = [null, null];

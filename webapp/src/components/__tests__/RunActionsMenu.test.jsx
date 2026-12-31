@@ -145,6 +145,22 @@ describe('OutputActions', () => {
     expect(copyWithToast).toHaveBeenLastCalledWith('/mnt/qaboard/run', expect.anything());
   });
 
+  it('opens the simulation of a run, right after WebCDE', () => {
+    const run = { ...output, platform: 'linux', configurations: [], output_dir_url: '/s/mnt/qaboard/run', output_type: 'run' };
+    const { history } = renderWithProviders(<OutputActions output={run} manifests={{ new: { 'sim/cde.sh': {} } }} project="p" commit={{ id: 'abcdef12' }}/>, { siteConfig: {} });
+    const names = screen.getAllByRole('button').map(button => button.textContent);
+    expect(names.indexOf('Simulation')).toBe(names.indexOf('WebCDE') + 1);
+    fireEvent.click(screen.getByText('Simulation'));
+    const search = new URLSearchParams((history ?? window).location.search);
+    expect([search.get('selected_views'), search.get('simulation')]).toEqual(['simulation', '7']);
+  });
+
+  it("doesn't offer the simulation of a run that isn't finished", () => {
+    const run = { ...output, is_pending: true, platform: 'linux', configurations: [], output_dir_url: '/s/mnt/qaboard/run', output_type: 'run' };
+    renderWithProviders(<OutputActions output={run} project="p" commit={{ id: 'abcdef12' }}/>, { siteConfig: {} });
+    expect(screen.queryByText('Simulation')).not.toBeInTheDocument();
+  });
+
   it("offers its link instead where people don't open the server's folders, and no WebCDE", () => {
     const run = { ...output, platform: 'linux', configurations: [], output_dir_url: '/s/mnt/qaboard/run', output_type: 'run' };
     renderWithProviders(<OutputActions output={run} manifests={{ new: { 'sim/cde.sh': {} } }} project="p" commit={{ id: 'abcdef12' }}/>, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });

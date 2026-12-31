@@ -285,7 +285,7 @@ def params(context):
   # context.params: its dicts merged, like for run()
   return {"version": 1, "params": [
     {"key": "denoise.strength", "type": "Real", "value": 0.35, "min": 0, "max": 1,
-     "description": "Blend between the input and the filtered image", "group": ["denoise"],
+     "description": "Blend between the input and the filtered image", "path": ["denoise"],
      "source": {"path": "configs/base.yaml"}},
     {"key": "denoise.__Version__", "type": "Categorical", "value": "1.1.0",
      "categories": ["1.1.0", "1.2.0"], "structural": True},
@@ -304,10 +304,13 @@ def params(context):
 | `description` | no | Shown in the form |
 | `unit`, `step` | no | Shown in the form, e.g. `"ms"` and `0.5`. Values between two steps are accepted |
 | `default` | no | Its value without configuration. The form doesn't show it yet |
-| `group` | no | Where it belongs, e.g. its block: `"denoise"`, or a list for nested groups. The form doesn't show it yet |
+| `path` | no | Where it belongs among your parameters: `"denoise"`, or a list like `["frontend", "denoise"]`, not a file's path (that's `source`). The form doesn't show it yet |
 | `source` | no | Where the value comes from: `{"path": ..., "comment": ...}` |
 | `structural` | no | `true` when changing it changes which parameters exist: the form asks again when you give it one value, `qa batch` for each of several |
 | `readonly` | no | `true` when it is shown but can't be tuned |
+| `label` | no | The name to show in [the simulation of a run](#describe-your-blocks), instead of the key's last part |
+| `flag` | no | `true` for a `Bool` to show as a checkbox next to **Run chain** there, e.g. which parts to run |
+| `stop` | no | `true` for the `String` that says after which block a run stops: see [below](#stop-and-bypass) |
 
 Leave out the optional fields you have no value for, or send them as `null`: the form treats both the same. Sending
 every key with `null` for the rest keeps entries uniform when your parameters come from a schema. Fields QA-Board doesn't
@@ -343,6 +346,44 @@ described, and to **Describe again**. They are described again when what QA-Boar
 structural values, *qaboard.yaml*, collections or artifacts. It doesn't know about new inputs that match a batch's
 patterns, or files your hook reads outside of the commit's artifacts: describe your parameters from the commit's files, or
 describe them again. If the hook fails, the form shows its error, and asking again half a minute later calls it again.
+
+### Describe your blocks {/* #describe-your-blocks */}
+If your code is a pipeline of blocks, `params(context)` can also return them, in the order they run.
+[The simulation of a run](/docs/user-guide/running-from-the-webapp#simulation) lists them with the streams each reads and
+writes, and shows each block's parameters and the run's images:
+
+```python title="qa/main.py"
+  return {"version": 1, "params": [...], "blocks": [
+    {"path": ["sensor"], "outputs": [{"name": "raw", "file": "streams/sensor.raw.png"}]},
+    {"path": ["denoise"], "inputs": ["raw"], "outputs": [{"name": "main", "file": "streams/denoise.main.png"}, "noise"]},
+  ]}
+```
+
+| Field | Required | What it is |
+|---|---|---|
+| `path` | yes | The block's name, after its sub-chains if any: `["frontend", "denoise"]`. Parameters whose `path` starts with it are the block's |
+| `inputs`, `outputs` | no | Its streams: names, or `{"name": ..., "type": ..., "file": ...}` |
+| `enabled` | no | `false` when this configuration turns the block off |
+| `bypass` | no | The key of the `Bool` parameter that makes a run skip the block |
+
+A stream's `file` is where `run()` saves it, relative to the run's output folder. A run shows two images. Its output is the first
+stream with a `file` of the last block that ran, so give one to each block a run can [stop after](#stop-and-bypass). Its input is the
+`file` of an input that no block writes, else what the first block writes. Without `blocks`, the blocks are the parameters' `path`, without streams.
+
+#### Stop after a block, bypass blocks {/* #stop-and-bypass */}
+People can stop a run after a block, or skip some, when your code can and you say with which parameters:
+
+```python title="qa/main.py"
+  "params": [
+    {"key": "run.stop_after", "type": "String", "value": "", "stop": True},
+    {"key": "denoise.bypass", "type": "Bool", "value": False},
+  ],
+  "blocks": [{"path": ["denoise"], "bypass": "denoise.bypass", ...}],
+```
+
+`run()` gets them in `context.params`, like other values. The `stop` parameter is the `path` of the last block to run, joined with
+`/` like `frontend/denoise`, or empty to run them all. A bypassed block lets what it reads go through: save it as its output if you
+want the next blocks to show their input.
 
 ## Settings in *qaboard.yaml* {/* #settings */}
 ```yaml title="qaboard.yaml"

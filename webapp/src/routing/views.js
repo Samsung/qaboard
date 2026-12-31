@@ -13,7 +13,7 @@
 /** @import { IconName } from "@blueprintjs/core" */
 /**
  * @type {Record<string, { label: string, short?: string, heading?: string, icon: IconName, hint: string, title?: string,
- *   metrics?: boolean, results?: boolean, destination?: boolean, reference_bar?: boolean }>}
+ *   metrics?: boolean, results?: boolean, options?: boolean, destination?: boolean, reference_bar?: boolean }>}
  */
 export const VIEWS = {
   'summary': {
@@ -58,6 +58,11 @@ export const VIEWS = {
   'tuning': {
     label: 'Run tests / tuning', heading: 'Run tests on this commit', icon: 'play', reference_bar: false, destination: true,
     hint: 'Run this commit on more tests, or with other parameters, from the web app.',
+  },
+  // one run (?simulation=): opened from its card's Simulation button, not from the sidebar
+  'simulation': {
+    label: 'Simulation', icon: 'wrench', results: true, options: false, reference_bar: false, destination: true,
+    hint: "One run's blocks in order, their parameters and images: change values and run it again.",
   },
   'tuning-analysis': {
     label: 'Tuning analysis', icon: 'predictive-analysis', results: true, destination: true,
@@ -104,6 +109,9 @@ export const is_metrics_view = view => metrics_views.includes(view);
 
 // The views of the runs' results
 export const results_views = Object.keys(VIEWS).filter(id => VIEWS[id].results);
+// ...and those the page's view options change
+/** @param {string} view */
+export const has_view_options = view => results_views.includes(view) && VIEWS[view].options !== false;
 
 // Whether the commit's header shows the references' rows: not in views about the new commit only
 /** @param {string[]} selected_views */

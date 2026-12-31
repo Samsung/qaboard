@@ -104,9 +104,12 @@ export const COMPARED_AS_SEVERAL = [
 // Whose images the candidates are, in order: [{ id, label, color?, textColor? }]
 export const candidateSources = candidates => [...new Map(candidates.filter(c => c.source).map(c => [c.source.id, c.source])).values()];
 
+// What the menu picks to show the image alone, without its reference (imageAlone: its name, when it's offered)
+export const IMAGE_ALONE = ' the image alone';
+
 // The menu: a search box, whose files to list, the reference, then the app's images by group. Arrows and Enter pick one.
 // several: with more than two images, their names. The first line then shows them only, without another image.
-export const CompareWithMenu = ({ reference, referenceName, theReference = 'the reference', several = null, candidates, selected, onSelect, close, scopes = [], scope, onScopeChange, noun = 'image', as, onAsChange }) => {
+export const CompareWithMenu = ({ reference, imageAlone = null, referenceName, theReference = 'the reference', several = null, candidates, selected, onSelect, close, scopes = [], scope, onScopeChange, noun = 'image', as, onAsChange, added = null, onToggleAdded, cantAdd = null }) => {
   const [query, setQuery] = useState('');
   // Whose files are listed. Searching finds everyone's, these first.
   const sources = candidateSources(candidates);
@@ -123,13 +126,15 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
     if (twin && twin.id !== selected) onSelect(twin.id);
   };
   const same_file = normalizeImage(reference)?.name;
-  const roles = several ? COMPARED_AS_SEVERAL : COMPARED_AS;
+  // added: the ids of the images added next to the others, with the + of each: the one picked is then never one more
+  const roles = several ? COMPARED_AS_SEVERAL : added ? COMPARED_AS.filter(option => option.value !== 'beside') : COMPARED_AS;
   const role = roles.find(option => option.value === normalizeComparedAs(as)) ?? roles[0];
   const shown = matches.slice(0, LIMIT);
   const groups = groupCandidates(shown);
   // what Enter picks: the reference (null) when it's listed, then the images
   const show_reference = !!reference && matchCandidates([{ label: `${several ? several.join(' ') : referenceName} reference ${same_file ?? ''}` }], query).length > 0;
-  const order = [...(show_reference ? [null] : []), ...groups.flatMap(({ items }) => items.filter(item => !item.unavailable).map(item => item.id))];
+  const show_alone = !!imageAlone && matchCandidates([{ label: `Only ${imageAlone} alone` }], query).length > 0;
+  const order = [...(show_reference ? [null] : []), ...(show_alone ? [IMAGE_ALONE] : []), ...groups.flatMap(({ items }) => items.filter(item => !item.unavailable).map(item => item.id))];
   const [active, setActive] = useState(() => Math.max(0, order.indexOf(selected ?? null)));
   const active_id = order[Math.min(active, order.length - 1)];
   const list = useRef(null);
@@ -164,6 +169,19 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
     {content}
     <Icon icon="tick" size={14} className={id === (selected ?? null) ? '' : 'qiv-hidden'} />
   </button>;
+
+  // its + adds it next to the others. The menu stays open, to add another
+  const withAdd = (candidate, option) => {
+    if (!added || candidate.id === selected) return option;
+    const is_added = added.includes(candidate.id);
+    const action = is_added ? 'Remove it from the images shown' : cantAdd ?? 'Add it next to the images shown';
+    return <div key={candidate.id} className="qiv-compare-addable" data-added={is_added || undefined}>
+      {option}
+      <button type="button" className="qiv-compare-add" title={action} aria-label={`${is_added ? 'Remove' : 'Add'} ${compareTag(candidate)}`} aria-pressed={is_added} disabled={!is_added && !!cantAdd} onClick={() => onToggleAdded(candidate.id)}>
+        <Icon icon={is_added ? 'tick' : 'plus'} size={14} />
+      </button>
+    </div>;
+  };
 
   return <div className="qiv-compare-menu">
     <label className="qiv-compare-search">
@@ -200,6 +218,13 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
           <span className="qiv-compare-detail">{several ? `The same file of each: ${several.join(', ')}` : normalizeImage(reference)?.detail ?? 'The reference'}</span>
         </span>
       </>, { title: several ? `Show the same file of ${several.join(', ')} only` : `Compare with ${theReference}` })}
+      {show_alone && item(IMAGE_ALONE, <>
+        <span className="qiv-compare-thumbnail"><Icon icon="media" size={14} /></span>
+        <span className="qiv-compare-text">
+          <span className="qiv-compare-name">Only {imageAlone}</span>
+          <span className="qiv-compare-detail">Without {theReference}</span>
+        </span>
+      </>, { title: `Show ${imageAlone} alone, without ${theReference}` })}
       {groups.map(({ group, items }) => <div key={group ?? ''} role="group" aria-label={group ?? undefined}>
         {group && <div className="qiv-menu-title">{group}</div>}
         {items.map(candidate => candidate.unavailable
@@ -210,13 +235,13 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
               {candidate.detail && <span className="qiv-compare-detail">{candidate.detail}</span>}
             </span>
           </div>
-          : item(candidate.id, <>
+          : withAdd(candidate, item(candidate.id, <>
           <Thumbnail image={candidate.image} icon={noun === 'video' ? 'video' : 'media'} />
           <span className="qiv-compare-text">
             <PathLabel text={candidateLabel(candidate)} query={query} />
             {candidate.detail && <span className="qiv-compare-detail">{candidate.detail}</span>}
           </span>
-        </>, { title: candidate.title ?? compareTag(candidate) }))}
+        </>, { title: candidate.title ?? compareTag(candidate) })))}
       </div>)}
       {order.length === 0 && !shown.some(candidate => candidate.unavailable) && <div className="qiv-hint">
         {candidates.length === 0 ? `No other ${noun} to compare with` : <>No {noun} matches “{query}”</>}
@@ -234,6 +259,7 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
       <span className="qiv-compare-scope-hint">{role.title}</span>
     </div>}
     <div className="qiv-hint qiv-compare-footer">
+      {added && <>Click an image to compare with it, <b>+</b> to add it next to the others<br /></>}
       <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> to pick · <kbd>c</kbd> {several ? `hides or shows the ${noun} picked last` : `switches between ${theReference} and the ${noun} picked last`}
     </div>
   </div>;

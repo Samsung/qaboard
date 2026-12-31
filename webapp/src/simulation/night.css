@@ -1,0 +1,113 @@
+/* The simulation at night (the app's dark theme): the same windows, letters and places as by day, in both looks and both
+   colors. White text on QA-Board's dark greys, and color only where the day has some. Imported last. */
+html.bp6-dark[data-sim-palette] {
+  --sim-desk: #15181d;
+  --sim-face: #22272e;
+  --sim-field: #15181d;
+  --sim-text: #ffffff;
+  --sim-muted: #b6bec9;
+  --sim-shaded: #6b7686;
+  --sim-line: #2f3640;
+  --sim-pressed: #15181d;
+  --sim-light: #3d4550;
+  --sim-dark: #14171b;
+  --sim-shade: #4a535f;        /* quiet outlines: what's raised or sunken has a darker shade */
+  --sim-raised: inset 1px 1px var(--sim-light), inset -1px -1px var(--sim-dark);
+  --sim-sunken: inset 1px 1px var(--sim-dark), inset -1px -1px var(--sim-light);
+  --sim-edge: #59636f;
+  --sim-caption: #1f4a78;
+  --sim-caption-end: #283645;
+  --sim-dither: #22405f;
+  --sim-select: #2d72d2;
+  --sim-accent: #8abbff;
+  --sim-error: #fa999c;
+  --sim-error-field: #4a2226;
+  --sim-tint: #1f4a78;
+  --sim-worse: #ff7eb0;
+  --sim-page: var(--sim-face);
+  --sim-page-input: var(--sim-face);
+  --sim-tab: #2b313a;
+  --sim-knob: #47515d;         /* the sliding button of the pairs, its edge, and what's grey on it */
+  --sim-knob-edge: #8f99a8;
+  --sim-knob-grey: #98a2af;
+  /* the app's own colors, inside these windows */
+  --qa-surface: var(--sim-face);
+  --qa-surface-alt: var(--sim-tab);
+  --qa-text: var(--sim-text);
+  --qa-text-secondary: var(--sim-text);
+  --qa-link: var(--sim-accent);
+}
+html.bp6-dark[data-sim-palette="pink"] {
+  --sim-desk: #1a1618;
+  --sim-face: #2a2427;
+  --sim-field: #1a1618;
+  --sim-muted: #c9bcc2;
+  --sim-shaded: #85767d;
+  --sim-line: #3a3136;
+  --sim-pressed: #1a1618;
+  --sim-light: #4b4046;
+  --sim-dark: #171315;
+  --sim-shade: #5d5057;
+  --sim-edge: #6f6169;
+  --sim-caption: #742450;
+  --sim-caption-end: #43303a;
+  --sim-dither: #5a2742;
+  --sim-select: #c2247a;
+  --sim-accent: #ff8fc4;
+  --sim-tint: #742450;
+  --sim-worse: #6db8f5;
+  --sim-tab: #362e32;
+  --sim-knob: #5b4e55;
+  --sim-knob-edge: #a8969f;
+  --sim-knob-grey: #a99ea4;
+}
+/* The clean look: one color, nearly black, with thin outlines. Only the page behind is tinted */
+html.bp6-dark[data-sim-look="clean"][data-sim-palette] {
+  --sim-desk: #16293f;
+  --sim-face: #0a111c;
+  --sim-field: #0a111c;
+  --sim-line: #1c2a3b;
+  --sim-pressed: #1c3a5c;
+  --sim-raised: 0 0 transparent;
+  --sim-sunken: 0 0 transparent;
+  --sim-light: transparent;
+  --sim-shade: #41566d;
+  --sim-edge: #41566d;
+  --sim-caption: #0a111c;
+  --sim-caption-end: #14263a;
+  --sim-caption-fill: #0a111c;
+  --sim-tint: #1c3f66;
+  --sim-muted: #a9b8c9;
+  --sim-shaded: #5c6f84;
+  --sim-tab: #14263a;
+  --sim-knob: #2b415a;
+  --sim-knob-edge: #8094aa;
+}
+html.bp6-dark[data-sim-look="clean"][data-sim-palette="pink"] {
+  --sim-desk: #3a1529;
+  --sim-face: #160910;
+  --sim-field: #160910;
+  --sim-line: #351d2a;
+  --sim-pressed: #571d3b;
+  --sim-shade: #6d4559;
+  --sim-edge: #6d4559;
+  --sim-caption: #160910;
+  --sim-caption-end: #331522;
+  --sim-caption-fill: #160910;
+  --sim-tint: #5e1f40;
+  --sim-muted: #cdb4c0;
+  --sim-shaded: #85616f;
+  --sim-tab: #331522;
+  --sim-knob: #5a2b42;
+  --sim-knob-edge: #b08a9c;
+}
+/* the sidebar's titles and names: plain letters, embossed ones are hard to read on dark */
+html.bp6-dark[data-sim-palette] #qa-sider#qa-sider :is(.qa-brand, .project-name, .user-display, .qa-nav-button .bp6-fill, [id^="qa-sider-"], .chevron-icon) { color: var(--sim-text); text-shadow: none; }
+/* initials: a dark disc */
+html.bp6-dark[data-sim-look="clean"][data-sim-palette] :is(#qa-sider, .qa-comparison-header) img[src^="data:image/svg"] { filter: grayscale(1) contrast(1.7) brightness(0.8); }
+html.bp6-dark[data-sim-palette] .qa-sim-pair::before { background: var(--sim-knob); border-color: var(--sim-knob-edge); box-shadow: none; }
+html.bp6-dark[data-sim-palette] .qa-sim-pair [data-paint="aged"]::before { background: var(--sim-knob-grey); }
+html.bp6-dark[data-sim-palette] .qa-sim-pair [data-paint="clean"]::before { background: #0a111c; border-color: var(--sim-knob-edge); }
+/* what the image viewer writes and marks in the palette's color */
+html.bp6-dark[data-sim-palette] .qa-sim .qiv { --qiv-accent: var(--sim-accent); }
+html.bp6-dark[data-sim-palette] .qa-sim-menu .bp6-popover-content.bp6-popover-content { background: var(--sim-face); }

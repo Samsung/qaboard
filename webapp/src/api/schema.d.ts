@@ -1,6 +1,15 @@
 // Generated from backend/backend/openapi.yaml by tests/scripts/api_types.py: change the description there, then run it.
 // The server's answers, as they arrive. What the web app makes of them: types.d.ts
 
+/** What a block of a pipeline reads or writes. */
+export type BlockStream = {
+  name: string;
+  /** Shown next to the name, e.g. `BAYER11`. */
+  type?: string;
+  /** Where a run saves it, relative to its output folder. */
+  file?: string;
+};
+
 export type UserLimits = {
   /** The limits set for this user; those left out follow the server's settings. */
   limits?: {

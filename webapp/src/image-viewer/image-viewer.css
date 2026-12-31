@@ -590,6 +590,29 @@
   bottom: 3px;
   box-shadow: none;
 }
+.qiv-image-note {
+  position: absolute;
+  bottom: 3px;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+.qiv-image-note > * {
+  pointer-events: auto;
+}
+.qiv-names-together {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+}
+.qiv-names-together > span {
+  display: contents;
+}
+.qiv-names-together .qiv-label {
+  position: relative;
+  left: auto;
+  max-width: 50%;
+}
 .qiv-label-detail {
   margin-left: 6px;
   font-variant-numeric: tabular-nums;
@@ -2354,7 +2377,7 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 4px 8px 4px 4px;
+  padding: 4px 13px 4px 4px;
   border: none;
   border-radius: 3px;
   background: transparent;
@@ -2362,6 +2385,48 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+.qiv-compare-addable {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.qiv-compare-addable > .qiv-compare-item {
+  flex: 1;
+  min-width: 0;
+}
+.qiv-compare-addable > .qiv-compare-item > .qiv-hidden {
+  display: none;
+}
+.qiv-compare-add {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+/* (its sign is under the tick of the image picked, and an image added looks like it) */
+.qiv-compare-add .qiv-icon {
+  fill: currentColor;
+}
+.qiv-compare-add:hover:not(:disabled) {
+  background: var(--qiv-hover);
+}
+.qiv-compare-add[aria-pressed="true"],
+.qiv-compare-addable[data-added] > .qiv-compare-item {
+  color: var(--qiv-accent);
+}
+.qiv-compare-add:disabled {
+  cursor: default;
+  opacity: 0.4;
 }
 .qiv-compare-item.qiv-compare-unavailable {
   cursor: help;
@@ -2408,7 +2473,7 @@
   color: inherit;
   font-weight: 600;
 }
-.qiv-compare-item.qiv-active .qiv-compare-name .qiv-muted {
+:is(.qiv-compare-item.qiv-active, .qiv-compare-addable[data-added]) .qiv-compare-name .qiv-muted {
   color: inherit;
   opacity: 0.75;
 }
@@ -2466,6 +2531,18 @@
   min-width: 0;
   user-select: text;
   cursor: text;
+}
+/* valuesBelow: a line under the images, the values and the images' size */
+.qiv-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 26px;
+}
+.qiv-footer-size {
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
 }
 .qiv-base-toggle,
 .qiv-pin-chip {
@@ -2702,6 +2779,10 @@
   font-weight: 400;
   text-align: center;
 }
+/* only their numbers, but where there is room */
+.qiv-distance-name {
+  display: none;
+}
 .qiv-distance {
   display: block;
   width: 100%;
@@ -2902,4 +2983,128 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .qiv-analysis-cue { animation: none; }
+}
+
+/* `outside`: the tools, the values and the analysis are in elements of the app. The tools are in groups that share the
+   width, with their captions under their icons */
+.qiv-tool-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.qiv-tool-group {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.qiv-tool-title {
+  position: relative;
+  font-size: 12px;
+}
+.qiv-tool-group > div {
+  align-self: stretch;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 4px;
+  padding: 2px 4px;
+  border: 1px solid var(--qiv-border);
+  border-radius: 4px;
+}
+.qiv-tool-group > div > .qiv-segmented,
+.qiv-tool-group > div > .qiv-compare-with {
+  flex: 0 1 auto;
+  display: contents;
+}
+.qiv-tool-group > div > .qiv-button,
+.qiv-tool-group > div > .qiv-segmented > .qiv-button,
+.qiv-tool-group > div > .qiv-popover-root > .qiv-button,
+.qiv-tool-group .qiv-compare-with > .qiv-popover-root > .qiv-button,
+.qiv-tool-group .qiv-compare-with > .qiv-button {
+  flex-direction: column;
+  gap: 3px;
+  height: 42px;
+  min-width: 52px;
+  font-size: 12px;
+}
+/* tools that go together in a group: a dashed line around them, their name on it */
+.qiv-tool-subgroup {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  margin-top: 5px;
+  padding: 3px 3px 0;
+  border: 1px dashed var(--qiv-border);
+  border-radius: 4px;
+}
+.qiv-tool-subtitle {
+  position: absolute;
+  top: -7px;
+  left: 7px;
+  padding: 0 3px;
+  font-size: 10px;
+  line-height: 12px;
+  background: var(--qiv-surface);
+}
+.qiv-tool-subgroup > .qiv-button {
+  flex-direction: column;
+  gap: 1px;
+  height: 32px;
+  min-width: 44px;
+  padding: 0 5px;
+  font-size: 10px;
+}
+.qiv-tool-group .qiv-segmented-label {
+  display: inline;
+}
+.qiv-tool-group .qiv-compare-button > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.qiv-tool-group .qiv-compare-current {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qiv-tool-group .qiv-compare-vs {
+  display: none;
+}
+/* what the viewer says, over the top of its images */
+.qiv-notes {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.qiv-notes .qiv-toast {
+  background: var(--qiv-surface);
+  box-shadow: var(--qiv-shadow);
+}
+.qiv-fields {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+}
+.qiv-fields > div {
+  flex: 1 1 110px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.qiv-fields dt {
+  white-space: nowrap;
+}
+.qiv-fields dd {
+  flex: 1;
+  min-width: 40px;
+  margin: 0;
+  white-space: nowrap;
 }

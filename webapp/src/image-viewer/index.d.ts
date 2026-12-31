@@ -30,6 +30,8 @@ export interface ImageDescriptor {
   key?: string;
   /** Shown on the image, e.g. "new" or "reference" */
   label?: string;
+  /** With `outside`: what you have to say about this image, at the right above it. Hidden in blind tests */
+  note?: ReactNode;
   /** Which file it is, e.g. "out.png": shown after its label when users also look at another file (compareWith) */
   name?: string;
   /** A link to the original file, offered in the copy menu */
@@ -180,6 +182,8 @@ export interface RegionSet {
   section?: string;
   /** Picking it shows the whole image with all its regions outlined, not its first region, e.g. annotations */
   overview?: boolean;
+  /** Where the images differ: with `outside`, these sets have their own button and page */
+  difference?: boolean;
   /** The regions button says when it has regions, e.g. "4 annotations" (noun, default "regions") */
   announce?: boolean;
   noun?: string;
@@ -448,10 +452,25 @@ export interface ImageViewerProps {
    * E.g. for pages with many viewers. Not in full screen */
   quietToolbar?: boolean;
 
+  /** The values under the pointer show on a line under the images, with the images' size, instead of above them */
+  valuesBelow?: boolean;
+
+  /**
+   * Elements of the app where the viewer puts its tools (in groups, with captions), the values under the pointer and the analysis
+   * panel, instead of around its images, e.g. one toolbar for the viewer selected. null: they don't show. Not in the viewer's own full
+   * screen: with `fullScreen`, the app's page goes full screen instead, with `f`: the app has its own button
+   */
+  outside?: { tools: Element | null; values: Element | null; analysis: Element | null; icons?: Record<string, ReactNode>; gap?: number; evenly?: boolean; tileColors?: { color: string; textColor: string }[]; onStageSize?: (width: number, height: number) => void; showRegions?: false | 'presets' | 'differences'; onShowRegionsChange?: (show: false | 'presets' | 'differences') => void; fullScreen?: { on: boolean; onChange: (on: boolean) => Promise<void> | void } } | null;
+
   /** Other images users can compare the image with instead of the reference, e.g. its ground truth: picked in the "vs" menu */
   compareWith?: CompareWithItem[];
   /** The id of the item of compareWith the image is compared with, null for the reference. Controlled with onComparedChange, or not */
   compared?: string | null;
+  /** Users can also add images of compareWith next to those compared, one by one, up to this many images in all */
+  maxImages?: number | null;
+  /** The ids of those they added. Controlled with onAddedChange, or not */
+  added?: string[];
+  onAddedChange?: (ids: string[]) => void;
   defaultCompared?: string | null;
   onComparedChange?: (id: string | null) => void;
   /**
@@ -499,6 +518,9 @@ export interface ImageViewerProps {
   defaultAnalysis?: AnalysisView;
   /** Whether the analysis panel is open when the viewer first shows. Default: false */
   defaultShowAnalysis?: boolean;
+  /** The same, controlled with onShowAnalysisChange */
+  showAnalysis?: boolean;
+  onShowAnalysisChange?: (shows: boolean) => void;
   onAnalysisChange?: (view: AnalysisView) => void;
   /** What the analysis measures: the displayed values, or the image's own ('image', needs getPixels), per channel of its sensor. Default: 'display' */
   analysisValues?: 'display' | 'image';

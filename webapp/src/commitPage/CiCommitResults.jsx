@@ -67,7 +67,7 @@ import { RunOriginsContext, useRunOriginsValue } from "../components/runNames";
 import { LocalChangesLettersContext, LocalChangesSharedContext, code_letters, group_local_changes, local_changes_view } from "../components/LocalChanges/localChanges";
 import { NoMetricsGuide, SetupGuideCallout } from "./SetupGuide";
 import { batch_facts, has_result_metrics } from "../routing/defaultViews";
-import { VIEWS, is_metrics_view, metrics_views, results_views } from "../routing/views";
+import { VIEWS, has_view_options, is_metrics_view, metrics_views, results_views } from "../routing/views";
 import { default_sort_order } from "../selectors/sorting";
 import { LastReferences } from "../comparison/LastReferences";
 import { several_shown } from "../comparison/sides";
@@ -88,6 +88,7 @@ const BatchesEditor = lazy(() => import("../components/tuning/BatchesEditor").th
 const TuningForm = lazy(() => import("../components/tuning/forms").then(module => ({ default: module.TuningForm })));
 const BatchLogs = lazy(() => import("../components/BatchLogs").then(module => ({ default: module.BatchLogs })));
 const TuningAnalysis = lazy(() => import("../components/tuning/TuningAnalysis"));
+const SimulationView = lazy(() => import("../simulation/SimulationView").then(module => ({ default: module.SimulationView })));
 
 
 // Every view of the commit: its title (and maybe a few muted details) on one row above its content
@@ -356,7 +357,7 @@ const CiCommitResults = () => {
   const local_changes = group_local_changes(shown_outputs);
   const code_versions = code_letters(local_changes);
   // ...only when the callout shows (BatchStatusMessages below): otherwise nothing would say it
-  const shows_batch_messages = !!new_commit && !selected_views.includes('test-lists') && !selected_views.includes(local_changes_view) && new_batch?.batch_dir_url !== undefined;
+  const shows_batch_messages = !!new_commit && !selected_views.includes('test-lists') && !selected_views.includes('simulation') && !selected_views.includes(local_changes_view) && new_batch?.batch_dir_url !== undefined;
   const docs_link = <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/visualizations`}>Read the docs</a>;
 
   // Until the commit loads, if it doesn't exist, or if it has no results yet, views of its results would look empty
@@ -467,7 +468,7 @@ const CiCommitResults = () => {
     data-testid="by-parameters-switch"
   />;
   // Ctrl+K: what this page can do
-  const shows_options = !!new_commit && has_batches && views.some(view => results_views.includes(view));
+  const shows_options = !!new_commit && has_batches && views.some(has_view_options);
   const default_views = { selected_views: comparison.default_views };
   usePageCommands(() => commit_commands({
     selected_views, new_batch, attention: comparison.attention, sections: comparison.grouping?.sections,
@@ -520,7 +521,7 @@ const CiCommitResults = () => {
               {show_ref_navbar && <LastReferences/>}
               {warning_messages}
               {/* the selected batch's runs are unrelated to editing batch definitions, and would push the editor down */}
-              {!selected_views.includes('test-lists') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} ref_batch={ref_batch} filter={filter_batch_new} local_changes={local_changes} shows_code={!selected_views.includes(local_changes_view)} point_of_view={shows_runs || metrics_view ? point_of_view : null} />}
+              {!selected_views.includes('test-lists') && !selected_views.includes('simulation') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} ref_batch={ref_batch} filter={filter_batch_new} local_changes={local_changes} shows_code={!selected_views.includes(local_changes_view)} point_of_view={shows_runs || metrics_view ? point_of_view : null} />}
               {(shows_runs || metrics_view) && <UnrelatedReference/>}
               {shows_runs && <ConfigurationOverview new_batch={new_batch} />}
               {/* a batch that tried several parameters: the best, and the analysis compares them */}
@@ -668,6 +669,20 @@ const CiCommitResults = () => {
                       />
                   </PrivateContent>
                 </Card>}
+            </ViewSection>}
+
+            {views.includes('simulation') && <ViewSection style={{ width: 'auto', minWidth: 0 }}>
+              <PrivateContent>
+                <SimulationView
+                  project={new_project}
+                  commit={new_commit}
+                  config={views_config}
+                  metrics={metrics}
+                  controls={controls}
+                  onControlsChange={updateControls}
+                  header_height={header_height}
+                />
+              </PrivateContent>
             </ViewSection>}
 
             {/* as wide as the page, not as its widest log line or run configuration */}

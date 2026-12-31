@@ -595,6 +595,8 @@ test('keeps the zoom of a card when the runs are sorted, its section folded, or 
   await expect(loadedLabel(card, 'new')).toBeVisible();
   const viewer = card.locator('.openseadragon-container').first();
   const zoom_of_card = async () => parseFloat(await card.locator('.qiv-zoom').textContent());
+  // ("–" until the viewer knows its zoom)
+  await expect.poll(zoom_of_card).toBeGreaterThan(0);
   const before = await zoom_of_card();
   await viewer.hover();
   for (let i = 0; i < 4; i++) await page.keyboard.press('+');

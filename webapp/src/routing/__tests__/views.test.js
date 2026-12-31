@@ -1,14 +1,15 @@
 /**
  * The commit page's views (routing/views.js): one registry, ids named like the views, older ids still read.
  */
-import { VIEWS, VIEW_ALIASES, normalize_view, normalize_views, shows_reference_bar, metrics_views, view_label } from '../views';
+import { VIEWS, VIEW_ALIASES, normalize_view, normalize_views, shows_reference_bar, metrics_views, view_label, has_view_options } from '../views';
 import { batch_name, pretty_label } from '../../utils/batchName';
 import schema from 'qaboard-schemas/qaboard.schema.json';
 
 describe('views', () => {
   it('are the ones qaboard.yaml may name (outputs.default_tab_details, in its schema)', () => {
+    // (the simulation is of one run, that only the URL names)
     const allowed = schema.$defs.tab.enum;
-    expect(allowed).toEqual(expect.arrayContaining([...Object.keys(VIEWS), ...Object.keys(VIEW_ALIASES)]));
+    expect(allowed).toEqual(expect.arrayContaining([...Object.keys(VIEWS).filter(id => id !== 'simulation'), ...Object.keys(VIEW_ALIASES)]));
     expect(allowed.filter(id => !Object.hasOwn(VIEWS, normalize_view(id)))).toEqual([]);
   });
 
@@ -48,6 +49,7 @@ describe('views', () => {
 
   it('the metrics views, and the views about the new commit only', () => {
     expect(metrics_views).toEqual(['summary', 'metrics-table', 'metrics-diff']);
+    expect(['visualizations', 'logs', 'simulation', 'tuning'].filter(has_view_options)).toEqual(['visualizations', 'logs']);
     expect(shows_reference_bar(['visualizations'])).toBe(true);
     // people compare a run's log with its reference's
     expect(shows_reference_bar(['logs'])).toBe(true);

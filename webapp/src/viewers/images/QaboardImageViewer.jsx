@@ -1,7 +1,7 @@
 // The image viewer in QA-Board: compares an image of a run with the same image of its reference run, or with another
 // image of the run (e.g. its ground truth) or of its reference run.
 // It maps runs, their files and the site's image servers to the viewer's props (src/image-viewer/README.md).
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Tag } from '@blueprintjs/core';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { create, useStore } from 'zustand';
@@ -20,6 +20,7 @@ import { setRunsLayout, useContactSheet } from '../../layouts/layout';
 import { at_most } from '../../utils/atMost';
 import { is_same_data, same_pixels_only } from '../../utils/sameData';
 import { doneAgainInPlace, STALE_WARNING } from '../../utils/attempts';
+import { ImageViewerOutside } from './outside';
 import { run_image_urls } from './utils';
 import { asked_file, asked_images } from './askedView';
 import {
@@ -338,7 +339,7 @@ const useRunLayers = (context, signed_in, onDiffSizeChange, size, asked) => {
     const problem = error && !isAbort(error) ? errorMessage(error) : undefined;
     const sized = provider.sized && onDiffSizeChange;
     sets.push({
-      id: provider.id, label, description: provider.description, section: provider.section, overview: provider.overview,
+      id: provider.id, label, description: provider.description, section: provider.section, overview: provider.overview, difference: !!provider.diff_type,
       empty: sized && context.diff_size ? `No difference of that size (${describeDiffSize(context.diff_size)})` : provider.empty,
       settings: sized ? <DiffSizeFilter size={context.diff_size} onChange={onDiffSizeChange} /> : undefined,
       regions: data,
@@ -397,11 +398,14 @@ const ImageViewerForRuns = ({
   // reference's, with its image. By default those it logged on this very image (loggedBoxes.js)
   boxes: given_boxes,
   boxes_ref: given_boxes_ref,
+  // pages about one run (../../simulation/): all the tools always show, and the values and the size are under the images
+  one_run = false,
 }) => {
   const own_boxes = useLoggedBoxes(given_boxes ? undefined : output_new, path, manifests?.new);
   const own_boxes_ref = useLoggedBoxes(given_boxes_ref || output_ref?.id === output_new.id ? undefined : output_ref, path_ref, manifests?.reference);
   const boxes = given_boxes ?? own_boxes, boxes_ref = given_boxes_ref ?? own_boxes_ref;
   const labels = useLabels(labels_);
+  const outside = useContext(ImageViewerOutside);
   // What the run asks for its images (its `view.images`, askedView.js): the comparison mode, the analysis panel, what
   // to compare with and how the difference shows. It's where the viewer starts: what people pick wins.
   const asked = asked_images(run_views !== false ? run_view(output_new).images : null);
@@ -510,7 +514,11 @@ const ImageViewerForRuns = ({
   const compared_page = useNewPageKey();
   // what was picked in the page, else what the run asks for: a file, or its input
   const asked_compared = asked.file ? { file: asked_file(asked.file, path, !!input), as: asked.as } : null;
-  const { compared: chosen_compared, as: compared_as, alone, from_run } = comparedChoice(compared_entry, output_new.id, compared_page, asked_compared);
+  const { compared: chosen_compared, as: chosen_as, alone, from_run } = comparedChoice(compared_entry, output_new.id, compared_page, asked_compared);
+  // where there is room, images are added one by one, next to those compared: the one picked isn't one more
+  const can_add = !!outside && !together;
+  const [added, setAdded] = useState([]);
+  const compared_as = can_add && chosen_as === 'beside' ? 'image' : chosen_as;
   const compared = resolve_reference_file(chosen_compared, references.map(({ id }) => id), together ? sides.find(side => side.primary)?.id : REFERENCE);
   const setCompared = useComparedStore(state => state.set);
   const setComparedAs = useComparedStore(state => state.setAs);
@@ -531,6 +539,8 @@ const ImageViewerForRuns = ({
     ...(compared !== null && !picked ? missingFile(compared, references) : []),
   ];
   if (is_beside) side_ids.push(...(together ? [] : [REFERENCE]), 'other');
+  // by their place: flipping through the images goes through them too
+  if (added.length > 0) side_ids.push('added-1', 'added-2', 'added-3');
   const manifest_of_other = other?.output && (other.source.id === 'new' ? manifests?.new : references.find(({ id }) => id === other.source.id)?.manifest);
   const same_as_other = !!manifest_of_other && is_same_data(path, manifests?.new?.[path], manifest_of_other[other.path]);
   const signed_in = useUser().is_logged;
@@ -604,11 +614,16 @@ const ImageViewerForRuns = ({
   const stale_ref = !!reference_shown && doneAgainInPlace(reference_shown);
   const maybe_stale = doneAgainInPlace(output_new) ? 'This run' : (stale_ref ? 'The reference run' : null);
 
+  const staleTag = whose => <Tag minimal icon="warning-sign" intent="warning" title={`${whose} ${STALE_WARNING}`}>may be stale</Tag>;
+  // with the tools outside, above each image it's about
+  const each_stale = !!outside && !together && has_reference;
+  const with_note = (shown, stale, whose) => each_stale && stale && shown ? { ...shown, note: staleTag(whose) } : shown;
+
   return <ImageViewer
     className="qaboard-image-viewer"
     style={{ width: fullscreen ? '100%' : at_most(style?.width), maxWidth: '100%' }}
-    image={image}
-    reference={together ? sides[0].image : reference}
+    image={with_note(image, doneAgainInPlace(output_new), 'This run')}
+    reference={together ? sides[0].image : with_note(reference, doneAgainInPlace(output_ref), 'The reference run')}
     more={sides.slice(1).map(side => side.image)}
     // the page's, else the viewer's own (an image next to new and the reference)
     anchor={together ? anchor : undefined}
@@ -620,10 +635,19 @@ const ImageViewerForRuns = ({
     compact={contact_sheet && !fullscreen}
     onCompactChange={on => setRunsLayout(on ? 'sheet' : 'cards')}
     // many viewers on a page: their tools show on hover
-    quietToolbar
+    quietToolbar={!one_run}
+    valuesBelow={one_run}
+    outside={outside}
+    showAnalysis={outside?.showAnalysis}
+    onShowAnalysisChange={outside?.onShowAnalysisChange}
     compareWith={compare_with}
     compared={compared}
     onComparedChange={value => { use('compare'); setCompared(path, output_new.id, value, compared_page); }}
+    maxImages={can_add ? 4 : null}
+    withoutReference={outside?.withoutReference}
+    onWithoutReferenceChange={can_add ? outside.onWithoutReferenceChange : undefined}
+    added={added}
+    onAddedChange={setAdded}
     comparedAs={compared_as}
     onComparedAsChange={value => { use('compare-target'); setComparedAs(path, output_new.id, value, compared_page); }}
     compareScopes={COMPARE_SCOPES}
@@ -673,7 +697,8 @@ const ImageViewerForRuns = ({
     getDiffTile={signed_in ? getDiffTile : undefined}
     imageValuesUnavailable={signed_in ? undefined : SIGN_IN_VALUES}
     onUse={use}
-    maxHeight={height => height - (fullscreen ? 120 : 260)}
+    // (a number: other values, like "none", are for the viewers of documents)
+    maxHeight={!fullscreen && typeof style?.maxHeight === 'number' ? style.maxHeight : height => height - (fullscreen ? 120 : 260)}
     notice={<>
       {label && <span className="qaboard-image-viewer-label">{label}</span>}
       {/* no tooltips: they wouldn't show in full screen */}
@@ -682,7 +707,7 @@ const ImageViewerForRuns = ({
         : <Tag minimal icon="duplicate" title="The new and reference files have the same hash. What the runs found on them can differ">same image as the reference</Tag>)}
       {same_as_other && <Tag minimal icon="duplicate" title={`${path} and ${compareTag(other)} have the same hash`}>same data as {other.source.id === 'new' ? '' : `${other.source.label}'s `}{other.path.split('/').pop()}</Tag>}
       {/* runs done again in place keep their paths: the browser, the viewer and the image server cache images by path */}
-      {maybe_stale && <Tag minimal icon="warning-sign" intent="warning" title={`${maybe_stale} ${STALE_WARNING}`}>may be stale</Tag>}
+      {maybe_stale && !each_stale && staleTag(maybe_stale)}
       {triage && <RegionsTriage path={path} path_ref={path_ref} provider={triage} onProviderChange={setTriage} onShow={showRun} onClose={() => setTriage(null)} />}
     </>}
   />;

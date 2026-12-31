@@ -1,13 +1,14 @@
 // Compares an image with a reference: side by side, with a wipe, one at a time (single), or as their difference.
 // With more images (`more`), each shows in a tile, compared with the anchor: see tiles.jsx.
 // See README.md for the props.
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 
 import { Comparison, touchFirst } from './comparison';
-import { ComparePanel, useDistances } from './comparePanel';
-import { formatDistance, formatSize, gridLayout, hasSource, nextShown, otherColor, sizesDiffer, tileColor, tileName } from './grid';
+import { CompareLine, ComparePanel, useDistances } from './comparePanel';
+import { formatDistance, formatSize, gridLayout, hasSource, nextShown, addedColor, otherColor, sizesDiffer, tileColor, tileName } from './grid';
 import { Tile } from './tiles';
-import { compareTag, CompareWithMenu, ImageName, normalizeComparedAs, pickedImage } from './compareWith';
+import { compareTag, CompareWithMenu, IMAGE_ALONE, ImageName, normalizeComparedAs, pickedImage } from './compareWith';
 import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdjustments, toneOf } from './adjustments';
 import { DEFAULT_DIFF, normalizeDiff } from './metrics';
 import { NO_FILTERS, coloredLayers, hiddenRegions, layerRegions } from './layers';
@@ -18,16 +19,16 @@ import { imageSurface } from './surface';
 import { DEFAULT_MODE, MODES } from './modes';
 import { imageColors, imageKey, normalizeImage } from './sources';
 import { PixelTiles } from './pixelTiles';
-import { ALL_CHANNELS } from './histogram';
+import { ALL_CHANNELS, CLIPPED, formatShare, histogram } from './histogram';
 import { ANALYSES, normalizeAnalysis } from './analysis';
-import { AnalysisPanel } from './analysisPanel';
+import { AnalysisPanel, SensorTool } from './analysisPanel';
 import { normalizeSensorSetting } from './imageAnalysis';
 import { ExportMenu, copied } from './exportMenu';
 import { Placeholder } from './placeholder';
 import { Crosshair, DiffLayer, GuideLine, HighlightLayer, ImageHighlightLayer, Minimap, PixelValues, RegionOutlines } from './overlays';
-import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, HiddenRegions, LayersMenu, RegionDetails, RegionsMenu, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
+import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, HiddenRegions, LayersMenu, RegionDetails, RegionsMenu, RegionsPage, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
 import { DiffValuesLayer, LevelsLayer, levelsCandidates, NumericDifferenceLayer } from './serverLayers';
-import { Button, FilterPrimitive, Icon, Popover, Segmented, Spinner, useControllable } from './ui';
+import { Button, FilterPrimitive, Icon, OwnIcons, Popover, Segmented, Spinner, useControllable } from './ui';
 import { drawView } from './viewPicture';
 import './image-viewer.css';
 
@@ -40,9 +41,13 @@ const ZOOM_STEP = 1.5;
 // With quietToolbar: the tools that show only when the pointer is over the viewer or it has the focus (image-viewer.css).
 // Not the ones that say what's on, e.g. a blind test or adjusted colors
 const SECONDARY = 'qiv-secondary';
-// The keyboard shortcuts work all over the page: they go to the viewer in full screen, else the one under the mouse, else
+// With valuesBelow, the line under the images (.qiv-footer)
+const FOOTER_HEIGHT = 26;
+// The keyboard shortcuts work all over the page: they go to the viewer in full screen, else the one whose tools show in the
+// app's elements (`outside`: the keys do what those buttons do), else the one under the mouse, else
 // the one with the focus, else the one used last if it's in view, else the first in view
 const viewers = new Set();
+const viewers_with_tools = new Set();
 let hovered_viewer = null;
 let last_viewer = null;
 const in_view = element => {
@@ -53,6 +58,8 @@ const in_view = element => {
 };
 const keyboardViewer = () => {
   if (viewers.has(document.fullscreenElement)) return document.fullscreenElement;
+  const with_tools = [...viewers_with_tools].find(in_view);
+  if (with_tools) return with_tools;
   if (hovered_viewer) return hovered_viewer;
   const focused = [...viewers].find(viewer => viewer.contains(document.activeElement));
   if (focused) return focused;
@@ -110,7 +117,7 @@ const summarizeStates = states => {
 
 export const ImageViewer = ({
   image,
-  reference = null,
+  reference: given_reference = null,
   more = [],
   anchor: anchor_prop,
   defaultAnchor = 0,
@@ -124,10 +131,24 @@ export const ImageViewer = ({
   compact = false,
   onCompactChange,
   quietToolbar = false,
+  valuesBelow = false,
+  // { tools, values, analysis, icons }: elements of the app where the toolbar (in groups, with captions), the values under
+  // the pointer and the analysis show, instead of around the images. null: not now, e.g. another viewer of the page has them.
+  // `gap`: between the images, for apps that frame them, at least when `evenly`: then the room left at the sides of the
+  // images is also between them; `onStageSize(width, height)`: of them all
+  outside = null,
   compareWith = [],
   compared: compared_prop,
   defaultCompared = null,
   onComparedChange,
+  // Users can also add images of compareWith next to those compared, up to this many in all: the ids of those added
+  maxImages = null,
+  added: added_prop,
+  onAddedChange,
+  // Whether the image shows alone, without its reference: with onWithoutReferenceChange, the menu of what it's compared
+  // with offers it
+  withoutReference = false,
+  onWithoutReferenceChange,
   // What the image picked is when there's a reference too: 'image' (it takes the reference's place) or 'target' (the
   // image and its reference are both compared with it: see compareWith.jsx)
   comparedAs: compared_as_prop,
@@ -151,7 +172,9 @@ export const ImageViewer = ({
   onPixelValuesChange,
   analysis: analysis_prop,
   defaultAnalysis,
+  showAnalysis: show_analysis_prop,
   defaultShowAnalysis = false,
+  onShowAnalysisChange,
   onAnalysisChange,
   analysisValues: analysis_values_prop,
   defaultAnalysisValues = 'display',
@@ -243,13 +266,18 @@ export const ImageViewer = ({
 }) => {
   // What the image is compared with: the reference, or one of the app's other images, e.g. another file of the same
   // run (compareWith.jsx). Controlled with onComparedChange, e.g. the same for several viewers, or not.
-  const [compared_id, setCompared] = useControllable(compared_prop, defaultCompared, onComparedChange);
+  const [compared_setting, setCompared] = useControllable(compared_prop, defaultCompared, onComparedChange);
+  // Users can ask for the image alone: it's then as if it had no reference, but the menu still has it
+  const can_be_alone = !!onWithoutReferenceChange && !!given_reference && more.length === 0;
+  const without = can_be_alone && !!withoutReference;
+  const reference = without ? null : given_reference;
+  const compared_id = without ? null : compared_setting;
   const chosen = compared_id != null ? compareWith.find(candidate => candidate.id === compared_id) ?? null : null;
   const alternative = chosen && !chosen.unavailable ? chosen : null;
   const alternative_name = alternative ? compareTag(alternative) : null;
   // e.g. a file the other viewers' runs have, but not this one's: we show the reference and say it
   const missing = compared_id == null || alternative || chosen?.loading ? null : chosen ? compareTag(chosen) : compared_id;
-  const reference_name = normalizeImage(reference)?.label ?? 'reference';
+  const reference_name = normalizeImage(given_reference)?.label ?? 'reference';
   // "the reference", or its own name, e.g. "ISP v1": as everywhere else
   const the_reference = reference_name === 'reference' ? 'the reference' : reference_name;
   // All the images compared, in order: the image, its reference, then `more`. With more than two, one is the anchor:
@@ -261,16 +289,20 @@ export const ImageViewer = ({
   // difference shows how far each is from it, and for two images which is further.
   const [compared_as_setting, setComparedAs] = useControllable(compared_as_prop, defaultComparedAs, onComparedAsChange);
   const compared_as = normalizeComparedAs(compared_as_setting);
+  // More of the app's images, that users added next to those, one by one (maxImages: up to how many in all)
+  const [added_ids, setAdded] = useControllable(added_prop, [], onAddedChange);
+  const added = maxImages ? added_ids.map(id => compareWith.find(candidate => candidate.id === id)).filter(candidate => candidate && !candidate.unavailable && candidate.id !== compared_id) : [];
   const target = alternative && compared_as === 'target' && sources[1] ? pickedImage(alternative) : null;
   const several = sources.filter(Boolean).length > 2;
   const beside = !!alternative && !target && (several || (compared_as === 'beside' && !!sources[1]));
-  const given = (!alternative || target ? sources
+  const compared_images = (!alternative || target ? sources
     : beside ? [...sources, otherColor(pickedImage(alternative))]
     : [sources[0], pickedImage(alternative)]).filter(Boolean);
+  const given = [...compared_images, ...added.slice(0, Math.max(0, (maxImages ?? 0) - compared_images.length)).map((candidate, i) => addedColor(pickedImage(candidate), i))];
   // the images aren't all the same file: each says which it is
-  const files = !!alternative && !target;
+  const files = (!!alternative && !target) || added.length > 0;
   // more than two: each has its name and its color, also when two of them show alone
-  const everything = given.length > 2 ? given.map((entry, index) => ({ ...entry, label: tileName(entry, index), ...tileColor(entry, index) })) : given;
+  const everything = given.length > 2 ? given.map((entry, index) => ({ ...entry, label: tileName(entry, index), ...(outside?.tileColors?.[index] ?? tileColor(entry, index)) })) : given;
   // Users can look at two of them alone, e.g. from how far apart they are (pair: the images, by their key: they stay
   // the same two when the app reorders the images)
   const [pair, setPair] = useState(null);
@@ -345,7 +377,13 @@ export const ImageViewer = ({
   const [base, setBase] = useState(10);
   // The analysis panel, under the images: its view ('histogram', 'profiles' or 'stats') is remembered, by the app or for
   // the page, and whether it shows is for each viewer
-  const [show_analysis, setShowAnalysis] = useState(!!defaultShowAnalysis);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [show_analysis_setting, setShowAnalysis] = useControllable(show_analysis_prop, !!defaultShowAnalysis, onShowAnalysisChange);
+  // not for the viewers whose tools don't show
+  // Outside, the regions have pages in the place of the analysis, 'presets' and 'differences': one or the other. Not in full screen
+  const [show_regions_setting, setShowRegions] = useControllable(outside?.showRegions, false, outside?.onShowRegionsChange);
+  const show_regions = !!outside?.analysis && !fullscreen && show_regions_setting;
+  const show_analysis = show_analysis_setting && !(outside && !outside.analysis) && !show_regions;
   const [analysis_setting, setAnalysisSetting] = useControllable(analysis_prop, defaultAnalysis ?? last_analysis, onAnalysisChange);
   const analysis = normalizeAnalysis(analysis_setting);
   const setAnalysis = value => {
@@ -357,6 +395,7 @@ export const ImageViewer = ({
   const toggleAnalysis = () => {
     if (!show_analysis) onUse?.(analysis === 'histogram' ? 'histogram' : 'analysis');
     reveal_analysis.current = !show_analysis;
+    if (show_regions) setShowRegions(false);
     setShowAnalysis(!show_analysis);
   };
   // The channels the analysis shows, and the range of values the histogram highlights on the images (with the channels shown)
@@ -366,7 +405,10 @@ export const ImageViewer = ({
   // e.g. R, Gr, Gb, B. What users say of the sensor (its CFA, black level...): controlled to remember it, e.g. per project.
   const [analysis_values, setAnalysisValues] = useControllable(analysis_values_prop, defaultAnalysisValues, onAnalysisValuesChange);
   const analysis_image_values = analysis_values === 'image' && !!getPixels;
-  const highlight = show_analysis && analysis === 'histogram' && !analysis_image_values && highlight_range ? { ...highlight_range, channels: histogram_channels } : null;
+  // or the pixels burned to white
+  const [clipped, setClipped] = useState(false);
+  const highlight = clipped ? CLIPPED
+    : show_analysis && analysis === 'histogram' && !analysis_image_values && highlight_range ? { ...highlight_range, channels: histogram_channels } : null;
   // On the image's own values: the range picked on their histogram, and the pixels in it, by image (see highlightMask)
   const [image_range, setImageRange] = useState(null);
   const [image_masks, setImageMasks] = useState(null);
@@ -449,13 +491,17 @@ export const ImageViewer = ({
   const apart = side_by_side || diff_between;
   const columns = side_by_side ? 2 : diff_between ? 3 : 1;
   // Full screen: the images take all the room below the header
-  const [fullscreen, setFullscreen] = useState(false);
   useEffect(() => {
     const onChange = () => setFullscreen(!!root.current && document.fullscreenElement === root.current);
     document.addEventListener('fullscreenchange', onChange);
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
-  const can_fullscreen = typeof document !== 'undefined' && !!document.fullscreenEnabled;
+  // in full screen, only the viewer shows: its tools are around the images
+  const out = fullscreen ? null : outside;
+  const min_gap = out?.gap ?? GAP;
+  // an app whose tools are elsewhere can put its own page in full screen, with them. It has its own button for it: here only the key does it
+  const app_screen = outside?.fullScreen;
+  const can_fullscreen = !!app_screen || (typeof document !== 'undefined' && !!document.fullscreenEnabled);
   // On touch screens, one finger scrolls the page, two move the images; in full screen, one moves them
   const [touch_first] = useState(touchFirst);
   const cooperative = touch_first && !fullscreen;
@@ -466,29 +512,37 @@ export const ImageViewer = ({
   const analysis_panel = useRef(null);
   const analysis_height = useHeight(analysis_panel, fullscreen && show_analysis);
   const max_height = Math.max(120, fullscreen
-    ? window_height - header_height - (show_analysis ? analysis_height : 0) - 24
-    : typeof maxHeight === 'function' ? maxHeight(window_height) : maxHeight);
-  const analysis_seen = useRevealAnalysis(analysis_panel, show_analysis && !fullscreen, reveal_analysis);
+    ? window_height - header_height - (show_analysis ? analysis_height : 0) - 24 - (valuesBelow ? FOOTER_HEIGHT : 0)
+    : (typeof maxHeight === 'function' ? maxHeight(window_height) : maxHeight) - (out ? header_height : 0));
+  const analysis_seen = useRevealAnalysis(analysis_panel, show_analysis && !fullscreen && !out, reveal_analysis);
   const fit = (columns, rows) => Math.floor(Math.max(0, Math.min(
-    (available - (columns - 1) * GAP) / columns,
-    (max_height - (rows - 1) * GAP) / rows / aspect,
+    (available - (columns - 1) * min_gap) / columns,
+    (max_height - (rows - 1) * min_gap) / rows / aspect,
   )));
   // The difference between the images: in a row, or in full screen, under them when the images are larger so
   const stacked = diff_between && fullscreen && fit(2, 2) > fit(3, 1);
   // More than two images: a grid of tiles, the same in every mode but single, so that switching modes moves nothing.
   // compact: in one row, e.g. for a contact sheet where the rows of the page are runs
   // the values of every image show above them: the images take what's left, so that they stay in view
-  const details_height = !fullscreen && show_details && !(compact && !chrome) ? 20 * (list.length + 1) + 32 : 0;
-  const grid = n_way ? gridLayout({ count: mode === 'single' ? 1 : list.length, available, maxHeight: Math.max(200, max_height - details_height), aspect, gap: GAP, columns: compact && !fullscreen ? list.length : null }) : null;
+  // (with the tools outside, they're in the header's height)
+  const details_height = !fullscreen && !out && show_details && !(compact && !chrome) ? 20 * (list.length + 1) + 32 : 0;
+  const grid = n_way ? gridLayout({ count: mode === 'single' ? 1 : list.length, available, maxHeight: Math.max(200, max_height - details_height), aspect, gap: min_gap, columns: compact && !fullscreen ? list.length : null }) : null;
   const slot = index => grid.slot(mode === 'single' ? 0 : index);
   const pane_width = grid ? grid.width : stacked ? fit(2, 2) : fit(columns, 1);
   const pane_height = grid ? grid.height : Math.floor(pane_width * aspect);
-  const stage_width = grid ? grid.stageWidth : stacked ? 2 * pane_width + GAP : columns * pane_width + (columns - 1) * GAP;
-  const stage_height = grid ? grid.stageHeight : stacked ? 2 * pane_height + GAP : pane_height;
+  // evenly: the room left is shared between the images and on both sides of them
+  const n_columns = stacked ? 2 : columns;
+  const gap = min_gap + (out?.evenly && !grid ? Math.max(0, Math.floor((available - n_columns * pane_width - (n_columns - 1) * min_gap) / (n_columns + 1))) : 0);
+  const stage_width = grid ? grid.stageWidth : stacked ? 2 * pane_width + gap : columns * pane_width + (columns - 1) * gap;
+  const stage_height = grid ? grid.stageHeight : stacked ? 2 * pane_height + gap : pane_height;
+  const onStageSize = out?.onStageSize;
+  useLayoutEffect(() => {
+    if (stage_width > 0) onStageSize?.(stage_width, stage_height);
+  }, [stage_width, stage_height, onStageSize]);
   // where the difference is
   const diff_position = !diff_between ? { left: 0, top: 0 }
-    : stacked ? { left: Math.round((pane_width + GAP) / 2), top: pane_height + GAP }
-    : { left: pane_width + GAP, top: 0 };
+    : stacked ? { left: Math.round((pane_width + gap) / 2), top: pane_height + gap }
+    : { left: pane_width + gap, top: 0 };
 
   // The images
   useEffect(() => {
@@ -778,7 +832,14 @@ export const ImageViewer = ({
     if (alternative_id !== null) last_other.current = alternative_id;
   }, [alternative_id]);
   const pickCompared = id => {
-    if (id === (compared_id ?? null)) return;
+    if (id === (without ? IMAGE_ALONE : compared_id ?? null)) return;
+    if (id === IMAGE_ALONE) {
+      onWithoutReferenceChange(true);
+      setCompared(null);
+      if (added.length > 0) setAdded([]);
+      return notify(`Only ${labels.a}`);
+    }
+    if (without) onWithoutReferenceChange(false);
     if (id !== null) last_other.current = id;
     setCompared(id);
     const candidate = id !== null ? compareWith.find(c => c.id === id) : null;
@@ -786,7 +847,7 @@ export const ImageViewer = ({
       : candidate && (several || (compared_as === 'beside' && reference)) ? `Showing ${compareTag(candidate)} too`
       : candidate ? `Comparing with ${compareTag(candidate)}`
       : several ? `Without ${alternative_name ?? 'the other image'} again`
-      : reference ? `Comparing with ${the_reference} again` : 'The image alone again';
+      : given_reference ? `Comparing with ${the_reference} again` : 'The image alone again';
     notify(scope_phrase ? `${what} ${scope_phrase}` : what);
     // the target shows in the difference
     if (candidate && compared_as === 'target' && reference && mode !== 'difference') setMode('difference');
@@ -800,8 +861,20 @@ export const ImageViewer = ({
       if (mode !== 'difference') setMode('difference');
     } else notify(value === 'beside' ? `Showing ${alternative_name} too` : `Comparing with ${alternative_name}`);
   };
+  const canAdd = maxImages ? given.length < maxImages : false;
+  const toggleAdded = id => {
+    const tag = compareTag(compareWith.find(candidate => candidate.id === id));
+    if (!added.some(candidate => candidate.id === id)) {
+      if (!canAdd) return;
+      setAdded([...added.map(candidate => candidate.id), id]);
+      notify(`Showing ${tag} too`);
+    } else {
+      setAdded(added.map(candidate => candidate.id).filter(other => other !== id));
+      notify(`Without ${tag} again`);
+    }
+  };
   const toggleCompared = () => {
-    if (compared_id != null) return pickCompared(null);
+    if (without || compared_id != null) return pickCompared(null);
     if (compareWith.some(c => c.id === last_other.current && !c.unavailable)) return pickCompared(last_other.current);
     setPickerOpen(true);
   };
@@ -850,6 +923,43 @@ export const ImageViewer = ({
     notify(`The other images are compared with ${tileName(list[index], index)}`);
   };
 
+  // Outside, how more than two images compare is a page of the analysis. It opens with the third image
+  const [images_tab, setImagesTab] = useState(true);
+  const [had_more, setHadMore] = useState(n_way);
+  if (had_more !== n_way) {
+    setHadMore(n_way);
+    setImagesTab(true);
+  }
+  const images_page = n_way && !!outside?.analysis && !fullscreen && images_tab;
+  const was_n_way = useRef(n_way);
+  const openImagesPage = useEffectEvent(() => {
+    if (!outside?.analysis || was_n_way.current === n_way) return;
+    was_n_way.current = n_way;
+    if (!n_way) return;
+    setShowRegions(false);
+    setShowAnalysis(true);
+  });
+  useEffect(() => openImagesPage(), [n_way]);
+
+  // How much of the images is burned, in the view
+  const toggleClipped = () => {
+    setClipped(!clipped);
+    if (clipped) return;
+    const shares = controllers.map((c, i) => {
+      // the first two images have the same viewer
+      const [viewer, pane] = n_way ? [c, 'a'] : [controller, i === 0 ? 'a' : 'b'];
+      const canvas = viewer?.canvas(pane);
+      if (!canvas?.width) return null;
+      try {
+        const { selected, total } = histogram(canvas, CLIPPED);
+        return `${n_way ? tileName(list[i], i) : comparing ? names[pane] : 'the view'}: ${selected ? formatShare(selected, total) : 'none'}`;
+      } catch {
+        return null;
+      }
+    }).filter(Boolean);
+    if (shares.length > 0) notify(`Burned to white, ${shares.join(' · ')}`);
+  };
+
   // Display adjustments: an SVG filter on the images
   const filter_id = `qiv-filter-${useId().replace(/:/g, '')}`;
   const primitives = filterPrimitives(adjustments);
@@ -865,7 +975,8 @@ export const ImageViewer = ({
   const levels_state = summarizeStates(['a', 'b'].filter(levels).map(name => levels_states[name]));
 
   const toggleFullscreen = () => {
-    if (document.fullscreenElement === root.current) document.exitFullscreen?.();
+    if (app_screen) app_screen.onChange(!app_screen.on)?.catch(error => notify(`Can't go full screen: ${error.message}`));
+    else if (document.fullscreenElement === root.current) document.exitFullscreen?.();
     else root.current?.requestFullscreen?.().catch(error => notify(`Can't go full screen: ${error.message}`));
   };
   // The values on the pixels: p hides them, and shows those shown before
@@ -1041,6 +1152,14 @@ export const ImageViewer = ({
     };
   }, []);
 
+  const has_tools_outside = !!outside?.tools;
+  useEffect(() => {
+    if (!has_tools_outside) return;
+    const element = root.current;
+    viewers_with_tools.add(element);
+    return () => { viewers_with_tools.delete(element); };
+  }, [has_tools_outside]);
+
   // A button clicked with the pointer gives the focus to the viewer: Space and Enter are for the regions, not for it again
   const leaveButton = event => { if (event.detail > 0) root.current?.focus({ preventScroll: true }); };
 
@@ -1060,8 +1179,8 @@ export const ImageViewer = ({
       if (name === 'b') return { ...style, visibility: 'hidden', pointerEvents: 'none' };
       return single && shown_index !== anchor_index ? { ...style, ...slot(anchor_index), visibility: 'hidden' } : { ...style, ...slot(anchor_index), zIndex: 2 };
     }
-    if (side_by_side) return { ...style, left: name === first ? 0 : pane_width + GAP };
-    if (diff_between) return { ...style, left: name === first ? 0 : (stacked ? 1 : 2) * (pane_width + GAP) };
+    if (side_by_side) return { ...style, left: name === first ? 0 : pane_width + gap };
+    if (diff_between) return { ...style, left: name === first ? 0 : (stacked ? 1 : 2) * (pane_width + gap) };
     if (mode === 'wipe') return name === second ? { ...style, zIndex: 2, clipPath: `inset(0 0 0 ${wipe * pane_width}px)` } : { ...style, zIndex: 1 };
     if (mode === 'single') return name === first ? { ...style, zIndex: 2 } : { ...style, visibility: 'hidden' };
     // difference: the image receives the gestures, under the difference
@@ -1074,8 +1193,9 @@ export const ImageViewer = ({
   const resolution = name => sizes_differ ? <span className="qiv-label-detail">{formatSize(snapshot[name])}</span> : null;
   const sizeTitle = name => formatSize(snapshot[name]) ? ` ${names[name]}: ${formatSize(snapshot[name])}.` : '';
   // Side by side, the names are above the images, whose top left corner often has a title. Not in contact sheets, where each
-  // pixel counts
-  const names_above = comparing && !n_way && side_by_side && !(compact && !fullscreen);
+  // pixel counts. When the app frames the images, their names are above them whatever the comparison, for its tabs
+  const framed = out?.gap != null;
+  const names_above = comparing && !n_way && !(compact && !fullscreen) && (side_by_side || (framed && !stacked));
   const label = (name, position, style) => !comparing ? null : <button
     key={`label-${name}-${position}`}
     type="button"
@@ -1089,6 +1209,19 @@ export const ImageViewer = ({
     {/* revealed after a blind test, its letter goes with its name */}
     {blind ? names[name] : <ImageName image={images[name]} name={names[name]} files={files} />}{resolution(name)}
   </button>;
+
+  // what the app says of an image. Not in a blind test: it could tell which is which
+  const note_of = name => (!hidden && images[name]?.note) || null;
+  const image_notes = !out || n_way ? null
+    : names_above && (side_by_side || diff_between)
+      ? [first, second].map(name => note_of(name) && <span key={`note-${name}`} className="qiv-image-note" style={{ left: paneStyle(name).left, width: pane_width }}>{note_of(name)}</span>)
+    : names_above ? <span className="qiv-image-note" style={{ left: 0, width: '100%' }}>{note_of(first) ?? (mode === 'single' ? null : note_of(second))}</span>
+    : null;
+
+  const diff_label = style => <span className="qiv-label qiv-label-left qiv-label-diff" style={style} title={versus ? `How far ${names[first]} is from ${target.label}, minus how far ${names[second]} is` : `${names[first]} − ${names[second]}`}>
+    {versus ? 'which is further' : 'difference'}
+    {!diff_between && <>{' '}<span className="qiv-label-detail">{versus ? `from ${target.label}` : `${names[first]} − ${names[second]}`}</span></>}
+  </span>;
 
   const pane_error = name => {
     const error = snapshot[name].error;
@@ -1159,7 +1292,7 @@ export const ImageViewer = ({
       onState={state => setLevelsStates(previous => ({ ...previous, [name]: state }))}
     />}
     <HighlightLayer controller={controller} pane={name} highlight={highlight} active={visible && shown(name)} width={pane_width} height={pane_height} />
-    <ImageHighlightLayer controller={controller} pane={name} mask={show_analysis ? image_masks?.[name] : null} active={visible && shown(name)} width={pane_width} height={pane_height} />
+    <ImageHighlightLayer controller={controller} pane={name} mask={show_analysis && !clipped ? image_masks?.[name] : null} active={visible && shown(name)} width={pane_width} height={pane_height} />
     {pixelValues(name)}
     {shown(name) && regionOutlines(name)}
     {name === 'a' && editor_shown && shown('a') && <RegionEditor
@@ -1254,6 +1387,336 @@ export const ImageViewer = ({
   const layers_drawn = new Set(layer_regions.map(region => region.layer.id)).size;
   const adjusted = changedAdjustments(adjustments).length > 0;
 
+  const size_text = sizes_differ ? [first, second].map(name => `${names[name]} ${formatSize(snapshot[name]) ?? '…'}`).join(' · ') : formatSize(main_size);
+  // The values under the pointer: above the images, or under them (valuesBelow), next to the images' size
+  const readout = !numeric && !n_way && (show_details || !!out) && <Readout
+    controller={controller}
+    tiles={tiles}
+    images={images}
+    comparing={comparing}
+    names={names}
+    order={[first, second]}
+    neutral={hidden}
+    diff={diff}
+    base={base}
+    onToggleBase={() => setBase(b => b === 10 ? 16 : 10)}
+    pinHint={single ? 'Shift+click a pixel to pin it' : 'click a pixel to pin it'}
+    hint={touch_first ? `${single ? 'Tap to show the other image' : 'Tap a pixel for its values'} · pinch to zoom · ${cooperative ? 'two fingers to move' : 'drag to move'}` : undefined}
+    sizes={{ a: size_a, b: size_b }}
+    labeled={valuesBelow || (!single && comparing)}
+    fields={out ? size_text ?? '…' : null}
+  />;
+
+  // The tools: in a toolbar above the images, or in groups with their captions (`outside`)
+  const caption = text => out ? text : undefined;
+  const mode_picker = <Segmented label="Compare" options={n_way ? N_WAY_MODES : MODES} value={mode} onChange={pickMode} disabled={!comparing && !n_way} />;
+  const compare_with_picker = <span className="qiv-group qiv-compare-with">
+        <Popover open={picker_open} onOpenChange={setPickerOpen} button={props => <Button
+          {...props}
+          icon={alternative ? 'document' : 'comparison'}
+          className={`qiv-compare-button ${alternative ? 'qiv-intent' : SECONDARY}`}
+          disabled={hidden}
+          title={hidden ? 'Pick what to compare with after the blind test'
+            : target ? `${several ? 'The images are all' : `${labels.a} and ${labels.b} are both`} compared with ${target.label}, their target: Difference shows how far each is from it. Click to pick another image (c: ${several ? 'without it' : `back to ${the_reference} alone`})`
+            : beside ? `${alternative_name} shows next to ${several ? 'the others' : `${labels.a} and ${the_reference}`}. Click to pick another image (c: without it)`
+            : several ? 'Show another image too, e.g. another file of a run (c: the image picked last)'
+            : `Compare with ${alternative_name ?? (reference ? the_reference : 'another image')}. Click to compare with another image (c: ${alternative ? `back to ${the_reference}` : 'the image picked last'})`}
+        >
+          {comparing ? <><span className="qiv-compare-vs">{beside ? 'also' : 'vs'}</span> <span className="qiv-compare-current">{target ? `${several ? '' : `${reference_name} · `}target ${target.label}` : alternative_name ?? reference_name}</span>{comparedNote && <span className="qiv-compare-note">{comparedNote}</span>}{added.length > 0 && compared_images.length > 1 && <span className="qiv-compare-note">+{added.length}</span>}</> : without ? `only ${labels.a}` : 'Compare with…'}
+          <Icon icon="chevron-down" size={12} />
+        </Button>}>
+          {({ close }) => <CompareWithMenu
+            reference={given_reference}
+            imageAlone={can_be_alone ? labels.a : null}
+            referenceName={reference_name}
+            theReference={the_reference}
+            several={several ? sources.filter(Boolean).map(tileName) : null}
+            candidates={compareWith}
+            selected={without ? IMAGE_ALONE : alternative?.id ?? null}
+            onSelect={pickCompared}
+            close={close}
+            scopes={compareScopes}
+            scope={compare_scope}
+            onScopeChange={setCompareScope}
+            as={compared_as}
+            onAsChange={pickComparedAs}
+            added={maxImages ? added.map(candidate => candidate.id) : null}
+            onToggleAdded={toggleAdded}
+            cantAdd={canAdd ? null : `At most ${maxImages} images: remove one first`}
+          />}
+        </Popover>
+        {added.length > 0 && !hidden && <Button
+          icon="undo"
+          text={caption('Back')}
+          title={`Without the ${added.length > 1 ? `${added.length} images` : 'image'} added`}
+          label="Without the images added"
+          onClick={() => setAdded([])}
+        />}
+        {alternative && added.length === 0 && !hidden && <Button
+          icon="undo"
+          text={caption('Back')}
+          title={beside ? `Without ${alternative_name} (c)` : reference ? `Back to ${the_reference} (c)` : 'Show the image alone (c)'}
+          label={beside ? `Without ${alternative_name}` : reference ? `Back to ${the_reference}` : 'Show the image alone'}
+          onClick={() => pickCompared(null)}
+        />}
+      </span>;
+  const with_images = <Button
+        icon="three-columns"
+        text="With the images"
+        title={versus ? (diff_between ? `Show alone which image is further from ${target.label} (4)` : `Show how far each image is from ${target.label} on each side (4)`)
+          : diff_between ? 'Show the difference alone (4)' : `Show the images on each side of the difference: ${names[first]} | difference | ${names[second]} (4)`}
+        active={diff_between}
+        aria-pressed={diff_between}
+        onClick={toggleDiffLayout}
+      />;
+  const swap_button = <Button icon="exchange" text="Swap" title={`${flip_title} (t)`} label={`${flip_title} (t)`} onClick={flip} disabled={!comparing} active={swapped && !hidden} aria-pressed={swapped && !hidden} className={swapped && !hidden ? '' : SECONDARY} />;
+  const flip_through_button = <Button icon="swap-horizontal" text="Flip through" title={`${flip_title} (t, Shift+t: the previous one)`} onClick={flip} />;
+  // two of the images show alone: back to all of them
+  const all_button = alone && <Button
+        icon="grid-view"
+        text={`All ${everything.length} images`}
+        title={`${names.a} and ${names.b} alone. Show the ${everything.length} images again`}
+        className="qiv-intent"
+        onClick={() => setPair(null)}
+      />;
+  const blind_button = <Button
+        icon={!blind ? 'eye-off' : blind.revealed ? 'tick' : 'eye-open'}
+        text={!blind ? 'Blind test' : blind.revealed ? 'Done' : 'Reveal'}
+        title={!blind ? 'Blind test: the images in a random order, called A and B (h)'
+          : blind.revealed ? 'End the blind test: new and reference again, new first (h)'
+          : 'Blind test: reveal which image is which (h)'}
+        className={blind ? 'qiv-intent' : SECONDARY}
+        disabled={!comparing}
+        active={!!blind}
+        aria-pressed={!!blind}
+        onClick={nextBlindStep}
+      />;
+  const diff_settings_picker = <DiffSettings diff={diff} onChange={value => setDiff({ ...value, layout: diff_layout })} aggregations={diff_values} />;
+  const messages = <>
+      {message && <output className="qiv-toast">{message}</output>}
+      {loading && <Spinner label="Loading the images" />}
+      {tile_errors > 0 && <span className="qiv-warning-text" title={controller.images.a?.tileError ?? controller.images.b?.tileError}>
+        <Icon icon="warning-sign" size={12} /> {tile_errors} tile{tile_errors > 1 ? 's' : ''} failed
+      </span>}
+      {missing && <span className="qiv-warning-text" title={`${missing} isn't available here: ${reference ? `comparing with ${the_reference}` : 'the image shows alone'}`}>
+        <Icon icon="warning-sign" size={12} /> no {missing.split('/').pop()} {chosen?.source ? `in ${chosen.source.label}` : 'here'}
+      </span>}
+      {different_aspect && <span className="qiv-warning-text" title="The images are compared at the same width: their bottoms don't match. Regions only show on the first image, and those of its shape.">
+        <Icon icon="warning-sign" size={12} /> different aspect ratios
+      </span>}
+      </>;
+  // outside: a button and a page for the places where the images differ, and for the others
+  const region_pages = {
+    presets: { title: 'Region presets', caption: 'Presets', icon: 'region-presets', about: 'the places to look at that the project prepared', sets: regionSets.filter(set => !set.difference), layers, onCopy: copyRegion },
+    differences: { title: 'Region diffs', caption: 'Diffs', icon: 'region-diffs', about: 'the places where the images differ most', sets: regionSets.filter(set => set.difference), layers: [], actions: regionActions },
+  };
+  const region_page = region_pages[show_regions] ?? null;
+  const toggleRegions = name => {
+    if (show_regions === name) return setShowRegions(false);
+    const { sets, layers: page_layers } = region_pages[name];
+    setShowRegions(name);
+    // it opens on its regions
+    if (page_layers.length > 0) return active_set?.difference ? selectSet(null) : undefined;
+    if (sets.length > 0 && !sets.includes(active_set)) selectSet(sets[0].id);
+  };
+  const region_page_button = name => {
+    const { title, caption, icon, about, sets } = region_pages[name];
+    const said = name === 'presets' && announced && !active_set;
+    const none = name === 'differences' && sets.length === 0;
+    return <Button
+      icon={icon}
+      text={said ? `${announced_count} ${announced.noun ?? 'regions'}` : caption}
+      label={said ? undefined : title}
+      title={none ? 'Needs two images that differ' : `${show_regions === name ? 'Hide' : 'Show'} ${about}, under the images`}
+      disabled={none}
+      active={show_regions === name}
+      aria-pressed={show_regions === name}
+      onClick={() => toggleRegions(name)}
+    />;
+  };
+  // the layers, each on or off, and the searches; without layers, the sets
+  const regions_menu = ({ sets, layers: menu_layers, actions, onCopy, close }) => {
+    const selected = sets.includes(active_set) ? active_set.id : null;
+    return menu_layers.length > 0 ? <LayersMenu
+      layers={menu_layers} shown={shown_layers} groupsKept={layerGroupsKept} onChange={showLayers} onReset={onLayersReset} resetText={layersResetText} filters={layer_filters} onFiltersChange={setLayerFilters}
+      sets={sets} selected={selected} actions={actions} onSelect={selectSet} onCopy={onCopy} close={close}
+    /> : <RegionsMenu sets={sets} selected={selected} actions={actions} onSelect={selectSet} onCopy={onCopy} close={close} />;
+  };
+  const hidden_note = hidden_regions.length > 0 && <HiddenRegions hidden={hidden_regions} onShow={showHidden} />;
+  const regions_strip = (active_set || (layer_regions.length > 0 && !(compact && !fullscreen && !chrome))) && <RegionsStrip
+      set={active_set ?? { regions: layer_regions }}
+      layers={!active_set}
+      index={index}
+      image={hidden ? images[first] : images.a}
+      size={size_a}
+      onSelect={selectRegion}
+      onRetry={() => active_set?.load?.()}
+      outlines={outlines}
+      onOutlinesChange={setOutlines}
+      thumbnailHeight={out ? 90 : undefined}
+    />;
+  const regions_button = out ? <span className="qiv-tool-subgroup" role="group" aria-label="Region">
+        <span className="qiv-tool-subtitle" aria-hidden="true">Region</span>
+        {region_page_button('differences')}{region_page_button('presets')}
+      </span> : <Popover align="end" button={props => <Button
+        {...props}
+        icon="detection"
+        {...(layers.length > 0 ? {
+          text: active_set ? active_set.label : with_regions ? layersText ?? `Layers ${layers_drawn}/${with_regions}` : undefined,
+          label: `Layers: ${layersText ?? `${layers_drawn} of ${with_regions} shown`}`,
+          title: 'Layers: the regions shown on the images, and where to look',
+          className: active_set || layers_drawn ? 'qiv-intent' : with_regions ? 'qiv-announce' : SECONDARY,
+        } : {
+          text: active_set ? active_set.label : announced ? `${announced_count} ${announced.noun ?? 'regions'}` : undefined,
+          label: 'Regions of interest',
+          title: announced && !active_set ? `${announced_count} ${announced.noun ?? 'regions'} in ${announced.label}: click to show them` : 'Regions of interest',
+          className: active_set ? 'qiv-intent' : announced ? 'qiv-announce' : SECONDARY,
+        })}
+      />}>
+        {({ close }) => regions_menu({ sets: regionSets, layers, actions: regionActions, onCopy: copyRegion, close })}
+      </Popover>;
+  const draw_button = editing && editor_shown && (can_draw || onUndo || onRedo) && <span className="qiv-group qiv-draw">
+        {can_draw && <Button
+          icon="draw-rectangle"
+          label="Draw"
+          title={drawing ? 'Stop drawing (R, or Esc)' : `Draw regions: drag on the image (R). ${CTRL}+drag draws one`}
+          className={drawing ? 'qiv-intent' : ''}
+          active={drawing}
+          aria-pressed={drawing}
+          aria-keyshortcuts="r"
+          onClick={event => {
+            setDrawing(!drawing);
+            leaveButton(event);
+          }}
+        >Draw <kbd aria-hidden="true">R</kbd></Button>}
+        {onUndo && <Button icon="undo" title={`Undo (${CTRL}+Z)`} label="Undo" disabled={!canUndo} onClick={event => { flushNudge(); onUndo(); leaveButton(event); }} />}
+        {onRedo && <Button icon="undo" title={`Redo (${CTRL}+Shift+Z)`} label="Redo" className="qiv-redo" disabled={!canRedo} onClick={event => { onRedo(); leaveButton(event); }} />}
+      </span>;
+  const adjust_button = <Popover align="end" button={props => <Button {...props} icon="flash" text={caption('Adjust')} title="Adjust the display: brightness, contrast, gamma, channels…" className={adjusted ? 'qiv-intent qiv-dot' : SECONDARY} />}>
+          <AdjustmentsPanel adjustments={adjustments} onChange={setAdjustments} values={levels_state} />
+        </Popover>;
+  const values_button = <Popover align="end" button={props => <Button
+          {...props}
+          icon="numerical"
+          text={caption('Values')}
+          label="Pixel values"
+          title={`Values written on the pixels when zoomed in: ${pixel_source === 'image' ? "the image's own" : pixel_source === 'display' ? 'the displayed ones' : 'off'} (p)`}
+          className={`${pixel_source !== 'off' ? 'qiv-intent' : ''} ${SECONDARY}`}
+        />}>
+          <ValuesPanel source={pixel_source} available={!!getPixels} unavailable={imageValuesUnavailable} onChange={setValues} />
+        </Popover>;
+  const clipped_button = <Button
+        icon="clipped"
+        text={caption('Clipped')}
+        title={`${clipped ? 'Stop highlighting' : 'Highlight'} the pixels burned to white: red, green or blue at its highest value, as displayed`}
+        className={SECONDARY}
+        active={clipped}
+        aria-pressed={clipped}
+        onClick={toggleClipped}
+      />;
+  const analysis_button = <Button
+        icon={ANALYSIS_ICONS[out ? 'histogram' : analysis]}
+        text={caption('Histogram')}
+        title={`${show_analysis ? 'Hide' : 'Show'} the analysis of the view: histogram, row and column profiles, statistics (a)`}
+        className={SECONDARY}
+        active={show_analysis}
+        aria-pressed={show_analysis}
+        onClick={toggleAnalysis}
+      />;
+  const zoom_button = <Button icon="search" className="qiv-zoom" text={zoom ? `${zoom < 0.1 ? (100 * zoom).toFixed(1) : Math.round(100 * zoom)}%` : '–'} title="Fit (0). Scroll or pinch to zoom, + and − too, drag to pan. 100%: one image pixel per screen pixel" onClick={() => controller.fit()} />;
+  const actual_size_button = <Button icon={caption('actual-size')} text="1:1" title="Actual pixels: one image pixel per screen pixel" onClick={() => controller.actualSize()} />;
+  const copy_button = <Popover align="end" button={props => <Button {...props} icon="duplicate" text={caption('Copy')} title="Copy or save the images" className={SECONDARY} />}>
+        {export_menu}
+      </Popover>;
+  const keys_button = <Popover align="end" button={props => <Button {...props} icon="key-command" text={caption('Keys')} title="Keyboard shortcuts" className={`qiv-shortcuts-button ${SECONDARY}`} />}>
+        <Shortcuts
+          editing={editing && (can_draw || editable_regions.some(region => can_edit(region)))} drawing={can_draw} undo={!!onUndo} redo={!!onRedo}
+          labels={!!onRegionLabelKey} edit={!!onRegionEdit} copy={!!onRegionDuplicate} clipboard={!!onRegionCopy && !!onRegionPaste} toggle={!!onRegionToggle}
+        />
+      </Popover>;
+  const fullscreen_button = <Button
+        icon={fullscreen ? 'minimize' : 'fullscreen'}
+        text={caption('Full screen')}
+        title={fullscreen ? 'Exit full screen (f or Esc)' : 'Full screen (f)'}
+        onClick={toggleFullscreen}
+      />;
+  // an app's element, with the viewer's styles
+  const place = (element, name, content) => element && createPortal(
+    <div className={`qiv qiv-outside ${name} ${className}`} data-theme={theme} style={imageColors(images.a, images.b)}>{content}</div>, element);
+  const tool_groups = [
+    ['Compare', mode_picker],
+    ['With what', <>{all_button}{(compareWith.length > 0 || can_be_alone) && compare_with_picker}{n_way ? flip_through_button : swap_button}{blind_button}</>],
+    ['Inspect', numeric ? regions_button : <>{draw_button}{regions_button}{adjust_button}{clipped_button}{values_button}{analysis_button}</>],
+    ['View', <>{zoom_button}{actual_size_button}{copy_button}{keys_button}{can_fullscreen && !app_screen && fullscreen_button}</>],
+  ];
+
+  const sensor_tool = !numeric && <SensorTool
+      open={out?.sensor?.open}
+      onOpenChange={out?.sensor?.onOpenChange}
+      controller={controller}
+      images={images}
+      comparing={comparing}
+      sizes={{ a: size_a, b: size_b }}
+      getPixels={getPixels}
+      getImageAnalysis={getImageAnalysis}
+      unavailable={getPixels ? null : imageValuesUnavailable ?? "The app doesn't read the image's own values"}
+      names={names}
+      sensor={sensor}
+      // the analysis shows what it changes: it's about the image's own values
+      onSensorChange={value => {
+        setSensorSetting(value);
+        setAnalysisValues('image');
+      }}
+      sensorRemembered={sensorRemembered}
+    />;
+  const compare_panel = n_way && <ComparePanel
+      entries={entries}
+      main={controller}
+      tiles={tiles}
+      base={base}
+      onToggleBase={() => setBase(b => b === 10 ? 16 : 10)}
+      distances={distances}
+      onPair={(i, j) => setPair([imageKey(list[i]), imageKey(list[j])])}
+    />;
+  const analysis_content = <AnalysisPanel
+      controller={controller}
+      comparing={comparing}
+      names={names}
+      view={images_page ? 'images' : analysis}
+      onViewChange={value => {
+        setImagesTab(value === 'images');
+        if (value !== 'images') setAnalysis(value);
+      }}
+      imagesPage={n_way && out ? { label: `${list.length} images`, content: compare_panel } : null}
+      profilesOf={out ? 'pointer' : 'view'}
+      channels={histogram_channels}
+      onChannelsChange={setHistogramChannels}
+      range={highlight_range}
+      onRangeChange={value => {
+        setClipped(false);
+        setHighlightRange(value);
+      }}
+      imageRange={image_range}
+      onImageRangeChange={value => {
+        setClipped(false);
+        setImageRange(value);
+      }}
+      onImageHighlightChange={setImageMasks}
+      onGuideChange={setGuide}
+      values={analysis_values === 'image' ? 'image' : 'display'}
+      onValuesChange={setAnalysisValues}
+      images={images}
+      sizes={{ a: size_a, b: size_b }}
+      getPixels={getPixels}
+      getImageAnalysis={getImageAnalysis}
+      getImageHighlight={getImageHighlight}
+      imageValuesUnavailable={imageValuesUnavailable}
+      sensor={sensor}
+      sensorTool={!!out}
+      onSensorChange={setSensorSetting}
+      sensorRemembered={sensorRemembered}
+    />;
+
   return <div
     ref={root}
     tabIndex={-1}
@@ -1276,128 +1739,25 @@ export const ImageViewer = ({
       </filter>
     </svg>
     <div className="qiv-header" ref={header}>
-    <div className="qiv-toolbar">
-      {(comparing || n_way) && <Segmented label="Compare" options={n_way ? N_WAY_MODES : MODES} value={mode} onChange={pickMode} />}
-      {alone && <Button
-        icon="grid-view"
-        text={`All ${everything.length} images`}
-        title={`${names.a} and ${names.b} alone. Show the ${everything.length} images again`}
-        className="qiv-intent"
-        onClick={() => setPair(null)}
-      />}
-      {compareWith.length > 0 && <span className="qiv-group qiv-compare-with">
-        <Popover open={picker_open} onOpenChange={setPickerOpen} button={props => <Button
-          {...props}
-          icon={alternative ? 'document' : 'comparison'}
-          className={`qiv-compare-button ${alternative ? 'qiv-intent' : SECONDARY}`}
-          disabled={hidden}
-          title={hidden ? 'Pick what to compare with after the blind test'
-            : target ? `${several ? 'The images are all' : `${labels.a} and ${labels.b} are both`} compared with ${target.label}, their target: Difference shows how far each is from it. Click to pick another image (c: ${several ? 'without it' : `back to ${the_reference} alone`})`
-            : beside ? `${alternative_name} shows next to ${several ? 'the others' : `${labels.a} and ${the_reference}`}. Click to pick another image (c: without it)`
-            : several ? 'Show another image too, e.g. another file of a run (c: the image picked last)'
-            : `Compare with ${alternative_name ?? (reference ? the_reference : 'another image')}. Click to compare with another image (c: ${alternative ? `back to ${the_reference}` : 'the image picked last'})`}
-        >
-          {comparing ? <><span className="qiv-compare-vs">{beside ? 'also' : 'vs'}</span> <span className="qiv-compare-current">{target ? `${several ? '' : `${reference_name} · `}target ${target.label}` : alternative_name ?? reference_name}</span>{comparedNote && <span className="qiv-compare-note">{comparedNote}</span>}</> : 'Compare with…'}
-          <Icon icon="chevron-down" size={12} />
-        </Button>}>
-          {({ close }) => <CompareWithMenu
-            reference={reference}
-            referenceName={reference_name}
-            theReference={the_reference}
-            several={several ? sources.filter(Boolean).map(tileName) : null}
-            candidates={compareWith}
-            selected={alternative?.id ?? null}
-            onSelect={pickCompared}
-            close={close}
-            scopes={compareScopes}
-            scope={compare_scope}
-            onScopeChange={setCompareScope}
-            as={compared_as}
-            onAsChange={pickComparedAs}
-          />}
-        </Popover>
-        {alternative && !hidden && <Button
-          icon="undo"
-          title={beside ? `Without ${alternative_name} (c)` : reference ? `Back to ${the_reference} (c)` : 'Show the image alone (c)'}
-          label={beside ? `Without ${alternative_name}` : reference ? `Back to ${the_reference}` : 'Show the image alone'}
-          onClick={() => pickCompared(null)}
-        />}
-      </span>}
-      {mode === 'difference' && !n_way && <Button
-        icon="three-columns"
-        text="With the images"
-        title={versus ? (diff_between ? `Show alone which image is further from ${target.label} (4)` : `Show how far each image is from ${target.label} on each side (4)`)
-          : diff_between ? 'Show the difference alone (4)' : `Show the images on each side of the difference: ${names[first]} | difference | ${names[second]} (4)`}
-        active={diff_between}
-        aria-pressed={diff_between}
-        onClick={toggleDiffLayout}
-      />}
-      {n_way && <Button icon="swap-horizontal" text="Flip through" title={`${flip_title} (t, Shift+t: the previous one)`} onClick={flip} />}
-      {comparing && !n_way && <Button icon="exchange" text="Swap" title={`${flip_title} (t)`} label={`${flip_title} (t)`} onClick={flip} active={swapped && !hidden} aria-pressed={swapped && !hidden} className={swapped && !hidden ? '' : SECONDARY} />}
-      {comparing && !n_way && <Button
-        icon={!blind ? 'eye-off' : blind.revealed ? 'tick' : 'eye-open'}
-        text={!blind ? 'Blind test' : blind.revealed ? 'Done' : 'Reveal'}
-        title={!blind ? 'Blind test: the images in a random order, called A and B (h)'
-          : blind.revealed ? 'End the blind test: new and reference again, new first (h)'
-          : 'Blind test: reveal which image is which (h)'}
-        className={blind ? 'qiv-intent' : SECONDARY}
-        active={!!blind}
-        aria-pressed={!!blind}
-        onClick={nextBlindStep}
-      />}
-      {mode === 'difference' && !numeric && <DiffSettings diff={diff} onChange={value => setDiff({ ...value, layout: diff_layout })} aggregations={diff_values} />}
+    {out ? <>
+      <div className="qiv-notes"><span className="qiv-notice">{notice}{!names_above && !n_way && (note_of('a') ?? note_of('b'))}</span>{messages}{toolbarExtra}</div>
+      {mode === 'difference' && !n_way && <div className="qiv-toolbar qiv-diff-tools" style={{ width: stage_width, '--qiv-stage-height': `${stage_height}px` }}>{with_images}{!numeric && diff_settings_picker}</div>}
+    </> : <div className="qiv-toolbar">
+      {(comparing || n_way) && mode_picker}
+      {all_button}
+      {(compareWith.length > 0 || can_be_alone) && compare_with_picker}
+      {mode === 'difference' && !n_way && with_images}
+      {n_way && flip_through_button}
+      {comparing && !n_way && swap_button}
+      {comparing && !n_way && blind_button}
+      {mode === 'difference' && !numeric && diff_settings_picker}
       <span className="qiv-notice">{notice}</span>
       <span className="qiv-spacer" />
       <span className="qiv-tools">
-      {message && <output className="qiv-toast">{message}</output>}
-      {loading && <Spinner label="Loading the images" />}
-      {tile_errors > 0 && <span className="qiv-warning-text" title={controller.images.a?.tileError ?? controller.images.b?.tileError}>
-        <Icon icon="warning-sign" size={12} /> {tile_errors} tile{tile_errors > 1 ? 's' : ''} failed
-      </span>}
-      {missing && <span className="qiv-warning-text" title={`${missing} isn't available here: ${reference ? `comparing with ${the_reference}` : 'the image shows alone'}`}>
-        <Icon icon="warning-sign" size={12} /> no {missing.split('/').pop()} {chosen?.source ? `in ${chosen.source.label}` : 'here'}
-      </span>}
-      {different_aspect && <span className="qiv-warning-text" title="The images are compared at the same width: their bottoms don't match. Regions only show on the first image, and those of its shape.">
-        <Icon icon="warning-sign" size={12} /> different aspect ratios
-      </span>}
+      {messages}
       {toolbarExtra}
-      {editing && editor_shown && (can_draw || onUndo || onRedo) && <span className="qiv-group qiv-draw">
-        {can_draw && <Button
-          icon="draw-rectangle"
-          label="Draw"
-          title={drawing ? 'Stop drawing (R, or Esc)' : `Draw regions: drag on the image (R). ${CTRL}+drag draws one`}
-          className={drawing ? 'qiv-intent' : ''}
-          active={drawing}
-          aria-pressed={drawing}
-          aria-keyshortcuts="r"
-          onClick={event => {
-            setDrawing(!drawing);
-            leaveButton(event);
-          }}
-        >Draw <kbd aria-hidden="true">R</kbd></Button>}
-        {onUndo && <Button icon="undo" title={`Undo (${CTRL}+Z)`} label="Undo" disabled={!canUndo} onClick={event => { flushNudge(); onUndo(); leaveButton(event); }} />}
-        {onRedo && <Button icon="undo" title={`Redo (${CTRL}+Shift+Z)`} label="Redo" className="qiv-redo" disabled={!canRedo} onClick={event => { onRedo(); leaveButton(event); }} />}
-      </span>}
-      <Popover align="end" button={props => <Button
-        {...props}
-        icon="detection"
-        {...(layers.length > 0 ? {
-          text: active_set ? active_set.label : with_regions ? layersText ?? `Layers ${layers_drawn}/${with_regions}` : undefined,
-          label: `Layers: ${layersText ?? `${layers_drawn} of ${with_regions} shown`}`,
-          title: 'Layers: the regions shown on the images, and where to look',
-          className: active_set || layers_drawn ? 'qiv-intent' : with_regions ? 'qiv-announce' : SECONDARY,
-        } : {
-          text: active_set ? active_set.label : announced ? `${announced_count} ${announced.noun ?? 'regions'}` : undefined,
-          label: 'Regions of interest',
-          title: announced && !active_set ? `${announced_count} ${announced.noun ?? 'regions'} in ${announced.label}: click to show them` : 'Regions of interest',
-          className: active_set ? 'qiv-intent' : announced ? 'qiv-announce' : SECONDARY,
-        })}
-      />}>
-        {({ close }) => layers.length > 0 ? <LayersMenu
-          layers={layers} shown={shown_layers} groupsKept={layerGroupsKept} onChange={showLayers} onReset={onLayersReset} resetText={layersResetText} filters={layer_filters} onFiltersChange={setLayerFilters}
-          sets={regionSets} selected={active_set?.id ?? null} actions={regionActions} onSelect={selectSet} onCopy={copyRegion} close={close}
-        /> : <RegionsMenu sets={regionSets} selected={active_set?.id ?? null} actions={regionActions} onSelect={selectSet} onCopy={copyRegion} close={close} />}
-      </Popover>
+      {draw_button}
+      {regions_button}
       {numeric ? <Button
         icon="numerical"
         label="Values on the pixels"
@@ -1407,18 +1767,8 @@ export const ImageViewer = ({
         aria-pressed={pixel_source !== 'off'}
         onClick={toggleValues}
       /> : <>
-        <Popover align="end" button={props => <Button {...props} icon="flash" title="Adjust the display: brightness, contrast, gamma, channels…" className={adjusted ? 'qiv-intent qiv-dot' : SECONDARY} />}>
-          <AdjustmentsPanel adjustments={adjustments} onChange={setAdjustments} values={levels_state} />
-        </Popover>
-        <Popover align="end" button={props => <Button
-          {...props}
-          icon="numerical"
-          label="Pixel values"
-          title={`Values written on the pixels when zoomed in: ${pixel_source === 'image' ? "the image's own" : pixel_source === 'display' ? 'the displayed ones' : 'off'} (p)`}
-          className={`${pixel_source !== 'off' ? 'qiv-intent' : ''} ${SECONDARY}`}
-        />}>
-          <ValuesPanel source={pixel_source} available={!!getPixels} unavailable={imageValuesUnavailable} onChange={setValues} />
-        </Popover>
+        {adjust_button}
+        {values_button}
       </>}
       {!numeric && <Button
         icon="properties"
@@ -1429,75 +1779,32 @@ export const ImageViewer = ({
         aria-pressed={show_details}
         onClick={() => setDetails(!show_details)}
       />}
-      {!numeric && <Button
-        icon={ANALYSIS_ICONS[analysis]}
-        title={`${show_analysis ? 'Hide' : 'Show'} the analysis of the view: histogram, row and column profiles, statistics (a)`}
-        className={SECONDARY}
-        active={show_analysis}
-        aria-pressed={show_analysis}
-        onClick={toggleAnalysis}
-      />}
+      {!numeric && analysis_button}
       <span className={`qiv-group ${SECONDARY}`}>
-        <Button icon="search" className="qiv-zoom" text={zoom ? `${zoom < 0.1 ? (100 * zoom).toFixed(1) : Math.round(100 * zoom)}%` : '–'} title="Fit (0). Scroll or pinch to zoom, + and − too, drag to pan. 100%: one image pixel per screen pixel" onClick={() => controller.fit()} />
-        <Button text="1:1" title="Actual pixels: one image pixel per screen pixel" onClick={() => controller.actualSize()} />
+        {zoom_button}
+        {actual_size_button}
       </span>
-      <Popover align="end" button={props => <Button {...props} icon="duplicate" title="Copy or save the images" className={SECONDARY} />}>
-        {export_menu}
-      </Popover>
-      <Popover align="end" button={props => <Button {...props} icon="key-command" title="Keyboard shortcuts" className={`qiv-shortcuts-button ${SECONDARY}`} />}>
-        <Shortcuts
-          editing={editing && (can_draw || editable_regions.some(region => can_edit(region)))} drawing={can_draw} undo={!!onUndo} redo={!!onRedo}
-          labels={!!onRegionLabelKey} edit={!!onRegionEdit} copy={!!onRegionDuplicate} clipboard={!!onRegionCopy && !!onRegionPaste} toggle={!!onRegionToggle}
-        />
-      </Popover>
-      {can_fullscreen && <Button
-        icon={fullscreen ? 'minimize' : 'fullscreen'}
-        title={fullscreen ? 'Exit full screen (f or Esc)' : 'Full screen (f)'}
-        onClick={toggleFullscreen}
-      />}
+      {copy_button}
+      {keys_button}
+      {can_fullscreen && fullscreen_button}
       </span>
-    </div>
-    {(active_set || (layer_regions.length > 0 && !(compact && !fullscreen && !chrome))) && <RegionsStrip
-      set={active_set ?? { regions: layer_regions }}
-      layers={!active_set}
-      index={index}
-      image={hidden ? images[first] : images.a}
-      size={size_a}
-      onSelect={selectRegion}
-      onRetry={() => active_set?.load?.()}
-      outlines={outlines}
-      onOutlinesChange={setOutlines}
-    />}
-    {hidden_regions.length > 0 && <HiddenRegions hidden={hidden_regions} onShow={showHidden} />}
-    {active_set && in_layers && active_region && <RegionDetails region={active_region} />}
-    {n_way && show_details && <ComparePanel
-      entries={entries}
-      main={controller}
-      tiles={tiles}
-      base={base}
-      onToggleBase={() => setBase(b => b === 10 ? 16 : 10)}
-      distances={distances}
-      onPair={(i, j) => setPair([imageKey(list[i]), imageKey(list[j])])}
-    />}
+    </div>}
+    {!out && <>
+      {regions_strip}
+      {hidden_note}
+      {active_set && in_layers && active_region && <RegionDetails region={active_region} />}
+    </>}
+    {n_way && !out && show_details && compare_panel}
     {numeric && numeric.renderHeader?.({ controller, tiles, images, sizes, names, order: [first, second], comparing, mode, neutral: hidden, active: visible })}
-    {!numeric && !n_way && show_details && <Readout
-      controller={controller}
-      tiles={tiles}
-      images={images}
-      comparing={comparing}
-      names={names}
-      order={[first, second]}
-      neutral={hidden}
-      diff={diff}
-      base={base}
-      onToggleBase={() => setBase(b => b === 10 ? 16 : 10)}
-      pinHint={single ? 'Shift+click a pixel to pin it' : 'click a pixel to pin it'}
-      hint={touch_first ? `${single ? 'Tap to show the other image' : 'Tap a pixel for its values'} · pinch to zoom · ${cooperative ? 'two fingers to move' : 'drag to move'}` : undefined}
-      sizes={{ a: size_a, b: size_b }}
-      labeled={!single && comparing}
-    />}
+    {!valuesBelow && !out && readout}
     {names_above && <div className="qiv-names" style={{ width: stage_width }}>
-      {[first, second].map(name => label(name, 'left', { left: paneStyle(name).left, maxWidth: pane_width }))}
+      {side_by_side || diff_between ? <>
+        {[first, second].map(name => label(name, 'left', { left: paneStyle(name).left, maxWidth: pane_width }))}
+        {diff_between && diff_label({ left: pane_width + gap, maxWidth: pane_width })}
+      </> : mode === 'difference' ? diff_label({ left: 0, maxWidth: pane_width })
+        // in the same place: one next to the other. A single image is flipped with its tab
+        : <div className="qiv-names-together">{(mode === 'single' ? ['a', 'b'] : [first, second]).map(name => <span key={name} data-shown={mode !== 'single' || name === first || undefined}>{label(name, 'left')}</span>)}</div>}
+      {image_notes}
     </div>}
     </div>
     <div
@@ -1538,6 +1845,7 @@ export const ImageViewer = ({
         regions={outlines ? outlined : null}
         activeRegion={outlined_index}
         onSelectRegion={selectOutlined}
+        highlight={clipped ? CLIPPED : null}
         pixelSource={pixel_source}
         pixelTiles={tiles}
         base={base}
@@ -1646,10 +1954,7 @@ export const ImageViewer = ({
         <Crosshair controller={controller} pane="diff" />
         {show_analysis && <GuideLine controller={controller} guide={guide} />}
         {/* alone, nothing else on the image says that it isn't one of the run's: the label also says of what it is */}
-        <span className="qiv-label qiv-label-left qiv-label-diff" title={versus ? `How far ${names[first]} is from ${target.label}, minus how far ${names[second]} is` : `${names[first]} − ${names[second]}`}>
-          {versus ? 'which is further' : 'difference'}
-          {!diff_between && <>{' '}<span className="qiv-label-detail">{versus ? `from ${target.label}` : `${names[first]} − ${names[second]}`}</span></>}
-        </span>
+        {!names_above && diff_label()}
         {diff_between && !numeric && <div className="qiv-stage-notes"><DiffLegend diff={diff} names={[names[first], names[second]]} tiles={tiles} compared={versus ? [] : diff_compared} values={diff_values ? diff_values_state : null} versus={versus ? target.label : null} /></div>}
         {numeric?.refused && <div className="qiv-message qiv-pane-message"><strong>No difference</strong><span>{numeric.refused}</span></div>}
         {diff_error && <div className="qiv-message qiv-pane-message">{diff_error}</div>}
@@ -1659,8 +1964,8 @@ export const ImageViewer = ({
         {!numeric && <ValuesBadge drawn={pixel_source !== 'off' ? values_drawn : null} />}
       </div>
       {mode === 'wipe' && !n_way && <>
-        {label(first, 'left')}
-        {label(second, 'right')}
+        {!names_above && label(first, 'left')}
+        {!names_above && label(second, 'right')}
         <div
           className="qiv-wipe"
           style={{ left: wipe * pane_width }}
@@ -1689,10 +1994,24 @@ export const ImageViewer = ({
           <div className="qiv-wipe-handle"><Icon icon="arrows-horizontal" size={14} /></div>
         </div>
       </>}
-      {mode === 'single' && !n_way && label(first, 'left')}
+      {mode === 'single' && !n_way && !names_above && label(first, 'left')}
       <Minimap controller={controller} image={hidden ? images[first] : images.a} size={size_a} />
     </div>
-    {show_analysis && !fullscreen && analysis_seen === false && <div className="qiv-analysis-cue-wrap">
+    {out && place(out.tools, 'qiv-tool-groups', <OwnIcons value={out.icons ?? null}>
+      {/* the app's place for it: another viewer may put its own there */}
+      {out.sensor ? <div ref={out.sensor.place} className="qiv-sensor-place"/> : sensor_tool}
+      {tool_groups.map(([title, tools]) => <div key={title} className="qiv-tool-group" role="group" aria-label={title}>
+        <span className="qiv-tool-title" aria-hidden="true">{title}</span>
+        <div>{tools}</div>
+      </div>)}
+    </OwnIcons>)}
+    {out?.sensor?.element && createPortal(<OwnIcons value={out.icons ?? null}>{sensor_tool}</OwnIcons>, out.sensor.element)}
+    {out && place(out.values, 'qiv-outside-values', n_way && !(show_analysis && images_page) ? <CompareLine entries={entries} main={controller} tiles={tiles} base={base} size={size_text ?? '…'} /> : readout)}
+    {valuesBelow && !out && <div className="qiv-footer">
+      {readout}
+      {size_text && <span className="qiv-footer-size" title="The size of the image, in pixels">{size_text}</span>}
+    </div>}
+    {show_analysis && !fullscreen && !out && analysis_seen === false && <div className="qiv-analysis-cue-wrap">
       <button
         type="button"
         className="qiv-analysis-cue"
@@ -1700,32 +2019,16 @@ export const ImageViewer = ({
         onClick={() => revealAnalysis(analysis_panel.current)}
       ><Icon icon="chevron-down" size={14} />{ANALYSIS_BELOW[analysis]}</button>
     </div>}
-    {show_analysis && <div ref={analysis_panel} className="qiv-analysis-wrap"><AnalysisPanel
-      controller={controller}
-      comparing={comparing}
-      names={names}
-      view={analysis}
-      onViewChange={setAnalysis}
-      channels={histogram_channels}
-      onChannelsChange={setHistogramChannels}
-      range={highlight_range}
-      onRangeChange={setHighlightRange}
-      imageRange={image_range}
-      onImageRangeChange={setImageRange}
-      onImageHighlightChange={setImageMasks}
-      onGuideChange={setGuide}
-      values={analysis_values === 'image' ? 'image' : 'display'}
-      onValuesChange={setAnalysisValues}
-      images={images}
-      sizes={{ a: size_a, b: size_b }}
-      getPixels={getPixels}
-      getImageAnalysis={getImageAnalysis}
-      getImageHighlight={getImageHighlight}
-      imageValuesUnavailable={imageValuesUnavailable}
-      sensor={sensor}
-      onSensorChange={setSensorSetting}
-      sensorRemembered={sensorRemembered}
-    /></div>}
+    {region_page && place(out.analysis, 'qiv-outside-analysis', <OwnIcons value={out.icons ?? null}><RegionsPage
+        icon={region_page.icon}
+        title={region_page.title}
+        menu={<OwnIcons value={null}>{regions_menu({ ...region_page, close: () => {} })}</OwnIcons>}
+        strip={region_page.sets.includes(active_set) || (region_page.layers.length > 0 && !active_set && (layer_regions.length > 0 || hidden_note)) ? <OwnIcons value={null}>{regions_strip}{hidden_note}</OwnIcons> : null}
+        hint={region_page.sets.length + region_page.layers.length > 0 ? 'The whole image shows. Pick regions on the left to zoom on them.'
+          : show_regions === 'presets' ? "The project didn't prepare regions for this image. To add one: zoom on it, then copy the view as a region, for the input's metadata (roi)."
+          : 'There are no two images to compare here.'}
+      /></OwnIcons>)}
+    {show_analysis && (out ? place(out.analysis, 'qiv-outside-analysis', <OwnIcons value={out.icons ?? null}>{analysis_content}</OwnIcons>) : <div ref={analysis_panel} className="qiv-analysis-wrap">{analysis_content}</div>)}
   </div>;
 };
 

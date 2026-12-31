@@ -6,7 +6,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncEx
 import { ImageName } from './compareWith';
 import { Comparison } from './comparison';
 import { formatSize, hasSource, sizesDiffer } from './grid';
-import { Crosshair, DiffLayer, PixelValues, RegionOutlines } from './overlays';
+import { Crosshair, DiffLayer, HighlightLayer, PixelValues, RegionOutlines } from './overlays';
 import { Icon, Spinner } from './ui';
 
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
@@ -47,6 +47,8 @@ export const Tile = ({
   files = false,
   // under the image's name, e.g. how far it is from the anchor
   note,
+  // the values to highlight, see histogram.js
+  highlight = null,
   regions,
   activeRegion,
   onSelectRegion,
@@ -127,6 +129,7 @@ export const Tile = ({
     </div>}
     <div className="qiv-pane" style={{ ...size, left: 0, zIndex: anchorFirst ? 2 : 1, clipPath: mode === 'wipe' && compared && anchorFirst ? right_of_divider : undefined }}>
       <div className="qiv-osd" ref={element => { if (element) controller.attach('a', element); }} style={{ filter }} />
+      {available && mode !== 'difference' && <HighlightLayer controller={controller} pane="a" highlight={highlight} active={shown} width={width} height={height} />}
       {available && (mode === 'side-by-side' || mode === 'single') && <PixelValues
         controller={controller}
         pane="a"

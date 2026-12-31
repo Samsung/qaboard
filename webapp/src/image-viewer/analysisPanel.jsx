@@ -9,9 +9,9 @@ import { highlightFromApp, highlightMask } from './imageAnalysis';
 import { CHANNEL_COLORS, CHANNEL_TITLES, ChannelButtons, Histogram, LineLegend, readHistograms } from './panels';
 import { ProfilePlot } from './profilePlot';
 import { GroupingPicker, ImageChannelButtons, ImageValuesView } from './imageValues';
-import { SensorCard } from './sensorPanel';
+import { SENSOR_TITLE, SensorCard } from './sensorPanel';
 import { useImageAnalysis } from './useImageAnalysis';
-import { Button, Segmented, Select } from './ui';
+import { Button, Popover, Segmented, Select } from './ui';
 
 // What the viewers display, read again after they draw (at most every 250ms), and when `key` changes
 const useAfterDraws = (controller, read, key) => {
@@ -36,6 +36,17 @@ const useAfterDraws = (controller, read, key) => {
     return () => clearTimeout(timer);
   }, [key]);
   return value;
+};
+
+// The page's theme, from its root's class and data attributes: the plots are drawn with its colors, again when it changes
+const readTheme = () => {
+  const { className, dataset } = document.documentElement;
+  return [className, ...Object.values(dataset)].join(' ');
+};
+const subscribeTheme = onChange => {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true });
+  return () => observer.disconnect();
 };
 
 const CORS_ERROR = "The image server doesn't allow reading the pixels (CORS)";
@@ -80,8 +91,25 @@ const VALUES = [
   { value: 'image', label: 'Image values', title: "The image's own values (raw, 10-bit, 16-bit…), at full resolution, per channel of the sensor: R, Gr, Gb, B" },
 ];
 
-export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange, channels, onChannelsChange, range, onRangeChange, imageRange = null, onImageRangeChange, onImageHighlightChange, onGuideChange, values, onValuesChange, images, sizes, getPixels, getImageAnalysis = null, getImageHighlight = null, imageValuesUnavailable, sensor, onSensorChange, sensorRemembered }) => {
+// All about the sensor, behind a button of the toolbar (sensorTool: the analysis then doesn't have it). It reads the
+// images' own values itself while it's open: it works without the analysis
+const SensorBox = ({ controller, images, comparing, sizes, getPixels, getImageAnalysis, names, sensor, onSensorChange, sensorRemembered }) => {
+  const state = useImageAnalysis({ controller, images, comparing, sizes, getPixels, getImageAnalysis, setting: sensor, active: true });
+  return <SensorCard state={state} setting={sensor} onSettingChange={onSensorChange} names={names} comparing={comparing} remembered={sensorRemembered} unfolded />;
+};
+export const SensorTool = ({ unavailable, open, onOpenChange, ...props }) => <Popover className="qiv-sensor-tool" open={open} onOpenChange={onOpenChange} button={button => <Button
+  {...button}
+  icon="sensor"
+  text="Sensor"
+  title={unavailable ?? SENSOR_TITLE}
+  disabled={!!unavailable}
+/>}>
+  {() => <SensorBox {...props} />}
+</Popover>;
+
+export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange, profilesOf = 'view', channels, onChannelsChange, range, onRangeChange, imageRange = null, onImageRangeChange, onImageHighlightChange, onGuideChange, values, onValuesChange, images, sizes, getPixels, getImageAnalysis = null, getImageHighlight = null, imageValuesUnavailable, sensor, onSensorChange, sensorRemembered, sensorTool = false, imagesPage = null }) => {
   const image_values = values === 'image' && !!getPixels;
+  const theme = useSyncExternalStore(subscribeTheme, readTheme);
   const state = useImageAnalysis({ controller, images, comparing, sizes, getPixels, getImageAnalysis, setting: sensor, active: image_values });
   const [hidden, setHidden] = useState(() => new Set());
   const pointer = useSyncExternalStore(controller.subscribePointer, controller.getPointer);
@@ -97,34 +125,39 @@ export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange
   const values_options = VALUES.map(option => option.value === 'image' && !getPixels
     ? { ...option, title: imageValuesUnavailable ?? "The app doesn't read the image's own values" }
     : option);
+  // more than two images: how they compare
+  const views = imagesPage ? [{ value: 'images', label: imagesPage.label, icon: 'media', title: 'The values of all the images under the pointer, and how far apart they are' }, ...ANALYSES] : ANALYSES;
+  const images_page = view === 'images';
   return <div className="qiv-analysis">
     <div className="qiv-histogram-header">
       <span className="qiv-analysis-pickers">
-        <Segmented className="qiv-analysis-views" label="Analysis of the view" options={ANALYSES} value={view} onChange={onViewChange} />
-        <Segmented
+        <Segmented className="qiv-analysis-views" label="Analysis of the view" options={views} value={view} onChange={onViewChange} />
+        {!images_page && <Segmented
           className={`qiv-analysis-views qiv-analysis-values ${getPixels ? '' : 'qiv-unavailable'}`}
           label="Values"
           options={values_options}
           value={image_values ? 'image' : 'display'}
           onChange={value => (value === 'display' || getPixels) && onValuesChange(value)}
-        />
+        />}
       </span>
-      <span className="qiv-histogram-legend">
+      {!images_page && <span className="qiv-histogram-legend">
         {image_values ? <>
           <GroupingPicker analysis={analysis} value={sensor.grouping} onChange={grouping => onSensorChange({ ...sensor, grouping })} />
           <ImageChannelButtons analysis={analysis} hidden={hidden} onChange={setHidden} />
         </> : <ChannelButtons channels={channels} onChange={onChannelsChange} hint={view === 'histogram' ? 'The range you drag applies to the channels shown.' : ''} />}
         {view !== 'stats' && <LineLegend names={names} comparing={comparing} />}
-      </span>
+      </span>}
     </div>
-    {image_values ? <>
-      <SensorCard state={state} setting={sensor} onSettingChange={onSensorChange} names={names} comparing={comparing} remembered={sensorRemembered} />
-      <ImageValuesView view={view} state={state} names={names} comparing={comparing} hidden={hidden} marker={marker} onGuideChange={onGuideChange} range={imageRange} onRangeChange={onImageRangeChange} masks={masks} />
-    </> : <>
-      {view === 'histogram' && <Histogram controller={controller} comparing={comparing} names={names} channels={channels} range={range} onRangeChange={onRangeChange} />}
-      {view === 'profiles' && <Profiles controller={controller} comparing={comparing} names={names} channels={channels} onGuideChange={onGuideChange} />}
-      {view === 'stats' && <Stats controller={controller} comparing={comparing} names={names} channels={channels} />}
-    </>}
+    <div key={theme} className="qiv-analysis-screen">
+      {images_page ? imagesPage?.content : image_values ? <>
+        {!sensorTool && <SensorCard state={state} setting={sensor} onSettingChange={onSensorChange} names={names} comparing={comparing} remembered={sensorRemembered} />}
+        <ImageValuesView view={view} state={state} names={names} comparing={comparing} hidden={hidden} marker={marker} onGuideChange={onGuideChange} range={imageRange} onRangeChange={onImageRangeChange} masks={masks} />
+      </> : <>
+        {view === 'histogram' && <Histogram controller={controller} comparing={comparing} names={names} channels={channels} range={range} onRangeChange={onRangeChange} />}
+        {view === 'profiles' && <Profiles controller={controller} comparing={comparing} names={names} channels={channels} onGuideChange={onGuideChange} defaultSource={profilesOf} roomy={sensorTool} />}
+        {view === 'stats' && <Stats controller={controller} comparing={comparing} names={names} channels={channels} />}
+      </>}
+    </div>
   </div>;
 };
 
@@ -132,10 +165,16 @@ export const AnalysisPanel = ({ controller, comparing, names, view, onViewChange
 // --- Profiles ---
 
 // How users like their profiles, for the next viewers of the page
-const profile_settings = { source: 'view', band: 'std', scale: 'fit' };
+// (source null: the app's default, `profilesOf`)
+const profile_settings = { source: null, band: 'std', scale: 'fit' };
 const SOURCES = [
   { value: 'view', label: 'Average of the view' },
   { value: 'pointer', label: 'Row and column under the pointer' },
+];
+// the same, both in sight where there is room
+const SOURCES_SHORT = [
+  { value: 'view', label: 'Average of the view', title: 'The average of each column and row of the view' },
+  { value: 'pointer', label: 'Under the pointer', title: 'The values along the row and column under the pointer: move it over the images' },
 ];
 const BANDS = [
   { value: 'std', label: 'Band: ±1 std dev' },
@@ -180,13 +219,14 @@ const readProfiles = (controller, comparing, line) => {
   return series.filter(Boolean);
 };
 
-const Profiles = ({ controller, comparing, names, channels, onGuideChange }) => {
+const Profiles = ({ controller, comparing, names, channels, onGuideChange, defaultSource, roomy }) => {
   const [settings, setSettings] = useState(() => ({ ...profile_settings }));
   const change = patch => {
     Object.assign(profile_settings, patch);
     setSettings(previous => ({ ...previous, ...patch }));
   };
-  const { source, scale } = settings;
+  const { scale } = settings;
+  const source = settings.source ?? defaultSource;
   const at_pointer = source === 'pointer';
   // a single row or column doesn't vary
   const band = at_pointer ? 'none' : settings.band;
@@ -226,7 +266,8 @@ const Profiles = ({ controller, comparing, names, channels, onGuideChange }) => 
     : { x: `average of each column, ${band === 'minmax' ? 'with its min and max' : band === 'std' ? '±1 std dev' : 'by x'}`, y: `average of each row, ${band === 'minmax' ? 'with its min and max' : band === 'std' ? '±1 std dev' : 'by y'}` };
   return <div className="qiv-profiles">
     <div className="qiv-profiles-settings">
-      <Select value={source} options={SOURCES} onChange={value => change({ source: value })} label="Profiles of" title="The average of each column and row of the view, or the values along the row and column under the pointer" />
+      {roomy ? <Segmented className="qiv-analysis-values" value={source} options={SOURCES_SHORT} onChange={value => change({ source: value })} label="Profiles of" />
+        : <Select value={source} options={SOURCES} onChange={value => change({ source: value })} label="Profiles of" title="The average of each column and row of the view, or the values along the row and column under the pointer" />}
       {!at_pointer && <Select value={settings.band} options={BANDS} onChange={value => change({ band: value })} label="Band" title="Around the average: how much the values vary across each column or row" />}
       <Select value={scale} options={SCALES} onChange={value => change({ scale: value })} label="Values axis" title="Fit the values axis to the values, or show all the 8-bit values" />
       {at_pointer && !pointed && <span className="qiv-muted">The center of the view: move the pointer over the images</span>}

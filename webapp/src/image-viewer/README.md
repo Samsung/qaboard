@@ -518,10 +518,14 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `details`, `defaultDetails`, `onDetailsChange` | boolean | `true` | The values under the pointer; with `more`, of every image, and how far apart they are |
 | `compact`, `onCompactChange` | boolean | `false` | With `more`: one row of images, the toolbar on demand, and with the callback a button to leave it |
 | `quietToolbar` | boolean | `false` | The secondary tools and the hints show only on hover or focus (not in full screen): e.g. for pages with many viewers |
+| `valuesBelow` | boolean | `false` | The values under the pointer show on a line under the images, with the images' size, instead of above them |
+| `outside` | `{ tools, values, analysis, icons?, gap?, evenly?, tileColors?, onStageSize?, sensor?, showRegions?, onShowRegionsChange?, fullScreen? }` or `null` | `null` | Elements of the app where the viewer puts its tools (in groups, with captions), the values under the pointer and the analysis panel, instead of around its images: e.g. one toolbar for the viewer selected. An element that is `null`: they don't show, e.g. for the other viewers. `icons`: React nodes, by the names of `icons.js`. `gap`: the space between the images (4), for apps that frame each; `evenly`: it grows with the room left at the sides of the images, by as much; `tileColors`: the colors of more than two images, in their order (`[{ color, textColor }]`); `onStageSize(width, height)`: the size of the images together, for what the app draws around them. With more than two images, how they compare is a page of the analysis. The regions of interest have two pages there too, in the place of the analysis: where the images differ (the sets with `difference`), and the other sets. `showRegions` (`false`, `'presets'` or `'differences'`) and `onShowRegionsChange` control them. `sensor`: `{ place, element?, open?, onOpenChange? }`, for apps where the sensor's settings are always those of the same viewer, e.g. of the raw input: the viewer that has the tools gives `place(element)` where they go, and the one that gets it as `element` puts its own there. `fullScreen`: `{ on, onChange(on) }`: `f` asks the app to put its own page in full screen, with these elements. The tools have no button for it: the app has its own (`onChange` can return a promise: people see why it fails). Without it, only the viewer goes full screen, with its tools around the images again. Then `maxHeight` includes the lines above the images |
 | `compareWith` | `[{ id, image, label?, source?, group?, detail?, title?, unavailable?, loading? }]` | `[]` | [Other images](#comparing-with-other-images) users can compare with instead of the reference |
 | `compared`, `defaultCompared`, `onComparedChange` | `string \| null` | `null` | The id of the image of `compareWith` compared with, `null`: the reference |
+| `maxImages`, `added`, `onAddedChange` | number, `string[]` | `null`, `[]` | Each image of `compareWith` gets a **+**, that adds it next to those compared, up to this many images in all. `added`: the ids of those added |
 | `comparedAs`, `defaultComparedAs`, `onComparedAsChange` | `'image' \| 'beside' \| 'target'` | `'image'` | With a reference, what the image picked is: in its place, next to it, or [the target of both](#the-target-of-both-images) |
 | `compareScopes`, `compareScope`, `onCompareScopeChange` | `[{ value, label, title?, phrase? }]`, `string` | `[]` | Where a pick applies, e.g. `'all'` the runs or this `'run'` |
+| `withoutReference`, `onWithoutReferenceChange` | boolean | `false` | With `onWithoutReferenceChange`, the menu also offers the image alone, without its reference. `withoutReference`: it's what users picked |
 | `comparedNote` | `string` | | Next to what's compared with, in the toolbar |
 | `mode`, `defaultMode`, `onModeChange` | `'side-by-side' \| 'wipe' \| 'single' \| 'difference'` | `'side-by-side'` | How they're compared |
 | `diff`, `defaultDiff`, `onDiffChange` | `{ method, gain?, max?, scale?, aggregation?, layout? }` | `{ method: 'perceptual' }` | [The difference](#the-difference), its scale (`scale: 'log'`, else linear), what it shows zoomed out with `getDiffTile` (`aggregation`), and whether the images show on its sides (`layout: 'between'`, the default) or not (`'alone'`) |
@@ -535,12 +539,12 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `onViewChange` | `({ x, y, w, h, width, height }) => void` | | Told the region of the image in view, in its pixels (and the image's size), once users stop zooming and panning. Give a stable function |
 | `onUse` | `(feature) => void` | | Told when users pin a pixel (`'pixel_pin'`), flip through more than two images (`'flip'`) or open the analysis panel (`'histogram'`, `'analysis'`), e.g. to count usage |
 | `analysis`, `defaultAnalysis`, `onAnalysisChange` | `'histogram' \| 'profiles' \| 'stats'` | the one picked last on the page | The view of the analysis panel under the images (<kbd>a</kbd> shows it) |
-| `defaultShowAnalysis` | `boolean` | `false` | Whether the analysis panel is open when the viewer first shows |
+| `showAnalysis`, `defaultShowAnalysis`, `onShowAnalysisChange` | `boolean` | `false` | Whether the analysis panel is open |
 | `analysisValues`, `defaultAnalysisValues`, `onAnalysisValuesChange` | `'display' \| 'image'` | `'display'` | What the analysis measures: the displayed values, or the [image's own](#raw-images-analysis-by-channel-of-the-sensor) (needs `getPixels`) |
 | `sensor`, `defaultSensor`, `onSensorChange` | `{ kind?, pattern?, block?, offset?, blackLevel?, grouping? }` | automatic | What users set about the sensor of raw images |
 | `sensorRemembered` | `string` | | Where it's remembered, shown to users, e.g. "for the project" |
 | `syncKey` | `string` | | Viewers with the same key are synced |
-| `regionSets` | `[{ id, label, regions?, loading?, error?, load?, empty?, settings?, section?, overview?, announce?, noun? }]` | `[]` | Regions of interest |
+| `regionSets` | `[{ id, label, regions?, loading?, error?, load?, empty?, settings?, section?, overview?, difference?, announce?, noun? }]` | `[]` | Regions of interest |
 | `regionSet`, `defaultRegionSet`, `onRegionSetChange` | `string \| null` | | The set shown (`null`: the full image) |
 | `layers` | `[{ id, label, regions?, color?, line?, owner?, group?, section?, expected?, focus?, loading?, error? }]` | `[]` | [Regions that show together](#layers) |
 | `shownLayers`, `defaultShownLayers`, `onShownLayersChange` | `string[]`, `(ids, { shown, layers, group }) => void` | `[]` | The layers on |
@@ -573,7 +577,7 @@ The types are in `index.d.ts`. The package also exports helpers: `iiifUrl`, `thu
 `snapRect`, `MODES`.
 
 ### Keyboard
-Anywhere on the page: for the viewer in full screen, else under the mouse, else that has the focus, else the one used
+Anywhere on the page: for the viewer in full screen, else whose tools are `outside`, else under the mouse, else that has the focus, else the one used
 last if it's in view, else the first in view. <kbd>1</kbd>–<kbd>4</kbd> the mode, <kbd>t</kbd> toggle: in single mode
 the other image (like a click on the image), else swap the sides (or the order of the difference alone), <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd> zoom, <kbd>p</kbd> pixel values, <kbd>a</kbd> analysis panel,
 <kbd>h</kbd> blind test (then reveal, then end), <kbd>c</kbd> compare with the reference, or the image of `compareWith` picked last, <kbd>f</kbd> full screen (<kbd>Esc</kbd> leaves), <kbd>[</kbd> <kbd>]</kbd> previous / next region, <kbd>o</kbd> the regions' outlines. With editable regions:

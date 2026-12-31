@@ -41,14 +41,14 @@ const widest = (a, b) => ({
 });
 
 /**
- * The answer, merged by key: {available, total_tests, configurations: [{label, tests, configs, error}], warnings, errors,
+ * The answer, merged by key: {available, total_tests, configurations: [{label, tests, configs, error, blocks}], warnings, errors,
  * params: Map(key => {key, type, min, max, categories, shape, default, description, path, readonly, structural,
  *   values: [{value, tests, configs: [label], sources: [source]}], tests, partial: [labels] | null})}.
  * A parameter some configurations don't have is `partial`: the form says so, since the other tests get its values too.
  */
 export const catalog_from = answer => {
   if (!answer?.available) return { ...no_catalog, warnings: answer?.warnings ?? [] };
-  const configurations = (answer.configurations ?? []).map(c => ({ label: configs_label(c.configs), tests: c.tests ?? 0, error: c.error, configs: c.configs }));
+  const configurations = (answer.configurations ?? []).map(c => ({ label: configs_label(c.configs), tests: c.tests ?? 0, error: c.error, configs: c.configs, blocks: c.blocks }));
   const total_tests = configurations.reduce((sum, c) => sum + c.tests, 0);
   const params = new Map();
   (answer.configurations ?? []).forEach((configuration, index) => {

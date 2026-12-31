@@ -135,6 +135,11 @@ loaded lazily, and their CSS doesn't leak: other apps, `qa mcp`'s app and the pl
 - **Runs' local changes** (`components/LocalChanges/`): which files matter, the lines shown and what differs between two patches
   come from `patch.js`; whether runs ran the same code, from `state_key` and `compare_code` in `localChanges.js`.
 - **The order of the visualizations** on the cards (people's, else the project's): `viewers/viewOrder.js`.
+- **Simulation of a run** (`?selected_views=simulation&simulation=<run>&simulated=<run>`, the **Tweak** button of cards):
+  `simulation/`. `chain.js` reads the blocks and streams the project describes, `request.js` runs one run again as a
+  batch of the commit (`sim-<input>-<run>`), whose runs are the history. The page's header is then about that run (`RunHeader.jsx`).
+  Its look (`--sim-*` in `simulation.css`, `clean.css`: a second one by day) also covers the sidebar and header while it's open
+  (`chrome.css`), and by day the sidebar's icons (`PixelIcons.jsx`: a new entry of the commit page needs its drawing).
 - **File types** the viewers recognize: `viewers/fileTypes.js`.
 - **Run tests / tuning** (`components/tuning/`): the values to try have one model, `model.js`, and the form is filled from
   elsewhere only through `prefill.js`. What describes the input (crops, ROIs) isn't a parameter: `input_like` in `analysis.js`, `describes_input` in `utils/runArea.js`.

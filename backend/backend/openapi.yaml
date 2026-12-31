@@ -1871,6 +1871,18 @@ paths:
                         configs: {type: array, items: {}, description: "Names of configuration files, or objects of extra parameters."}
                         tests: {type: integer}
                         error: {type: string, description: "When `params()` raised for this configuration."}
+                        blocks:
+                          type: array
+                          description: "The pipeline's blocks in the order they run, when the project says: the simulation of a run shows them."
+                          items:
+                            type: object
+                            required: [path]
+                            properties:
+                              path: {type: array, items: {type: string}, description: "The block's groups, then its name. A parameter whose `path` starts with it is the block's."}
+                              inputs: {type: array, items: {$ref: "#/components/schemas/BlockStream"}}
+                              outputs: {type: array, items: {$ref: "#/components/schemas/BlockStream"}}
+                              enabled: {type: boolean}
+                              bypass: {type: string, description: "The key of the `Bool` parameter that makes runs skip the block."}
                         params:
                           type: array
                           description: The parameters of this configuration's tests.
@@ -1888,7 +1900,10 @@ paths:
                               description: {type: string}
                               step: {type: number, description: "A hint: values between two steps are accepted."}
                               unit: {type: string}
-                              group: {description: "Where it belongs, e.g. its block: a name, or a list of names for nested groups."}
+                              path: {description: "Where it belongs among the parameters: a name, or a list of names, e.g. `[frontend, denoise]`. Not a file's path."}
+                              label: {type: string, description: "The name to show in the simulation of a run."}
+                              flag: {type: boolean, description: "A `Bool` shown next to the simulation's Run button."}
+                              stop: {type: boolean, description: "The `String` that says after which block a run stops: its path joined with `/`, or empty to run them all."}
                               source:
                                 type: object
                                 description: "Where the parameter comes from, when the project says."
@@ -9816,6 +9831,14 @@ components:
           schema: {$ref: "#/components/schemas/Error"}
 
   schemas:
+    BlockStream:
+      type: object
+      description: What a block of a pipeline reads or writes.
+      required: [name]
+      properties:
+        name: {type: string}
+        type: {type: string, description: "Shown next to the name, e.g. `BAYER11`."}
+        file: {type: string, description: "Where a run saves it, relative to its output folder."}
     UserLimits:
       type: object
       properties:

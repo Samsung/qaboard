@@ -31,7 +31,7 @@ ANSWER, LOCK, NO_HOOK = 'params:answer:{}', 'params:lock:{}', 'params:no-hook:{}
 # most of what an answer depends on is in its key. Not all: files the hook reads elsewhere, inputs that appeared
 KEEP_SECONDS = 24 * 3600
 # in the key: change it when the same question gets another answer from this version of the server
-FORMAT = 1
+FORMAT = 2
 # failures, and answers that may change soon (`is_final`): long enough for those who wait for them to read them
 KEEP_BRIEFLY_SECONDS = 30
 # How long a request may take: uWSGI kills it after 300 s (uwsgi.ini `harakiri`), and nginx gives up then too. The

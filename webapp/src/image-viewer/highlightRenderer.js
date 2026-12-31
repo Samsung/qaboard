@@ -22,6 +22,7 @@ uniform sampler2D image;
 uniform float lo;
 uniform float hi;
 uniform vec4 channels;
+uniform float any;
 uniform float period;
 uniform float height;
 varying vec2 uv;
@@ -35,7 +36,8 @@ void main() {
   vec4 values = vec4(rgb, floor(dot(rgb, vec3(0.299, 0.587, 0.114)) + 0.5));
   // 1 for the channels out of the range
   vec4 out_of_range = (step(values, vec4(lo - 0.5)) + step(vec4(hi + 0.5), values)) * channels;
-  if (dot(out_of_range, vec4(1.0)) > 0.0) {
+  // with any, up to one less than there are channels
+  if (dot(out_of_range, vec4(1.0)) > any * (dot(channels, vec4(1.0)) - 1.0) + 0.5) {
     gl_FragColor = ${vec4(HIGHLIGHT.dimmed)};
     return;
   }
@@ -87,6 +89,7 @@ const setup = () => {
     lo: uniform('lo'),
     hi: uniform('hi'),
     channels: uniform('channels'),
+    any: uniform('any'),
     period: uniform('period'),
     height: uniform('height'),
     max_size: gl.getParameter(gl.MAX_TEXTURE_SIZE),
@@ -121,6 +124,7 @@ const renderOnGpu = (target, source, highlight, ratio) => {
   gl.uniform1f(shared.lo, highlight.lo);
   gl.uniform1f(shared.hi, highlight.hi);
   gl.uniform4fv(shared.channels, highlight.channels.map(Number));
+  gl.uniform1f(shared.any, highlight.any ? 1 : 0);
   gl.uniform1f(shared.period, HIGHLIGHT.period * ratio);
   gl.uniform1f(shared.height, height);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

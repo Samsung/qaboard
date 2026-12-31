@@ -302,7 +302,7 @@ const min_height = 400;
 
 // A card people haven't scrolled to: what Ctrl+F looks for, and its room. There are hundreds: no query, no effect, no listener
 const UnseenCard = props => {
-  const { type, no_header, output_new } = props;
+  const { type, no_header, output_new, compact } = props;
   const contact_sheet = useContactSheet();
   const sides = useSides();
   const shows_nothing = output_new.is_failed && !output_new.is_pending;
@@ -312,7 +312,7 @@ const UnseenCard = props => {
     style={{
       ...is_running(output_new) ? style_skeleton : {},
       paddingBottom: 100,
-      minHeight: type !== 'bit_accuracy' && !contact_sheet && !shows_nothing ? min_height : undefined,
+      minHeight: type !== 'bit_accuracy' && !contact_sheet && !shows_nothing && !compact ? min_height : undefined,
     }}
   >
     {!no_header && <RunHeader {...props} viewable={false} manifests={no_manifests}/>}
@@ -393,6 +393,8 @@ const SeenCard = memo(function SeenCard(props) {
     show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly,
     onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files, style, local_selected, setLocalSelected,
   } = props;
+  // `compact`: only the visualizations, as small as they are. Pages that show the metrics themselves use it
+  const { compact } = props;
   const controls = props.controls ?? {};
   const contact_sheet = useContactSheet();
   const views_order = useVisualizationsOrder(project);
@@ -609,11 +611,12 @@ const SeenCard = memo(function SeenCard(props) {
         return null;
 
       // For the reference: only fallback if the exact file doesn't exist
-      let path_ref = path;
-      let ref_available = path === undefined || !!manifest_ref?.[path];
+      // (the simulation compares images of runs that stopped after different blocks: it gives the reference's file)
+      let path_ref = view.path_ref ?? path;
+      let ref_available = path === undefined || !!manifest_ref?.[path_ref];
       // Fallback for ref: if file doesn't exist, try TIFF then BMP (old behavior for PNG)
       // so that projects that switched their images from BMP to PNG can still compare with older references.
-      if (path?.endsWith('.png') && !ref_available) {
+      if (path?.endsWith('.png') && !view.path_ref && !ref_available) {
         const tiff_path = path.replace(/\.png$/i, '.tiff');
         const bmp_path = path.replace(/\.png$/, '.bmp');
         if (manifest_ref?.[tiff_path]) {
@@ -702,7 +705,7 @@ const SeenCard = memo(function SeenCard(props) {
       {/* with one reference shown, the metrics' tags and their change; with more, a line per run and its matrices */}
       {several_shown(sides)
         ? <RunComparison key="content-comparison" sides={sides} output_new={output_new} output_ref={output_ref} metrics={metrics}/>
-        : tag_keys.length > 0 && <MetricsTags
+        : !compact && tag_keys.length > 0 && <MetricsTags
             key="content-metrics-tags"
             selected_metrics={tag_keys}
             available_metrics={available_metrics}
@@ -734,7 +737,7 @@ const SeenCard = memo(function SeenCard(props) {
     style={{
       ...is_running(output_new) ? style_skeleton : {},
       // a contact sheet's rows are as high as their images
-      minHeight: type !== 'bit_accuracy' && !contact_sheet && !shows_nothing ? min_height : undefined,
+      minHeight: type !== 'bit_accuracy' && !contact_sheet && !shows_nothing && !compact ? min_height : undefined,
     }}
   >
     {/* the run's name first, then what went wrong with its files */}

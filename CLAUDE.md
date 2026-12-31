@@ -128,6 +128,7 @@ No test compares these:
 - **Parameters projects describe** (`params(context)`): the contract is `qaboard/params_contract.py`, for `qa batch --list-params`, the
   server (`api/tuning_params.py`, `params_answers.py`) and agents (`qaboard/agent.py` / `backend/backend/params_agents.py`), read by
   `webapp/src/components/tuning/params.js`. Example: `examples/tuning-params`.
+  Its `blocks`, `label`, `flag` and `stop` are for the simulation of a run (`webapp/src/simulation/`).
 
 ## Design docs, to-do lists
 - Design: `docs/design/` (ingest/upload/SDK, people's pages, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management, a host for users' files, smart search of inputs, inputs in buckets, robots' recordings...), `docs/rfcs/`
