@@ -12,6 +12,9 @@ Values are comparable across images (to rank runs): perceptual is a fraction of 
 the viewer's), ssim is 1 - SSIM, ciede2000 is ΔE.
 """
 import math
+import os
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 
 import numpy as np
 import skimage.color
@@ -103,10 +106,32 @@ RGB_TO_Y = np.array([0.29889531, 0.58662247, 0.11448223], dtype=np.float32)
 RGB_TO_I = np.array([0.59597799, -0.27417610, -0.32180189], dtype=np.float32)
 RGB_TO_Q = np.array([0.21147017, -0.52261711, 0.31114694], dtype=np.float32)
 
+YIQ = tuple((np.float32(weight), coefficients) for weight, coefficients in ((0.5053, RGB_TO_Y), (0.299, RGB_TO_I), (0.1957, RGB_TO_Q)))
+
+
 def yiq_squared(d):
   """pixelmatch's squared YIQ distance (Kotsarenko and Ramos) of a difference of RGB colors, from 0 to YIQ_MAX"""
-  y, i, q = d @ RGB_TO_Y, d @ RGB_TO_I, d @ RGB_TO_Q
-  return 0.5053 * y * y + 0.299 * i * i + 0.1957 * q * q
+  planes = [np.ascontiguousarray(d[..., channel]) for channel in range(3)]
+  return _yiq_squared(planes, *(np.empty_like(planes[0]) for _ in range(3)))
+
+
+def _yiq_squared(planes, total, value, term):
+  """
+  yiq_squared of a difference given as 3 planes, in `total`. All arrays have the same shape: allocating them for each
+  chunk of an image takes as long as the computation. Not `d @ RGB_TO_Y`: BLAS splits it between its own threads,
+  slower with ours, and the last bit of its results depends on the pixel's column and on how many processors there are.
+  """
+  for index, (weight, coefficients) in enumerate(YIQ):
+    out = value if index else total
+    np.multiply(planes[0], coefficients[0], out=out)
+    for plane, coefficient in zip(planes[1:], coefficients[1:]):
+      np.multiply(plane, coefficient, out=term)
+      np.add(out, term, out=out)
+    np.multiply(out, out, out=out)
+    np.multiply(out, weight, out=out)
+    if index:
+      np.add(total, value, out=total)
+  return total
 
 
 def yiq_distance(a, b):
@@ -114,22 +139,111 @@ def yiq_distance(a, b):
   return np.sqrt(yiq_squared(a - b) / np.float32(YIQ_MAX))
 
 
-def rgb_difference(band_1, band_2, scale_1, scale_2):
-  """band_1 - band_2, as float32 RGB 0-255"""
-  if band_1.dtype == band_2.dtype == np.uint8 and band_1.shape == band_2.shape:
-    # 8-bit images, the most common: one conversion instead of two
-    return as_rgb(band_1.astype(np.int16) - band_2, 1)
-  return as_rgb(band_1, scale_1) - as_rgb(band_2, scale_2)
+# rows we compare at once: about this many pixels, for their temporary arrays to stay in the processor's cache
+CHUNK_PIXELS = 32_000
+# numpy releases the GIL. One pool for the process: requests at the same time share it, instead of each using every processor
+THREADS = min(4, os.cpu_count() or 1)
+
+
+@lru_cache(maxsize=1)
+def _pool():
+  # at the first use: threads don't survive uWSGI's fork
+  return ThreadPoolExecutor(THREADS, thread_name_prefix='image-diff')
+
+
+def is_gray(image):
+  return image.ndim == 2 or image.shape[2] < 3
+
+
+def gray_difference(band_1, band_2, scale_1, scale_2):
+  """|band_1 - band_2| of images with one channel, as float32 0-255"""
+  band_1, band_2 = (band if band.ndim == 2 else band[:, :, 0] for band in (band_1, band_2))
+  if band_1.dtype == band_2.dtype == np.uint8:
+    return np.subtract(np.maximum(band_1, band_2), np.minimum(band_1, band_2)).astype(np.float32)
+  band_1, band_2 = (band.astype(np.float32) for band in (band_1, band_2))
+  if scale_1 != 1:
+    band_1 *= np.float32(scale_1)
+  if scale_2 != 1:
+    band_2 *= np.float32(scale_2)
+  band_1 -= band_2
+  return np.abs(band_1, out=band_1)
+
+
+def largest_yiq_squared(image_1, image_2, factor, scale_1, scale_2):
+  """The largest yiq_squared of the pixels of each cell of the grid"""
+  height, width = image_1.shape[:2]
+  # memory-mapped arrays are slower to slice than plain ones (nothing is read here)
+  image_1, image_2 = np.asarray(image_1), np.asarray(image_2)
+  # gray images: the distance grows with |difference|, we only compute it for the largest of each cell
+  gray = is_gray(image_1) and is_gray(image_2)
+  bytes_only = image_1.dtype == image_2.dtype == np.uint8 and image_1.shape == image_2.shape
+  chunk = max(1, CHUNK_PIXELS // width)
+  if chunk > factor:
+    chunk -= chunk % factor
+
+  def load(band, channel, scale, out):
+    """A channel of the band in `out`, 0-255: like as_rgb"""
+    out[:] = band if band.ndim == 2 else band[:, :, 0 if is_gray(band) else channel]
+    if scale != 1:
+      out *= np.float32(scale)
+
+  def cells(rows):
+    buffers = None if gray else np.empty((6, chunk, width), dtype=np.float32)
+    signed = np.empty((chunk, *image_1.shape[1:]), dtype=np.int16) if bytes_only and not gray else None
+
+    def largest(start, stop):
+      """The largest of each column of the rows, for each `factor` of them"""
+      band_1, band_2 = image_1[start:stop], image_2[start:stop]
+      nb_cells = -(-(stop - start) // factor)
+      if bytes_only and np.array_equal(band_1, band_2):
+        return np.zeros((nb_cells, width), dtype=np.float32)
+      if buffers is None:
+        values = gray_difference(band_1, band_2, scale_1, scale_2)
+      else:
+        planes = buffers[:, :stop - start]
+        if signed is not None:
+          # 8-bit images, the most common: one conversion instead of two
+          difference = np.subtract(band_1, band_2, out=signed[:stop - start], dtype=np.int16)
+          for channel in range(3):
+            planes[channel] = difference[:, :, channel]
+        else:
+          for channel in range(3):
+            load(band_1, channel, scale_1, planes[channel])
+            load(band_2, channel, scale_2, planes[3])
+            planes[channel] -= planes[3]
+        values = _yiq_squared(planes[:3], *planes[3:])
+      if nb_cells == 1:
+        return values.max(axis=0)[None]
+      if factor == 1:
+        return values.copy()
+      whole = (stop - start) // factor
+      columns = values[:whole * factor].reshape(whole, factor, width).max(axis=1)
+      return columns if whole == nb_cells else np.concatenate([columns, values[whole * factor:].max(axis=0)[None]])
+
+    start, stop = rows
+    if chunk >= factor:
+      columns = np.concatenate([largest(y, min(stop, y + chunk)) for y in range(start, stop, chunk)])
+    else:
+      columns = np.stack([
+        np.concatenate([largest(y, min(stop, top + factor, y + chunk)) for y in range(top, min(stop, top + factor), chunk)]).max(axis=0)
+        for top in range(start, stop, factor)
+      ])
+    if factor == 1:
+      return columns
+    return np.pad(columns, ((0, 0), (0, -width % factor))).reshape(len(columns), -1, factor).max(axis=2)
+
+  bands = list(_bands(height, width, factor))
+  found = np.concatenate(list(_pool().map(cells, bands)) if len(bands) > 1 else [cells(band) for band in bands])
+  return yiq_squared(np.repeat(found[:, :, None], 3, axis=2)) if gray else found
 
 
 def reduced(image, factor, scale):
   """The image as RGB 0-255, averaged down by factor"""
   height, width = image.shape[:2]
-  bands = []
-  for start, stop in _bands(height, width, factor):
-    # averaged as they are, without a float copy of the band
-    bands.append(block_reduce(np.asarray(image[start:stop]), factor, np.mean))
-  return as_rgb(np.concatenate(bands), scale)
+  image = np.asarray(image)
+  # averaged as they are, without a float copy of the band
+  bands = _pool().map(lambda rows: block_reduce(image[rows[0]:rows[1]], factor, np.mean), _bands(height, width, factor))
+  return as_rgb(np.concatenate(list(bands)), scale)
 
 
 def difference_map(image_1, image_2, method):
@@ -138,13 +252,9 @@ def difference_map(image_1, image_2, method):
     raise ValueError(f"Unknown method {method}, use one of {', '.join(METHODS)}")
   factor = grid_factor(image_1.shape)
   scale_1, scale_2 = value_scale(image_1), value_scale(image_2)
-  height, width = image_1.shape[:2]
   if method == 'yiq':
     # the square root and the scale after the largest of each cell: the same, with fewer pixels
-    squared = np.concatenate([
-      block_reduce(yiq_squared(rgb_difference(image_1[start:stop], image_2[start:stop], scale_1, scale_2)), factor, np.max)
-      for start, stop in _bands(height, width, factor)
-    ])
+    squared = largest_yiq_squared(image_1, image_2, factor, scale_1, scale_2)
     return np.sqrt(squared / np.float32(YIQ_MAX)), factor
   small_1 = reduced(image_1, factor, scale_1)
   small_2 = reduced(image_2, factor, scale_2)
@@ -152,11 +262,16 @@ def difference_map(image_1, image_2, method):
     # neighborhoods of 7x7 cells
     if min(small_1.shape[:2]) < 7:
       return np.zeros(small_1.shape[:2], dtype=np.float32), factor
+    if is_gray(image_1) and is_gray(image_2):
+      # the same channel 3 times
+      small_1, small_2 = small_1[:, :, :1], small_2[:, :, :1]
     _, ssim = structural_similarity(small_1, small_2, data_range=255, channel_axis=2, full=True)
     return (1 - ssim.min(axis=2)).astype(np.float32), factor
-  lab_1 = skimage.color.rgb2lab(np.clip(small_1 / 255, 0, 1))
-  lab_2 = skimage.color.rgb2lab(np.clip(small_2 / 255, 0, 1))
-  return skimage.color.deltaE_ciede2000(lab_1, lab_2).astype(np.float32), factor
+
+  def delta_e(start):
+    lab_1, lab_2 = (skimage.color.rgb2lab(np.clip(small[start:start + 128] / 255, 0, 1)) for small in (small_1, small_2))
+    return skimage.color.deltaE_ciede2000(lab_1, lab_2).astype(np.float32)
+  return np.concatenate(list(_pool().map(delta_e, range(0, len(small_1), 128)))), factor
 
 
 def find_regions(delta, factor, shape, count=20, min_size=None, max_size=None):

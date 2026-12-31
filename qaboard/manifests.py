@@ -31,6 +31,7 @@ from pathlib import Path
 from fnmatch import fnmatch
 from typing import Any, Callable, NamedTuple
 
+from .file_stats import stat_many
 from .images import clean_extension
 from .site_config import ignores_site, site_entry_points
 
@@ -186,30 +187,61 @@ def _file_info(path: Path, compute_hashes=True) -> dict[str, Any]:
 TEMPORARY_MANIFEST = '.manifest.outputs.json.'
 
 
-def outputs_manifest(output_directory: Path, config=None, compute_hashes=True) -> dict:
+def _output_files(output_directory: Path, config=None) -> dict[str, Path]:
+  """{path in the folder: path} of a run's files, those its manifest lists. Lists each folder once, without a stat per file"""
   from . import left_out
   # the server won't have them
   not_sent = left_out.paths(output_directory)
-  def should_be_in_manifest(path):
-    # avoid logs with timestamps and temporary NFS files
-    # nor which attempt of the run is the latest (qaboard/attempts.py): it's not an output
-    illegal_file = path.name in ('log.txt', 'latest_attempt.txt') or path.name.startswith(('.nfs00000', TEMPORARY_MANIFEST))
-    # what qa saves about the run, e.g. its local changes (qaboard/local_changes.py): not outputs, not compared
-    illegal_file = illegal_file or path.relative_to(output_directory).parts[0] == '.qaboard'
-    illegal_file = illegal_file or path.relative_to(output_directory).as_posix() in not_sent
-    illegal_file = illegal_file or any(site.leaves_out(path, config or {}) for site in site_manifests() if site.leaves_out)
-    return path.is_file() and not illegal_file
+  leaves_out = [site.leaves_out for site in site_manifests() if site.leaves_out]
+  files = {}
+  folders = [(str(output_directory), '')]
+  while folders:
+    folder, prefix = folders.pop()
+    try:
+      with os.scandir(folder) as entries:
+        listed = list(entries)
+    except OSError:
+      continue
+    for entry in listed:
+      relative = f"{prefix}{entry.name}"
+      # links to folders aren't followed
+      if entry.is_dir(follow_symlinks=False):
+        # what qa saves about the run, e.g. its local changes (qaboard/local_changes.py): not outputs, not compared
+        if relative != '.qaboard':
+          folders.append((entry.path, f"{relative}/"))
+        continue
+      # avoid logs with timestamps and temporary NFS files
+      # nor which attempt of the run is the latest (qaboard/attempts.py): it's not an output
+      if entry.name in ('log.txt', 'latest_attempt.txt') or entry.name.startswith(('.nfs00000', TEMPORARY_MANIFEST)):
+        continue
+      if relative in not_sent or relative == '.qaboard':
+        continue
+      path = output_directory / relative
+      if any(site_leaves_out(path, config or {}) for site_leaves_out in leaves_out):
+        continue
+      try:
+        if entry.is_file():
+          files[relative] = path
+      except OSError:
+        pass
+  return files
 
-  return {
-    path.relative_to(output_directory).as_posix(): file_info(path, config=config, compute_hashes=compute_hashes)
-    for path in output_directory.rglob('*')
-    if should_be_in_manifest(path)
-  }
+
+def outputs_manifest(output_directory: Path, config=None, compute_hashes=True) -> dict:
+  files = _output_files(output_directory, config)
+  if not compute_hashes:
+    return {name: {"st_size": stat.st_size} for name, stat in _stats(files).items()}
+  return {name: file_info(path, config=config) for name, path in files.items()}
 
 
-def _hashes_still_valid(output_directory: Path, manifest: dict, config=None) -> dict:
+def _stats(files: dict[str, Path]) -> dict[str, os.stat_result]:
+  """Those of the files that are still there"""
+  return {name: stat for name, stat in zip(files, stat_many(files.values())) if stat is not None}
+
+
+def _hashes_still_valid(output_directory: Path, stats: dict[str, os.stat_result], config=None) -> dict:
   """
-  What the manifest saved earlier says about the files that have a hash there and didn't change since. Hashing them
+  `stats`: the run's files now. What the manifest saved earlier says about the files that have a hash there and didn't change since. Hashing them
   again could take minutes, and dropping their hashes would make the run impossible to compare.
   """
   manifest_path = output_directory / 'manifest.outputs.json'
@@ -221,20 +253,16 @@ def _hashes_still_valid(output_directory: Path, manifest: dict, config=None) -> 
   if not isinstance(saved, dict):
     return {}
 
-  def is_unchanged(name: str, info: dict) -> bool:
+  def is_unchanged(name: str, stat: os.stat_result) -> bool:
     before = saved.get(name)
     if not isinstance(before, dict) or not (before.get('md5') or before.get('md5_data')):
       return False
-    path = output_directory / name
-    size, size_before = info['st_size'], before.get('st_size')
+    size, size_before = stat.st_size, before.get('st_size')
     # the size saved for plain text is with normalized line endings: see file_info()
-    if size != size_before and not (isinstance(size_before, int) and size_before < size and is_plaintext(path, config=config)):
+    if size != size_before and not (isinstance(size_before, int) and size_before < size and is_plaintext(output_directory / name, config=config)):
       return False
-    try:
-      return path.stat().st_mtime_ns <= saved_at
-    except OSError:
-      return False
-  return {name: saved[name] for name, info in manifest.items() if is_unchanged(name, info)}
+    return stat.st_mtime_ns <= saved_at
+  return {name: saved[name] for name, stat in stats.items() if is_unchanged(name, stat)}
 
 
 def save_outputs_manifest(output_directory: Path, config=None, compute_hashes=True) -> dict:
@@ -242,9 +270,12 @@ def save_outputs_manifest(output_directory: Path, config=None, compute_hashes=Tr
   Save a manifest of all the files from the directory. It helps QA-Board list them quickly.
   Without `compute_hashes`, files keep the hash of the manifest saved earlier if they didn't change since.
   """
-  manifest = outputs_manifest(output_directory, config, compute_hashes)
-  if not compute_hashes:
-    manifest.update(_hashes_still_valid(output_directory, manifest, config))
+  if compute_hashes:
+    manifest = outputs_manifest(output_directory, config)
+  else:
+    stats = _stats(_output_files(output_directory, config))
+    manifest = {name: {"st_size": stat.st_size} for name, stat in stats.items()}
+    manifest.update(_hashes_still_valid(output_directory, stats, config))
   if not output_directory.exists():
      output_directory.mkdir(parents=True, exist_ok=True)
   path = output_directory / 'manifest.outputs.json'

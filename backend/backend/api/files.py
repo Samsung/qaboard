@@ -28,7 +28,7 @@ from backend.flask_app import app
 from backend.database import db_session
 from ..models import Project, Output, User
 from ..config import files_unix_permissions_roots
-from ..files import normalize, path_from_url, path_from_nginx, is_image_server_url, image_server_path, is_readable, not_readable, longest_prefix, folder_for, folder_and_parents, list_directory, unix_account, unix_can_read, USER_PLACEHOLDER
+from ..files import normalize, path_from_url, path_from_nginx, is_image_server_url, image_server_path, is_readable, not_readable, longest_prefix, FolderIndex, folder_and_parents, list_directory, unix_account, unix_can_read, USER_PLACEHOLDER
 from .auth import get_current_user, restrictions, matches_rules, is_authorized_user
 from ..access import authorize, current_actor, effective_visibility, regained, groups_hint, hides_projects
 from ..settings import setting
@@ -54,7 +54,7 @@ def invalidate_project_dirs():
 def project_dirs() -> dict:
   """
   {folder: {project ids}} for the outputs and artifacts of every project.
-  Storage settings often have a folder per user (e.g. /algo/outputs/{user}): those folders keep {user}, see folder_for.
+  Storage settings often have a folder per user (e.g. /algo/outputs/{user}): those folders keep {user}, see FolderIndex.
   Sub-projects share the storage of their git repository: a folder lists all the projects stored there.
   """
   if not shared_folders():
@@ -77,6 +77,20 @@ def project_dirs() -> dict:
   return dirs
 
 
+_dirs_index: tuple = (None, FolderIndex({}))
+
+
+def project_dirs_index() -> FolderIndex:
+  """project_dirs(), to find a path's folder without going through every project's"""
+  global _dirs_index
+  dirs = project_dirs()
+  known, index = _dirs_index
+  if known is not dirs:
+    index = FolderIndex(dirs)
+    _dirs_index = (dirs, index)
+  return index
+
+
 def file_restriction(path: str):
   """
   What decides who can read a path: ("paths", description, rules) from QABOARD_LOGIN_RESTRICTED_YAML,
@@ -92,11 +106,9 @@ def file_restriction(path: str):
   if uploaded:
     folder, project_id = uploaded
     rules.setdefault(folder, ("projects", f"the project {project_id}", {project_id}))
-  else:
-    for pattern, project_ids in project_dirs().items():
-      folder = folder_for(pattern, path)
-      if folder:
-        rules.setdefault(folder, ("projects", f"the project {sorted(project_ids)[0]}", project_ids))
+  elif found := project_dirs_index().find(path):
+    folder, project_ids = found
+    rules.setdefault(folder, ("projects", f"the project {sorted(project_ids)[0]}", project_ids))
   restriction = longest_prefix(path, rules)
   if restriction is None or not restriction[2]:
     return None

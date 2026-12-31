@@ -90,6 +90,7 @@ import json
 import time
 import errno
 import shutil
+import stat
 import fnmatch
 from backend import clock
 from pathlib import Path
@@ -99,12 +100,13 @@ from typing import ClassVar, Iterable, Optional, Protocol
 
 from requests.utils import quote
 from flask import request, jsonify, g
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import defer, selectinload
 
 
 from qaboard.compat import linux_to_windows, mapped_to_linux, is_windows_path, pasted_path, windows_roots
 from qaboard.conventions import Reason
 from qaboard.export_names import FIELDS, ExportNameError, file_name, input_fields, parse_template, render, split_extension
+from qaboard.file_stats import in_threads, stat_many, stat_of
 from qaboard.metrics import is_number
 from backend.flask_app import app
 from backend.database import db_session
@@ -118,7 +120,7 @@ from backend.accounts import groups_known
 from backend.inputs.collections import CollectionError
 from backend.export_destinations import refused_offer
 from ..models import Batch, Output
-from ..public_ids import parse_ref, id_of, ref_of
+from ..public_ids import parse_ref, ids_of, ref_of
 from .. import integer_ids
 from ..config import qaboard_url
 from .auth import login_required, require_project_access
@@ -271,6 +273,12 @@ def check_regions(regions, index):
   return checked
 
 
+def path_in(folder, path) -> str:
+  """The path of a file in one of the folders above it, with "/": path.relative_to(folder).as_posix(), 20 times faster"""
+  text, prefix = str(path), f"{folder}/"
+  return text[len(prefix):] if text.startswith(prefix) else path.relative_to(folder).as_posix()
+
+
 def region_key(region):
   """What makes crops different: the same crop under several names isn't a collision"""
   if region is None:
@@ -286,23 +294,65 @@ class InBucket:
   size: int
 
 
-def list_files(output, pattern):
+def glob_files(folder, pattern):
+  """{path: is it a folder} of what matches the pattern. Without broken links. Raises OSError, ValueError"""
+  matches = list(folder.glob(pattern))
+  by_parent = defaultdict(list)
+  for path in matches:
+    by_parent[os.path.dirname(str(path))].append(path)
+  found = {}
+  for parent, paths in by_parent.items():
+    entries = {}
+    if len(paths) > 1:
+      # listing their folder says what they are: on network filesystems, a stat per file is the time exports take
+      try:
+        with os.scandir(parent) as listed:
+          entries = {entry.name: entry for entry in listed if not entry.is_symlink()}
+      except OSError:
+        pass
+    for path in paths:
+      if (entry := entries.get(path.name)) is not None:
+        found[path] = entry.is_dir(follow_symlinks=False)
+      elif (info := stat_of(path)) is not None:
+        found[path] = stat.S_ISDIR(info.st_mode)
+  # in the order of the matches
+  return {path: found[path] for path in matches if path in found}
+
+
+def existing_names(folder, names):
+  """Which of these paths in a folder there is something at, also broken links. Lists their folders, once each"""
+  by_parent = defaultdict(list)
+  for name in names:
+    by_parent[os.path.dirname(name)].append(name)
+  existing = set()
+  for parent, inside in by_parent.items():
+    if len(inside) > 1:
+      try:
+        there = set(os.listdir(os.path.join(folder, parent)))
+      except (FileNotFoundError, NotADirectoryError):
+        continue
+      except OSError:
+        pass # we may see its files without being allowed to list them
+      else:
+        existing.update(name for name in inside if os.path.basename(name) in there)
+        continue
+    existing.update(name for name in inside if os.path.lexists(os.path.join(folder, name)))
+  return existing
+
+
+def list_files(output, pattern, found=None):
   """
   The run's files matching the pattern, and the folders it matches that are exported whole: [(folder, [files in it])].
   A folder is exported whole if the pattern matches none of its files (else those files are exported), and isn't in
   another folder exported whole.
   Runs with a bucket: the files there too, at their path in the run's folder (the server's copy first when both have
   one). Returns (files, folders, in_bucket: {path: InBucket} for the files only the bucket has, note: why some aren't).
+  `found`: glob_files of its folder, when it was read already.
   """
   if output.deleted:
     return [], [], {}, None
   output_dir = output.output_dir
-  found = {}  # path: is a folder
-  for path in output_dir.glob(pattern):
-    if path.is_dir():
-      found[path] = True
-    elif path.exists():
-      found[path] = False
+  found = glob_files(output_dir, pattern) if found is None else found
   objects, matched, note = list_bucket(output, pattern)
   in_bucket = {}
   for relative, is_folder in matched:
@@ -311,11 +361,22 @@ def list_files(output, pattern):
       found[path] = is_folder
       if not is_folder:
         in_bucket[path] = objects[relative]
-  files = sorted(path for path, is_folder in found.items() if not is_folder)
-  dirs = sorted(path for path, is_folder in found.items() if is_folder)
+  # in the order of their folders, like paths are, but without comparing them as paths: runs have thousands of files
+  def by_folder(path):
+    return str(path).split('/')
+  files = sorted((path for path, is_folder in found.items() if not is_folder), key=by_folder)
+  dirs = sorted((path for path, is_folder in found.items() if is_folder), key=by_folder)
+  # the folders with a file that matches
+  with_files: set[str] = set()
+  for path in files if dirs else ():
+    parent = os.path.dirname(str(path))
+    while parent not in with_files:
+      with_files.add(parent)
+      parent = os.path.dirname(parent)
   folders = []
   for folder in dirs:
-    if any(f.is_relative_to(folder) for f in files) or any(folder.is_relative_to(other) for other, _ in folders):
+    # what's in an exported folder comes right after it
+    if str(folder) in with_files or (folders and str(folder).startswith(f"{folders[-1][0]}/")):
       continue
     inner = folder_files(folder) if folder.is_dir() else []
     if objects:
@@ -340,10 +401,16 @@ def walk_order(parts):
 
 def folder_files(folder):
   """The files in a folder and its subfolders, sorted. Links to folders aren't followed: they may be anywhere"""
-  found = []
-  for root, dirs, names in os.walk(folder):
-    dirs.sort()
-    found.extend(Path(root) / name for name in sorted(names) if os.path.exists(Path(root) / name))
+  try:
+    with os.scandir(folder) as listed:
+      entries = sorted(listed, key=lambda entry: entry.name)
+  except OSError:
+    return []
+  # neither links to folders, nor broken links. Only links need a stat
+  found = [folder / entry.name for entry in entries if not entry.is_dir() and (not entry.is_symlink() or os.path.exists(entry.path))]
+  for entry in entries:
+    if entry.is_dir(follow_symlinks=False):
+      found.extend(folder_files(folder / entry.name))
   return found
 
 
@@ -425,14 +492,24 @@ def list_bucket(output, pattern):
   return objects, matched, note
 
 
+def _glob_files_or_error(folder, pattern):
+  try:
+    return glob_files(folder, pattern)
+  except (OSError, ValueError) as e:
+    return e
+
+
 def list_runs(items, pattern, listing):
   """Lists each run's files once, in `listing`: {run id: (files, folders, error, in_bucket)}, see list_files"""
-  for item in items:
-    output = item.output
-    if output.id in listing:
-      continue
+  outputs = list({item.output.id: item.output for item in items if item.output.id not in listing}.values())
+  # several folders at a time when the storage is slow. Threads only read files: not the database, nor the request
+  folders_of_runs = [None if output.deleted else output.output_dir for output in outputs]
+  globbed = in_threads(lambda folder: folder and _glob_files_or_error(folder, pattern), folders_of_runs, timed=8, slow_s=5e-3)
+  for output, found in zip(outputs, globbed):
     try:
-      files, folders, in_bucket, note = list_files(output, pattern)
+      if isinstance(found, Exception):
+        raise found
+      files, folders, in_bucket, note = list_files(output, pattern, found)
       listing[output.id] = (files, folders, note, in_bucket)
     except (OSError, ValueError) as e:
       listing[output.id] = ([], [], f"Could not list the files of run {ref_of(output)}: {e}", {})
@@ -511,7 +588,7 @@ def name_files(items, listing, template, separator, export_dir, folder, windows,
     fields = {**default_fields(output), **item.fields}
     # the folders matched, with their files: only whole files, crops are of the images matched
     for path, inner in (run_folders if folders and whole_files else []):
-      rel = path.relative_to(output_dir).as_posix()
+      rel = path_in(output_dir, path)
       try:
         name = folder_export_name(template, {**fields, 'region': ''}, rel, separator, windows, with_file=with_file)
       except ExportNameError as e:
@@ -519,19 +596,19 @@ def name_files(items, listing, template, separator, export_dir, folder, windows,
         name_errors += 1
         continue
       for source in inner:
-        to = f"{name}/{inner_path(source.relative_to(path).as_posix(), windows)}"
+        to = f"{name}/{inner_path(path_in(path, source), windows)}"
         key = (str(source), None, to)
         if key in seen:
           continue
         seen.add(key)
         exported_folders.add((str(path), name))
         in_folders += 1
-        files.append({"to": to, "source": source, "file": source.relative_to(output_dir).as_posix(), "item": index, "region": None,
+        files.append({"to": to, "source": source, "file": path_in(output_dir, source), "item": index, "region": None,
                       "folder": {"to": name, "file": rel}, "bucket": in_bucket.get(source)})
     for path in run_files:
-      rel = path.relative_to(output_dir).as_posix()
+      rel = path_in(output_dir, path)
       regions = [r for r in item.regions if r['file'] is None or r['file'] == rel]
-      croppable = path.suffix.lower() in CROPPABLE
+      croppable = os.path.splitext(rel)[1].lower() in CROPPABLE
       if regions and not croppable:
         not_croppable[str(path)] = rel
       entries = [(template, None)] if whole_files else []
@@ -552,9 +629,10 @@ def name_files(items, listing, template, separator, export_dir, folder, windows,
   by_name = defaultdict(list)
   for f in files:
     by_name[f['to'].lower() if windows else f['to']].append(f)
-  collisions = [same for same in by_name.values() if len({(str(f['source']), region_key(f['region'])) for f in same}) > 1]
+  collisions = [same for same in by_name.values() if len(same) > 1 and len({(str(f['source']), region_key(f['region'])) for f in same}) > 1]
+  there = existing_names(export_dir, [f['to'] for f in files]) if export_dir is not None else ()
   for f in files:
-    f['exists'] = export_dir is not None and os.path.lexists(export_dir / f['to'])
+    f['exists'] = f['to'] in there
   existing = [f for f in files if f['exists']]
   too_long = []
   if windows and folder is not None:
@@ -584,18 +662,9 @@ def name_files(items, listing, template, separator, export_dir, folder, windows,
 
 def plan_bytes(plan):
   """About what the plan's files weigh: its whole files, on the server or as their bucket listed them. Not crops"""
-  total = 0
-  for f in plan['files']:
-    if f['region']:
-      continue
-    if f.get('bucket'):
-      total += f['bucket'].size
-      continue
-    try:
-      total += os.stat(f['source']).st_size
-    except OSError:
-      pass
-  return total
+  whole = [f for f in plan['files'] if not f['region']]
+  stats = stat_many(f['source'] for f in whole if not f.get('bucket'))
+  return sum(f['bucket'].size for f in whole if f.get('bucket')) + sum(info.st_size for info in stats if info is not None)
 
 
 def check_sendable(path):
@@ -1399,23 +1468,27 @@ def mapping_texts(exported, items, details, paths=True):
   """
   runs = {}
   rows = []
+  described = {}  # by item: its fields, its run's name
   for f in exported:
     item = items[f['item']]
     output = item.output
-    fields = {**default_fields(output), **item.fields}
-    runs[str(integer_ids.name_of(output))] = {
-      "project": output.batch.ci_commit.project_id,
-      "commit": output.batch.ci_commit.hexsha,
-      "batch": output.batch.label,
-      "input": str(output.test_input.path),
-      "database": str(output.test_input.database),
-      "platform": output.platform,
-      "configurations": output.configurations,
-      "extra_parameters": output.extra_parameters,
-      **({"folder": str(output.output_dir)} if paths else {}),
-    }
+    if f['item'] not in described:
+      described[f['item']] = {**default_fields(output), **item.fields}, integer_ids.name_of(output)
+    fields, name = described[f['item']]
+    if str(name) not in runs:
+      runs[str(name)] = {
+        "project": output.batch.ci_commit.project_id,
+        "commit": output.batch.ci_commit.hexsha,
+        "batch": output.batch.label,
+        "input": str(output.test_input.path),
+        "database": str(output.test_input.database),
+        "platform": output.platform,
+        "configurations": output.configurations,
+        "extra_parameters": output.extra_parameters,
+        **({"folder": str(output.output_dir)} if paths else {}),
+      }
     rows.append({"name": f['to'], "side": item.side, "side_label": fields.get('side', ''), "input": str(output.test_input.path),
-                 "settings": fields.get('settings', ''), "file": f['file'], "run": integer_ids.name_of(output), "source": str(f['source']) if paths else f['file'],
+                 "settings": fields.get('settings', ''), "file": f['file'], "run": name, "source": str(f['source']) if paths else f['file'],
                  "region": f['region']['name'] if f['region'] else '', "crop": f.get('crop') or '',
                  "exported_as": exported_as(f, details.get('type')), "storage": "bucket" if f.get('bucket') else "server"})
   text = io.StringIO()
@@ -1775,7 +1848,7 @@ def read_request(body, destination='folder'):
   if not isinstance(runs, list) or not runs or not all(isinstance(r, dict) and parse_ref(r.get('id')) is not None for r in runs):
     return None, (jsonify({"error": "Which runs? `runs`: [{id, side, fields, regions}]"}), 400)
   # runs named by their public id or their integer id (backend/public_ids.py)
-  found = {str(r['id']): id_of(Output, r['id']) for r in runs}
+  found = ids_of(Output, {str(r['id']) for r in runs})
   if unknown := [ref for ref, id in found.items() if id is None]:
     return None, (jsonify({"error": f"Unknown runs: {', '.join(unknown[:10])}"}), 404)
   runs = [{**r, 'id': found[str(r['id'])]} for r in runs]
@@ -1786,7 +1859,8 @@ def read_request(body, destination='folder'):
     return None, forbidden
   ids = sorted({id for id in found.values() if id is not None})
   outputs = {o.id: o for o in (Output.query
-    .options(joinedload(Output.batch).joinedload(Batch.ci_commit))
+    # apart from the runs: joined, each run would come with its batch's and its commit's data again. Metrics aren't exported
+    .options(selectinload(Output.batch).joinedload(Batch.ci_commit), defer(Output.metrics))
     .filter(Output.id.in_(ids))
     .all())}
   if missing := [i for i in ids if i not in outputs]:

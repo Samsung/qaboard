@@ -29,7 +29,8 @@ import os
 import re
 import time
 from pathlib import Path, PurePosixPath
-from typing import Optional
+from stat import S_ISREG
+from typing import Callable, Optional
 
 from flask import request, jsonify, g
 from sqlalchemy.orm.attributes import flag_modified
@@ -42,13 +43,14 @@ from ..actor import batch_token_refused
 from ..commit_ids import id_filter
 from ..git_refs import on_branch
 from ..models import CiCommit
-from ..artifacts import CONFIG_NAMES, UPLOADED_ARTIFACTS, ARTIFACTS_SENT_BY, manifests, read_manifest, saved_files
+from ..artifacts import CONFIG_NAMES, UPLOADED_ARTIFACTS, ARTIFACTS_SENT_BY, manifests, normalize, read_manifest, saved_files
 from .. import sender_trust
 from .. import buckets, locations, quotas, uploads, tokens
 from ..uploads import FULL_COMMIT_ID
 from qaboard.api import dir_to_url
 from qaboard.commit_artifacts import bundle_hash, listed_hash, sha256_of
 from qaboard.conventions import Reason
+from qaboard.file_stats import stat_many
 
 logger = logging.getLogger(__name__)
 
@@ -78,19 +80,22 @@ def uploaded_files(ci_commit, in_bucket: Optional[dict] = None) -> dict:
     manifest_mtime = manifest.stat().st_mtime_ns
     # the manifest itself too (hashed here: it doesn't list itself), so that the copy is the folder the server has
     listed = {**listed, manifest.relative_to(root).as_posix(): None}
+    candidates = []
     for path, info in listed.items():
-      relative = os.path.normpath(str(path))
+      relative = normalize(path)
       if relative.startswith(('/', '..')) or relative == '.' or relative in files:
         continue
-      file = root / relative
-      info = info if isinstance(info, dict) else {}
-      posix = Path(relative).as_posix()
-      if not file.is_file() or file.is_symlink() or is_stale_server_copy(file, info, in_bucket.get(posix) if in_bucket else None):
+      candidates.append((relative, root / relative, info if isinstance(info, dict) else {}))
+    # once per file: storages can be slow
+    stats = stat_many((file for _, file, _ in candidates), follow_symlinks=False)
+    for (posix, file, info), stat in zip(candidates, stats):
+      if posix in files:
+        continue
+      if stat is None or not S_ISREG(stat.st_mode) or is_stale_server_copy(stat.st_size, info, in_bucket.get(posix) if in_bucket else None):
         sha256 = info.get('sha256')
         if in_bucket and posix in in_bucket and isinstance(sha256, str) and re.fullmatch(r'[0-9a-f]{64}', sha256):
           files[posix] = {"sha256": sha256, "size": in_bucket[posix], "executable": info.get('executable') is True, "bucket": True}
         continue
-      stat = file.stat()
       sha256 = info.get('sha256')
       # The SHA-256 `qa save-artifacts` listed, unless the file changed since the manifest was written: sent again
       # with another group, or by a save that failed before its manifest. Else, or restored by the server, we hash it.
@@ -98,7 +103,7 @@ def uploaded_files(ci_commit, in_bucket: Optional[dict] = None) -> dict:
         sha256 = sha256_of(file)
       # the mode the client said, else the file's here (artifacts the server restored from the source code)
       executable = info['executable'] if isinstance(info.get('executable'), bool) else bool(stat.st_mode & 0o111)
-      files[Path(relative).as_posix()] = {"sha256": sha256, "size": stat.st_size, "executable": executable}
+      files[posix] = {"sha256": sha256, "size": stat.st_size, "executable": executable}
   return dict(sorted(files.items()))
 
 
@@ -157,35 +162,42 @@ def _matches(path: str, pattern: str) -> bool:
   return len(parts) == len(pattern_parts) and all(fnmatch.fnmatchcase(part, p) for part, p in zip(parts, pattern_parts))
 
 
-def server_keeps(ci_commit, path: str) -> bool:
+def server_keeps(ci_commit) -> Callable[[str], bool]:
   """
-  Whether one of the commit's artifacts stays on the server whatever its bucket: what the server reads itself. Its
-  manifests (what the commit has), every qaboard.yaml (the projects' settings: artifacts.artifacts_status), the batch
+  A function that says whether one of the commit's artifacts (its path) stays on the server whatever its bucket: what
+  the server reads itself. Its manifests (what the commit has), every qaboard.yaml (the projects' settings: artifacts.artifacts_status), the batch
   files of `inputs.batches` and the entrypoint (the tests of a batch, Run Tests: api/tuning.py), found like
   api/tuning.py finds them, from the commit's qaboard.yaml. The rest, code and binaries, only batches read: they fetch it.
   """
-  path = PurePosixPath(path).as_posix()
-  parts = path.split('/')
-  if parts[-1] in CONFIG_NAMES or (len(parts) >= 2 and parts[-2] == 'manifests' and parts[-1].endswith('.json')):
-    return True
   from .tuning import commit_qaboard_config, commit_interpolation_vars
   from qaboard.conventions import location_from_spec
   config = commit_qaboard_config(ci_commit) or {}
   inputs = value if isinstance(value := config.get('inputs'), dict) else {}
   specs = inputs.get('groups', inputs.get('batches')) or []
   specs = specs if isinstance(specs, (list, tuple)) else [specs]
+  kept, patterns = set(), []
   for spec in specs:
     try:
       location = os.path.normpath(str(location_from_spec(spec, commit_interpolation_vars(ci_commit.project))))
     except Exception:
       continue
-    if location == path or ('*' in location or '?' in location or '[' in location) and _matches(path, location):
-      return True
+    kept.add(location)
+    if '*' in location or '?' in location or '[' in location:
+      patterns.append(location)
   entrypoint = (config.get('project') or {}).get('entrypoint') if isinstance(config.get('project'), dict) else None
-  return bool(entrypoint) and os.path.normpath(str(entrypoint)) == path
+  if entrypoint:
+    kept.add(os.path.normpath(str(entrypoint)))
+
+  def keeps(path: str) -> bool:
+    path = PurePosixPath(path).as_posix()
+    parts = path.split('/')
+    if parts[-1] in CONFIG_NAMES or (len(parts) >= 2 and parts[-2] == 'manifests' and parts[-1].endswith('.json')):
+      return True
+    return path in kept or any(_matches(path, pattern) for pattern in patterns)
+  return keeps
 
 
-def is_stale_server_copy(file: Path, info: dict, bucket_size: Optional[int]) -> bool:
+def is_stale_server_copy(server_size: int, info: dict, bucket_size: Optional[int]) -> bool:
   """
   Whether the server's copy of a file is older than the bucket's, as the manifest says: the bucket has the size the
   manifest lists and the server's copy doesn't. Without a size to tell, the server's copy is the one read, as before
@@ -193,10 +205,7 @@ def is_stale_server_copy(file: Path, info: dict, bucket_size: Optional[int]) -> 
   size = info.get('st_size')
   if bucket_size is None or not isinstance(size, int) or bucket_size != size:
     return False
-  try:
-    return file.stat().st_size != size
-  except OSError:
-    return False
+  return server_size != size
 
 
 def remove_stale_server_copies(ci_commit, root: Path, manifest_path: Path) -> int:
@@ -216,6 +225,7 @@ def remove_stale_server_copies(ci_commit, root: Path, manifest_path: Path) -> in
     logger.warning("Could not check the server's copies of the artifacts of %s: %s", ci_commit, buckets.describe(e))
     return 0
   removed = 0
+  keeps = server_keeps(ci_commit)
   for path, info in (listed or {}).items():
     relative = os.path.normpath(str(path))
     info = info if isinstance(info, dict) else {}
@@ -223,7 +233,7 @@ def remove_stale_server_copies(ci_commit, root: Path, manifest_path: Path) -> in
       continue
     posix = Path(relative).as_posix()
     file = root / relative
-    if in_bucket.get(posix) != info['st_size'] or server_keeps(ci_commit, posix) or not file.is_file() or file.is_symlink():
+    if in_bucket.get(posix) != info['st_size'] or keeps(posix) or not file.is_file() or file.is_symlink():
       continue
     try:
       # a copy of the same size may still be the current one (sent to the server since): its SHA-256 says
@@ -335,6 +345,7 @@ def plan_commit_artifacts(commit_id):
   if not isinstance(files, list) or len(files) > buckets.MAX_PLANNED_FILES:
     return jsonify({"error": f"`files` is a list of at most {buckets.MAX_PLANNED_FILES} {{path, size, sha256}}."}), 400
   planned, refused_files, total = {}, {}, 0
+  keeps = server_keeps(ci_commit)
   try:
     for file in files:
       if not isinstance(file, dict) or isinstance(file.get('size'), bool) or not isinstance(file.get('size'), int) or file['size'] < 0:
@@ -344,7 +355,7 @@ def plan_commit_artifacts(commit_id):
       # pods check what they download against it
       if not isinstance(sha256, str) or not re.fullmatch(r'[0-9a-fA-F]{64}', sha256):
         return jsonify({"error": "`sha256` is the file's SHA-256, in hexadecimal: pods that fetch the artifacts check it.", "reason": Reason.DIGEST_REQUIRED}), 400
-      if server_keeps(ci_commit, relative) or size < bucket.inline_max:
+      if keeps(relative) or size < bucket.inline_max:
         continue
       # artifacts go in one request each (not in parts, like runs' big files): the bucket's limit, and that request's
       limit = min(bucket.max_file_size, buckets.SINGLE_PUT_MAX)
@@ -401,7 +412,7 @@ def upload_commit_artifact(commit_id, path):
     return jsonify({"error": str(e), "reason": e.reason, **e.details}), e.status
   except buckets.BucketError as e:
     return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status
-  to_bucket = bucket is not None and not server_keeps(ci_commit, relative) and request.content_length >= bucket.inline_max
+  to_bucket = bucket is not None and not server_keeps(ci_commit)(relative) and request.content_length >= bucket.inline_max
   if to_bucket and request.content_length > bucket.max_file_size:
     db_session.rollback()
     return jsonify({"error": buckets.too_large_message(path, request.content_length, bucket.max_file_size, bucket, artifact=True), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}), 413

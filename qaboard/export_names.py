@@ -16,6 +16,7 @@ tests/fixtures/export-names.json. Change one, change the other.
   also checks paths' lengths, and compares names regardless of case (backend/api/export_files.py).
 """
 import re
+from functools import lru_cache
 
 
 FIELDS = ('side', 'input', 'input_name', 'settings', 'file', 'platform', 'commit', 'batch', 'run', 'region')
@@ -38,6 +39,12 @@ class ExportNameError(ValueError):
 
 def parse_template(template: str) -> list[tuple[str, str]]:
   """[("literal", text) or ("field", name)]"""
+  return list(_parse_template(template))
+
+
+# exports name each of their files with the same template, and most of the same fields
+@lru_cache(maxsize=64)
+def _parse_template(template: str) -> tuple[tuple[str, str], ...]:
   parts: list[tuple[str, str]] = []
   position = 0
   for match in _field.finditer(template):
@@ -55,7 +62,7 @@ def parse_template(template: str) -> list[tuple[str, str]]:
       raise ExportNameError("Braces go around field names, like {input}")
   if not any(kind == 'field' for kind, _ in parts):
     raise ExportNameError("The template needs fields, like {input} and {file}")
-  return parts
+  return tuple(parts)
 
 
 def split_extension(path: str) -> tuple[str, str]:
@@ -82,7 +89,12 @@ def input_fields(test_input_path: str) -> dict[str, str]:
 
 
 def clean(text: str, keep_slashes: bool, separator: str = '_', windows: bool = True) -> str:
-  text = re.sub(r'\s*/\s*', '/', str(text).replace('\\', '/'))
+  return _clean(str(text), keep_slashes, separator, windows)
+
+
+@lru_cache(maxsize=4096)
+def _clean(text: str, keep_slashes: bool, separator: str, windows: bool) -> str:
+  text = re.sub(r'\s*/\s*', '/', text.replace('\\', '/'))
   if not keep_slashes:
     text = text.strip('/').replace('/', separator)
   text = (_forbidden_windows if windows else _forbidden).sub('-', text)

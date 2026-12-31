@@ -8,9 +8,12 @@ import os
 import re
 import stat
 from functools import lru_cache
+from itertools import islice
 from pathlib import Path
-from typing import Dict, FrozenSet, List, NamedTuple, Optional, TypeVar
+from typing import Any, Dict, FrozenSet, Generic, List, NamedTuple, Optional, Tuple, TypeVar
 from urllib.parse import unquote, urlsplit
+
+from qaboard.file_stats import in_threads
 
 from . import accounts
 from .config import storage_roots
@@ -83,6 +86,11 @@ def image_server_path(url: str) -> Optional[str]:
   return normalize(path)
 
 
+def is_inside(path: str, folder: str) -> bool:
+  """Whether a path is a folder or in it. Both absolute, with their links, ".." and "//" resolved (os.path.realpath)"""
+  return path == folder or path.startswith(folder if folder.endswith('/') else f"{folder}/")
+
+
 def is_readable(path: str) -> bool:
   """
   Whether the server may read (list, send, make thumbnails of) `path`, symlinks resolved: in the storage it manages
@@ -95,12 +103,13 @@ def is_readable(path: str) -> bool:
   if bucket_inputs.is_virtual(normalize(str(path))):
     # an input in a bucket connected for inputs (bucket_inputs.py): nothing of the server's is under that name
     return bucket_inputs.connected_for(normalize(str(path)))
-  real = Path(os.path.realpath(path))
-  if any(real.is_relative_to(private_dir) for private_dir in private_dirs()):
+  # exports ask it for each of their files: texts are compared, much faster than Path.is_relative_to
+  real = os.path.realpath(path)
+  if any(is_inside(real, str(private_dir)) for private_dir in private_dirs()):
     return False
-  if any(real.is_relative_to(os.path.realpath(root)) for root in [*storage_roots, *locations.paths()]):
+  if any(is_inside(real, os.path.realpath(root)) for root in [*storage_roots, *locations.paths()]):
     return True
-  return data_folders.contains(real)
+  return data_folders.contains(Path(real))
 
 
 def not_readable(path: str) -> dict:
@@ -122,23 +131,6 @@ is_listable = is_readable
 USER_PLACEHOLDER = '{user}'
 
 
-def folder_for(pattern: str, path: str) -> Optional[str]:
-  """
-  The folder matching `pattern` that is `path` or contains it, where {user} matches any folder name.
-  '/algo/outputs/{user}/repo', '/algo/outputs/alice/repo/run' => '/algo/outputs/alice/repo'. None if none.
-  """
-  if USER_PLACEHOLDER not in pattern:
-    return pattern
-  match = _folder_regex(pattern).match(path)
-  return match.group(1) if match else None
-
-
-@lru_cache(maxsize=4096)
-def _folder_regex(pattern: str) -> re.Pattern:
-  regex = re.escape(pattern.rstrip('/')).replace(re.escape(USER_PLACEHOLDER), '[^/]+')
-  return re.compile(f'({regex})(?:/|$)')
-
-
 def folder_and_parents(path: str) -> List[str]:
   """'/algo/x/y' => ['/algo/x/y', '/algo/x', '/algo']"""
   folders = []
@@ -157,6 +149,58 @@ def longest_prefix(path: str, prefixes: Dict[str, T]) -> Optional[T]:
     if (path == prefix or path.startswith(prefix.rstrip('/') + '/')) and len(prefix) > best_length:
       best, best_length = value, len(prefix)
   return best
+
+
+class FolderIndex(Generic[T]):
+  """
+  Finds the most specific of many folders that contains a path, in as many steps as the path has folders: servers have
+  thousands of projects, and nginx asks for each file. Folders are normalized, and {user} in them matches any folder
+  name (or its part): '/algo/outputs/{user}/repo' contains '/algo/outputs/alice/repo/run', in the folder
+  '/algo/outputs/alice/repo'. When two are the same folder, the first one given counts.
+  """
+  def __init__(self, folders: Dict[str, T]):
+    self.root = _IndexNode()
+    for rank, (pattern, value) in enumerate(folders.items()):
+      node = self.root
+      for segment in pattern.strip('/').split('/') if pattern != '/' else ():
+        if USER_PLACEHOLDER in segment:
+          node = node.patterns.setdefault(segment, (_segment_regex(segment), _IndexNode()))[1]
+        else:
+          node = node.children.setdefault(segment, _IndexNode())
+      node.found = (rank, value)
+
+  def find(self, path: str) -> Optional[Tuple[str, T]]:
+    """(the folder, its value), or None"""
+    best = (0, self.root.found) if self.root.found and path.startswith('/') else None
+    nodes = [self.root]
+    segments = path[1:].split('/')
+    for depth, segment in enumerate(segments, start=1):
+      nodes = [
+        *(child for node in nodes if (child := node.children.get(segment)) is not None),
+        *(child for node in nodes for regex, child in node.patterns.values() if regex.fullmatch(segment)),
+      ]
+      if not nodes:
+        break
+      if found := [node.found for node in nodes if node.found]:
+        best = (depth, min(found, key=lambda f: f[0]))
+    if best is None:
+      return None
+    depth, (_, value) = best
+    return '/' + '/'.join(segments[:depth]), value
+
+
+class _IndexNode:
+  __slots__ = ('children', 'patterns', 'found')
+
+  def __init__(self):
+    self.children: Dict[str, '_IndexNode'] = {}
+    self.patterns: Dict[str, Tuple[re.Pattern, '_IndexNode']] = {}
+    # (its rank among the folders given, its value) when one of them ends here
+    self.found: Optional[Tuple[int, Any]] = None
+
+
+def _segment_regex(segment: str) -> re.Pattern:
+  return re.compile(re.escape(segment).replace(re.escape(USER_PLACEHOLDER), '[^/]+'))
 
 
 class UnixAccount(NamedTuple):
@@ -252,20 +296,25 @@ def describe(entry: os.DirEntry) -> dict:
   return item
 
 
+def _stat_entry(entry: os.DirEntry) -> None:
+  try:
+    entry.stat()
+  except OSError:
+    pass # describe() says why
+
+
 def list_directory(path: str, max_entries: int = MAX_ENTRIES) -> dict:
   """
   Raises FileNotFoundError, NotADirectoryError or PermissionError.
   """
-  entries = []
-  truncated = False
   with os.scandir(path) as it:
-    for entry in it:
-      if len(entries) >= max_entries:
-        truncated = True
-        break
-      entries.append(describe(entry))
+    listed = list(islice(it, max_entries + 1))
+  truncated = len(listed) > max_entries
+  listed = listed[:max_entries]
+  # entries keep their stat, for describe(): several at a time when the storage is slow
+  in_threads(_stat_entry, listed)
   return {
     "path": path,
-    "entries": entries,
+    "entries": [describe(entry) for entry in listed],
     "truncated": truncated,
   }
