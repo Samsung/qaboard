@@ -253,12 +253,12 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
         {/* (closed, these two are only hidden: they keep the sub-chains people folded, how far they scrolled...) */}
         {closed.blocks && <ClosedPanel panels={panels} name="blocks" label="Blocks"/>}
         <div className="qa-sim-panel" hidden={!!closed.blocks}>
-          <h3>Blocks <span className="qa-sim-take-outs">
+          <h3>Blocks
             <Pair name="Rows" value={thin_rows ? 'thin' : 'whole'} onChange={id => setThinRows(id === 'thin')} options={[
               ['whole', 'Show everything', 'Show all the streams, with whole names', <Cell key="wrap" name="wrap"/>], ['thin', 'Thin rows', 'Thin rows: one line for each block', <Cell key="clip" name="clip"/>],
             ]}/>
-            <CloseArrow panels={panels} name="blocks" label="Blocks" to="left"/>
-          </span></h3>
+            <span className="qa-sim-take-outs"><CloseArrow panels={panels} name="blocks" label="Blocks" to="left"/></span>
+          </h3>
           <ListScroll>
             {blocks.length > 0 ? <BlockList blocks={blocks} has_streams={has_streams} selected={selected} onSelect={index => setSelectedId(blocks[index]?.id ?? false)} edited_blocks={edited_blocks} onNeed={setNeed} is_thin={thin_rows}
               onStop={stop && (block => edit(stop, block?.id ?? ''))}
