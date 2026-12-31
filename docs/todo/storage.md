@@ -50,6 +50,9 @@ What each section means: [README.md](README.md).
 ### Quotas
 - The roadmap calls storage quotas experimental, but their docs pages and release notes don't. Decide which is
   right. [S, docs]
+- **Storage pages sum `storage_usage` for every request** (a row per batch and user): what everyone uses and Admin → Storage → Quotas
+  still take about half a second with 360k rows (`backend/benchmarks/bench_pages.py`). A table of the totals per project and user, kept by triggers like
+  `batch_run_counts`, would make them ~10 times faster, and every upload and deletion a bit slower. [M, performance]
 
 ## To check
 - **Giving the space back after deleting old scans** (`clean_history` with `compact`, `VACUUM FULL`) was tried on a database of

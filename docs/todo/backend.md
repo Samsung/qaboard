@@ -76,6 +76,10 @@ change with it.
   nobody opened for a week, a Redis that lost its data or other main metrics pay it again. Reading it in parallel or a
   batch at a time isn't faster. Options: keep the aggregates in PostgreSQL, compute them in a job once a batch ends, or
   show the list first and its metrics after. [M, performance]
+- **Sorting all the runs of a project by a metric or their duration** (`GET /runs?sort=`) reads them all: 1 to 3 s for 1M runs. An index
+  per main metric would make it immediate, but projects choose their metrics, and each index slows every new run down. [M, performance]
+- **The analysis of a whole view of 200 megapixels** (`/output/image/analysis`) takes seconds: every pixel counts. Reading one row in N
+  past some size would be ~10 times faster, if the panel says the numbers are estimates. [S, behaviour]
 - **Bit accuracy with nothing to compare**: a reference whose *manifest.outputs.json* lists no file fails
   `qa check-bit-accuracy` (undecidable for the gate). These still pass without `--strict`, with "0 files compared": the
   reference lists only files that aren't checked (*run.json*: a run that crashed before it made any), the new run's
