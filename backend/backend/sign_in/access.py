@@ -108,8 +108,8 @@ def decision_email(user, approved: bool) -> tuple:
 def reviewers():
   """The admins who review requests: active, human"""
   from ..models import User
-  from ..admins import is_admin
-  return [u for u in User.query.filter(User.status == 'active', User.kind == 'human').all() if is_admin(u)]
+  from ..admins import active_admins
+  return active_admins(User.kind == 'human')
 
 
 def server_url() -> Optional[str]:
@@ -146,6 +146,14 @@ def _send(text, subject, recipients, html=None):
       send_email(to, subject, html, text, headers={'X-QABoard-Notification': 'access-request'})
     except Exception as e:
       logger.warning("Could not email %s about a request: %s: %s", to, type(e).__name__, e)
+
+
+def with_users(query):
+  """A query of access requests, with what `serialize` says of their users: in one more query, not one per request"""
+  from sqlalchemy.orm import selectinload
+  from ..models import AccessRequest, User
+  # not their `data`, everything the directory knows about them
+  return query.options(selectinload(AccessRequest.user).load_only(User.public_id, User.user_name, User.full_name, User.email, User.profile))
 
 
 def serialize(request_row) -> dict:

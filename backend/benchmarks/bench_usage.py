@@ -2,16 +2,20 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
-#   "flask==3.1.3",
+#   # the backend's (backend/pyproject.toml), without python-ldap and python3-saml
+#   "flask",
 #   "flask-cors",
-#   "flask-login==0.6.3",
-#   "sqlalchemy==2.0.48",
-#   "sqlalchemy-utils==0.42.1",
+#   "flask-login",
+#   "flask-swagger-ui",
+#   "sqlalchemy>=2.1",
+#   "sqlalchemy-utils>=0.43",
+#   "alembic",
 #   "psycopg2-binary",
 #   "greenlet",
 #   "ujson",
 #   "numpy",
 #   "pytz",
+#   "tzdata",
 #   "pyyaml",
 #   "requests",
 #   "simplejson",
@@ -21,11 +25,16 @@
 #   "rich",
 #   "joblib",
 #   "psutil",
-#   "sentry-sdk",
+#   "sentry-sdk[flask]",
+#   "prometheus-client",
 #   "celery",
 #   "scipy",
 #   "scikit-image",
 #   "pillow",
+#   "av",
+#   "boto3",
+#   "joserfc",
+#   "google-re2",
 # ]
 # ///
 """
@@ -47,13 +56,17 @@ import zlib
 import random
 import argparse
 import datetime
-from backend import clock
 import statistics
 from pathlib import Path
 from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bench_api import setup_environment, copy_rows, sync_indexes  # noqa: E402
+
+
+def utcnow():
+  # not backend's: it can only be imported once setup_environment() ran
+  return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
 
 
 def parse_args():
@@ -80,7 +93,7 @@ def parse_args():
 def seed(args):
   import psycopg2
   rng = random.Random(7)
-  now = clock.utcnow()
+  now = utcnow()
   start = time.time()
   conn = psycopg2.connect(args.db)
   cursor = conn.cursor()
@@ -164,7 +177,7 @@ def seed(args):
 # Timing
 # ---------------------------------------------------------------------------
 def cases():
-  today = clock.utcnow().date()
+  today = utcnow().date()
   def period(days):
     return {'since': (today - datetime.timedelta(days=days - 1)).isoformat(), 'until': today.isoformat()}
   cases = [('overview', '/api/v1/admin/overview', {})]

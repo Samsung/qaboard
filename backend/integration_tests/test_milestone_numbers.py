@@ -136,3 +136,40 @@ def test_numbers_stay_when_integer_ids_are_hidden(team, monkeypatch):
   listed = team['carol'].get(f'/api/v1/milestones?project={PROJECT}').get_json()["milestones"]
   assert [(m["id"], m["number"]) for m in listed] == [(milestone["public_id"], 1)]
   assert team['carol'].get(f'/api/v1/milestones/1?project={PROJECT}').get_json()["public_id"] == milestone["public_id"]
+
+
+def test_the_list_is_each_milestone_as_its_page_says(team):
+  """The list reads columns, a milestone's page the ORM's object: the same answers, in as many queries for 2 milestones as for 12"""
+  from sqlalchemy import event
+  from backend.database import engine
+  bob, alice, carol = team['bob'], team['alice'], team['carol']
+  def listed(client):
+    queries = []
+    count = lambda *args: queries.append(args[2])  # noqa: E731
+    event.listen(engine, "after_cursor_execute", count)
+    try:
+      milestones = client.get('/api/v1/milestones', query_string={"project": PROJECT}).get_json()["milestones"]
+    finally:
+      event.remove(engine, "after_cursor_execute", count)
+    for milestone in milestones:
+      assert milestone == client.get(f'/api/v1/milestones/{milestone["public_id"]}').get_json()
+    return [m["label"] for m in milestones], len(queries)
+  save(bob, label="Bob's: 1.0 — best!", group="tuning/denoiser", notes="n", message="Faster", branch="main")
+  save(bob, label="personal", shared=False)
+  hers = save(alice, label="alice's own", shared=False)
+  assert listed(bob)[0] == ["personal", "Bob's: 1.0 — best!"] and listed(carol)[0] == ["Bob's: 1.0 — best!"]
+  # someone else's personal one, a favorite from its link: after the others
+  assert bob.put(f'/api/v1/milestones/{hers["public_id"]}/favorite').status_code == 200
+  labels, queries = listed(bob)
+  assert labels == ["personal", "Bob's: 1.0 — best!", "alice's own"]
+  for i in range(10):
+    save(alice, label=f"v{i}")
+  assert listed(bob) == ([*(f"v{i}" for i in reversed(range(10))), *labels], queries)
+  # saved by an older server: what its runs used is found when it's listed, and it stays where it was
+  sql("UPDATE milestones SET data = data - 'runs' WHERE label IN ('v3', 'personal')")
+  labels = listed(bob)[0]
+  assert labels[6] == "v3" and labels[10] == "personal"
+  assert sql("SELECT count(*) FROM milestones WHERE NOT data ? 'runs'") == [(0,)]
+  # without its owner
+  sql("UPDATE milestones SET user_id = NULL WHERE label = 'v3'")
+  assert "v3" in listed(bob)[0]

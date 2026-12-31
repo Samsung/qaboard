@@ -428,9 +428,9 @@ def test_images_decoded_before_a_decoder_change_arent_served(tmp_path, cache_dir
   with patch.object(image_api, 'image_cache_dir', cache_dir):
     with patch.object(image_api, 'DECODER_VERSION', 1):
       with patch.object(image_api, 'read_image', lambda p: (np.full((2, 2, 3), 3, dtype=np.uint8), {"mode": "RGB"})):
-        assert image_api.decoded_image(path)[0].max() == 3
+        assert np.asarray(image_api.decoded_image(path)[0]).max() == 3
     image_api._opened.clear()
-    assert image_api.decoded_image(path)[0].max() == 1000
+    assert np.asarray(image_api.decoded_image(path)[0]).max() == 1000
 
 
 # --- The analysis of a region, on the server ---

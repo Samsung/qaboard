@@ -196,6 +196,46 @@ def test_buckets_match_patterns_like_the_server(export_api, tmp_path, bucket, pa
   assert found(remote) == found(server)
 
 
+@pytest.mark.parametrize("pattern", ['*', '**', '**/*', '**/*.png', 'a', 'a/*', 'a/../*.png', 'x.png', 'link', 'link/*', 'broken*', '*/z.png'])
+def test_files_are_found_without_a_stat_each(export_api, tmp_path, pattern):
+  """What each match is comes from listing its folder: the same as asking for each, links included"""
+  run = stored_run(tmp_path, 1, 'a.raw', files=('x.png', 'y.png', 'a/z.png', 'a/w.png', 'a/b/deep.png'))
+  folder = run.output_dir
+  (folder / 'link').symlink_to(folder / 'a')
+  (folder / 'link.png').symlink_to(folder / 'x.png')
+  (folder / 'broken.png').symlink_to(folder / 'missing')
+  (folder / 'a/broken').symlink_to('/missing')
+  expected = {path: path.is_dir() for path in folder.glob(pattern) if path.exists()}
+  assert export_api.glob_files(folder, pattern) == expected
+  # exported whole: neither what links lead to, nor broken links
+  assert [str(path.relative_to(folder)) for path in export_api.folder_files(folder)] == ['link.png', 'x.png', 'y.png', 'a/w.png', 'a/z.png', 'a/b/deep.png']
+
+
+def test_few_calls_to_the_filesystem(export_api, tmp_path, monkeypatch):
+  """On network filesystems each one is a round trip"""
+  run = stored_run(tmp_path, 1, 'a.raw', files=[f'plots/{i}.png' for i in range(100)])
+  (tmp_path / 'export').mkdir()
+  (tmp_path / 'export/7.png').symlink_to('/missing')
+  calls = []
+  for name in ('stat', 'lstat'):
+    call = getattr(os, name)
+    monkeypatch.setattr(os, name, lambda *args, call=call, **kwargs: calls.append(args[0]) or call(*args, **kwargs))
+  plan = export_api.make_plan([export_api.Item(run, 'new', {})], 'plots/*.png', '{file}', '_', export_dir=tmp_path / 'export')
+  assert len(plan['files']) == 100 and len(calls) < 20
+  calls.clear()
+  assert export_api.plan_bytes(plan) == sum(len((run.output_dir / f['file']).read_bytes()) for f in plan['files'])
+  assert len(calls) <= 100
+
+
+def test_names_already_in_the_export(export_api, tmp_path):
+  for name in ('a.png', 'sub/b.png'):
+    (tmp_path / name).parent.mkdir(exist_ok=True)
+    (tmp_path / name).touch()
+  (tmp_path / 'broken.png').symlink_to('/missing')
+  names = ['a.png', 'broken.png', 'new.png', 'sub/b.png', 'sub/c.png', 'other/d.png', 'other/e.png', 'a.png/f.png', 'a.png/g.png', 'x/y.png']
+  assert export_api.existing_names(tmp_path, names) == {'a.png', 'broken.png', 'sub/b.png'}
+
+
 def test_runs_whose_bucket_cant_be_read_say_so(export_api, tmp_path, bucket, monkeypatch):
   """A bucket that isn't connected anymore, or can't be listed: the export has what the server holds, and says so"""
   run = in_bucket(stored_run(tmp_path, 1, 'a.raw', files=('log.txt',)), bucket, {'out.png': 'png'})
@@ -509,7 +549,7 @@ def test_file_in_names_auto(export_api, tmp_path, monkeypatch):
   # different files with the same name without the file: names keep the file, and the runs are listed once
   listed = []
   list_files = export_api.list_files
-  monkeypatch.setattr(export_api, 'list_files', lambda output, pattern: listed.append(output.id) or list_files(output, pattern))
+  monkeypatch.setattr(export_api, 'list_files', lambda output, *args: listed.append(output.id) or list_files(output, *args))
   other = stored_run(tmp_path, 4, 'scenes/a.raw', files=('mask.png',))
   plan = export_api.make_plan([items[0], export_api.Item(other, 'new', {'side': 'new'})], '*.png', template, '_', file_in_names='auto')
   assert [f['to'] for f in plan['files']] == ['scenes_a__out__new.png', 'scenes_a__mask__new.png'] and plan['collisions'] == []

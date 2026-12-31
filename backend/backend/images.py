@@ -52,22 +52,38 @@ def is_big(image_path) -> bool:
 
 
 def read_common_image(image_path):
-  """(values, {"mode": ...}) of the formats Pillow reads, with all their bits"""
+  """(values, {"mode": ...}) of the formats Pillow reads, with all their bits. image_path: a path, or a TIFF's bytes (a file object)"""
   from PIL import Image, UnidentifiedImageError
   allow_big_images()
-  image_path = Path(image_path)
+  if isinstance(image_path, (str, Path)):
+    image_path = Path(image_path)
   try:
     with Image.open(image_path) as image:
       if not _cut_by_pillow(image):
-        return np.asarray(image), {"mode": image.mode}
+        return _values_of(image), {"mode": image.mode}
       image_format = image.format
   except UnidentifiedImageError:
     # e.g. TIFFs of floats with several channels
-    if image_path.suffix.lower() not in ('.tif', '.tiff'):
+    if isinstance(image_path, Path) and image_path.suffix.lower() not in ('.tif', '.tiff'):
       raise
     image_format = 'TIFF'
+  if not isinstance(image_path, Path):
+    image_path.seek(0)
   values = _read_tiff(image_path) if image_format == 'TIFF' else _read_with_ffmpeg(image_path)
   return values, {"mode": _mode_of(values)}
+
+
+def _values_of(image):
+  """np.asarray(image) of a Pillow image. Big ones by bands: Pillow copies the values twice to make an array, 1.2 GB for 200 megapixels in color"""
+  image.load()
+  width, height = image.size
+  if width * height < BIG_PIXELS // 4:
+    return np.asarray(image)
+  first = np.asarray(image.crop((0, 0, width, 1)))
+  values = np.empty((height, *first.shape[1:]), dtype=first.dtype)
+  for top in range(0, height, 256):
+    values[top:top + 256] = np.asarray(image.crop((0, top, width, min(height, top + 256))))
+  return values
 
 
 def read_image(image_path):

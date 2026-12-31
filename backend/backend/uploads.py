@@ -280,6 +280,8 @@ def _runs_dir_of(directory: Path, project_id: str) -> Optional[Path]:
 
 def project_of(path: str) -> Optional[Tuple[str, str]]:
   """(the project's folder, its id) for the files of a project's uploaded runs, else None. `path` is normalized."""
+  if f'/{RUNS_FOLDER}' not in path:
+    return None  # most files, asked one by one: nothing to look for
   found = []
   for base in bases():
     base = PurePosixPath(os.path.normpath(base))

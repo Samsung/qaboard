@@ -320,6 +320,10 @@ def test_csv_cells():
   assert api.csv_cell({"b": 1, "a": 2}) == '{"a": 2, "b": 1}' and api.csv_cell(["=x"]) == '["=x"]'
   lines = list(api.csv_lines([{"a": "=x", "b": 1}], ("a", "b")))
   assert lines == ["a,b\r\n", "'=x,1\r\n"]
+  # sent a few lines at a time, columns in order: what a row doesn't have is empty, what we don't ask for isn't there
+  rows = [{"b": i, "a": "x", "c": 1} for i in range(4)] + [{"a": None}]
+  assert list(api.csv_lines(rows, ("a", "b"), chunk=2)) == ["a,b\r\n", "x,0\r\nx,1\r\n", "x,2\r\nx,3\r\n", ",\r\n"]
+  assert list(api.csv_lines(iter([]), ("a", "b"))) == ["a,b\r\n"]
 
 
 # Admin > Usage, on PostgreSQL

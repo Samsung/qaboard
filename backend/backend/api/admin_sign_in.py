@@ -9,7 +9,7 @@ from ..audit import audit, diff
 from ..tokens import utcnow
 from ..sign_in import providers as providers_lib, doctor, sessions, presets
 from ..sign_in.crypto import can_encrypt, encrypt, NoEncryptionKey, KeyMismatch
-from ..sign_in.access import serialize as serialize_request
+from ..sign_in.access import serialize as serialize_request, with_users
 from .auth import admin_required
 from .sign_in import callback_url
 from .tokens import public_url
@@ -243,7 +243,7 @@ def admin_access_requests():
   status = request.args.get('status', 'pending')
   if status not in REQUEST_STATUSES:
     return jsonify({"error": f"status must be one of {', '.join(REQUEST_STATUSES)}"}), 400
-  query = AccessRequest.query
+  query = with_users(AccessRequest.query)
   if status != 'all':
     query = query.filter(AccessRequest.status == status)
   rows = query.order_by(AccessRequest.created_at.desc()).limit(200).all()

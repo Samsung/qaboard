@@ -206,8 +206,14 @@ def test_zoomed_out_tiles_are_cached(images, call):
   assert np.asarray(Image.open(io.BytesIO(response.data))).shape == (3, 19, 3)
   response = call('get_diff_tile', f"image_url=/s{images['ramp']}&image_url_ref=/s{images['gray']}&scale=32&x=0&y=0")
   assert status(response) == 200
-  # the decoded images, and a reduced copy of each
-  assert len(list(call.cache.glob('*.dat'))) == 4
+  # the decoded images, and the reduced copies of the image and of the difference: at 1/4, 1/8 and 1/16
+  assert len(list(call.cache.glob('*.dat'))) == 2 + 3 + 3
+  # tiles at the other zooms come from them
+  with patch.object(vt, 'mean_levels') as levels, patch.object(vt, 'diff_levels') as diff_levels:
+    for scale in (4, 8, 16, 64):
+      assert status(call('get_levels_tile', f"image_url=/s{images['ramp']}&scale={scale}&x=0&y=0")) == 200
+      assert status(call('get_diff_tile', f"image_url=/s{images['ramp']}&image_url_ref=/s{images['gray']}&scale={scale}&x=0&y=0")) == 200
+  assert not levels.called and not diff_levels.called
 
 
 def test_diff_tile(images, call):
@@ -225,7 +231,7 @@ def test_raw_images_by_the_bit_depth_their_reader_says(images, call):
   # like cde: 12-bit values in 64-bit integers, the bit depth in the metadata (the values alone would say 10 bits)
   raw = {images['gray']: np.zeros((40, 300), np.uint64), images['ramp']: np.full((40, 300), 1000, np.uint64)}
   import backend.api.image as image_api
-  read = lambda path: (raw[path], {'bits': 12}, None)
+  read = lambda path, pixels=None: (raw[path], {'bits': 12}, None)
   with patch.object(image_api, 'maybe_memmapped_read_image', read):
     response = call('get_diff_tile', f"image_url=/s{images['ramp']}&image_url_ref=/s{images['gray']}&scale=1&x=0&y=0")
     assert status(response) == 200
@@ -417,16 +423,63 @@ def test_diff_tile_s_aggregation(images, call):
     return np.frombuffer(zlib.decompress(response.data), np.uint8).reshape(h, w, 3)
   # the largest by default
   assert np.array_equal(codes_of('scale=32'), codes_of('scale=32&aggregation=max'))
-  # the decoded images, and the level of the largest differences
-  assert len(list(call.cache.glob('*.dat'))) == 3
+  # the decoded images, and the levels of the largest differences
+  assert len(list(call.cache.glob('*.dat'))) == 2 + 3
   largest, rms, mean = (codes_of(f'scale=32&aggregation={name}') for name in vt.AGGREGATIONS)
   assert largest.shape == rms.shape == mean.shape == (2, 10, 3)
   # a ramp: its mean is under its root mean square, under its largest
   assert (mean <= rms).all() and (rms <= largest).all() and mean[0, 0, 0] < rms[0, 0, 0] < largest[0, 0, 0]
-  # a level of each
-  assert len(list(call.cache.glob('*.dat'))) == 5
+  # levels of each
+  assert len(list(call.cache.glob('*.dat'))) == 2 + 3 * 3
   # the same from the images, and at scale 1 with any of them
   assert np.array_equal(rms, codes_of('scale=32&aggregation=rms'))
   assert np.array_equal(codes_of('scale=1'), codes_of('scale=1&aggregation=mean'))
   response = call('get_diff_tile', f"{query}&scale=32&aggregation=median")
   assert status(response) == 400 and 'aggregation is one of max, rms, mean' in response[0].get_json()['error']
+
+
+@pytest.mark.parametrize('dtype', ['u1', 'u2', '>u2', 'i2', 'u4', 'f4', '?'])
+@pytest.mark.parametrize('shape', [(1, 1), (67, 83, 3), (300, 277), (523, 1100, 4)], ids=str)
+def test_the_levels_are_what_the_pixels_give(dtype, shape, monkeypatch):
+  """Each of the reduced copies, made together, with their edges: against the plain computation. And in any bands and threads"""
+  monkeypatch.setattr(vt, '_bands', lambda height, width, factor: ((y, min(height, y + 32)) for y in range(0, height, 32)))
+  rng = np.random.default_rng(0)
+  a, b = (rng.integers(0, 2 if dtype == '?' else 256, shape).astype(dtype) for _ in range(2))
+  a, b = (image * image.dtype.type(200) if image.dtype.itemsize > 1 else image for image in (a, b))
+  b[:shape[0] // 2] = a[:shape[0] // 2]
+  if dtype == 'f4':
+    a[-1, -1] = np.nan
+  def cells(values, scale):
+    return [[values[y:y + scale, x:x + scale] for x in range(0, shape[1], scale)] for y in range(0, shape[0], scale)]
+  means = vt.mean_levels(a)
+  scales = vt.check_pair(a, b)
+  codes = {name: vt.diff_levels(a, b, scales, name) for name in vt.AGGREGATIONS}
+  assert set(means) == set(vt.LEVELS)
+  d = vt.differences(a, b, *scales)
+  for scale in vt.LEVELS:
+    assert means[scale].dtype == np.float32
+    padded = np.pad(a, [(0, -shape[0] % scale), (0, -shape[1] % scale)] + [(0, 0)] * (a.ndim - 2), mode='edge')
+    expected = np.array([[padded[y:y + scale, x:x + scale].mean(axis=(0, 1), dtype=np.float64) for x in range(0, shape[1], scale)] for y in range(0, shape[0], scale)])
+    assert np.allclose(means[scale], expected, rtol=1e-6, equal_nan=True)
+    with np.errstate(invalid='ignore'):
+      largest = np.array([[cell.max(axis=(0, 1)) for cell in row] for row in cells(d, scale)])
+      squares = np.array([[np.sqrt(np.square(cell, dtype=np.float64).mean(axis=(0, 1))) for cell in row] for row in cells(d, scale)])
+      mean = np.array([[cell.mean(axis=(0, 1), dtype=np.float64) for cell in row] for row in cells(d, scale)])
+    assert np.array_equal(np.broadcast_to(codes['max'][scale], largest.shape), vt.encode_differences(largest))
+    # NaN are the largest differences: see test_nan_against_a_number_is_the_largest_code_with_any_aggregation
+    valid = np.isfinite(mean)
+    assert np.allclose(np.broadcast_to(codes['rms'][scale], mean.shape)[valid], squares[valid], rtol=1e-5)
+    assert np.allclose(np.broadcast_to(codes['mean'][scale], mean.shape)[valid], mean[valid], rtol=1e-5)
+
+
+def test_tiles_are_the_same_with_or_without_the_levels():
+  a = np.random.default_rng(0).integers(0, 65536, (700, 1300, 3), dtype=np.uint16)
+  b = a.copy()
+  b[100:600, 200:900] ^= 0x1f
+  tone = dict(channel='rgb', exposure=1.0, gamma=1.5)
+  scales = vt.check_pair(a, b)
+  means, largest = vt.mean_levels(a), vt.diff_levels(a, b, scales)
+  for scale in (1, 2, *vt.LEVELS):
+    level = vt.level_scale(scale)
+    assert np.array_equal(vt.levels_tile(a, scale, 0, 0, tone), vt.levels_tile(a, scale, 0, 0, tone, means.get(level)))
+    assert np.array_equal(vt.diff_tile(a, b, scale, 0, 0, None, scales), vt.diff_tile(a, b, scale, 0, 0, largest.get(level), scales))

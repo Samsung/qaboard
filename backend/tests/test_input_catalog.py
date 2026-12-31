@@ -228,6 +228,29 @@ def inputs(db):
   return ids
 
 
+def test_inputs_added_again_are_written_only_to_change(db, inputs):
+  c = db.cursor
+  sent = [{"database": "/data", "path": f"again/{i}.raw", "metadata": {"scene": {"light": 1.0}, "n": i}} for i in range(2)]
+  ids = [row['id'] for row in catalog.add_inputs('a', sent, now=NOW)]
+  def written():
+    """Which of them the last statements wrote: a row moves when it's written"""
+    c.execute("SELECT id, ctid::text AS place FROM test_inputs WHERE id = ANY(%s)", (ids,))
+    places, before = {row['id']: row['place'] for row in c.fetchall()}, dict(was)
+    was.update(places)
+    return [id for id in ids if places[id] != before.get(id)]
+  was = {}
+  written()
+  catalog.add_inputs('a', sent, now=NOW)
+  assert written() == []
+  catalog.add_inputs('a', [sent[0], {**sent[1], "metadata": {"scene": {}}}], now=NOW)
+  assert written() == ids[1:] and catalog.input_by_id(ids[1])['data']['metadata'] == {"scene": {}, "n": 1}
+  # looked at since: the dates of its file are looked for again, as before
+  c.execute("UPDATE test_inputs SET dates_checked_at = %s WHERE id = %s", (NOW, ids[0]))
+  written()
+  catalog.add_inputs('a', sent[:1], now=NOW)
+  assert written() == ids[:1] and one(c, "SELECT dates_checked_at AS at FROM test_inputs WHERE id = %s", ids[0])['at'] is None
+
+
 def test_what_versions_changed(db, inputs, people):
   region = lambda x, label='car', **said: {'type': 'bbox', 'x': x, 'y': 0, 'w': 9, 'h': 9, 'annotation': {'labels': [label], 'version': 1, **said}}
   a, b = inputs.street, inputs.rain1
@@ -866,10 +889,10 @@ def test_what_uses_an_input(db, inputs):
   add_run(c, 'a', inputs.street, days_ago=2, label='nightly')
   add_run(c, 'a/b', inputs.street, days_ago=7, label='nightly')
   # the batches of the projects that ran on it, the latest first, deleted runs included
-  batches = catalog.input_batches(inputs.street, ['a', 'a/b'])
+  batches = catalog.runs_and_batches(inputs.street, ['a', 'a/b'])[1]
   assert [(b['batch'], b['project'], b['runs']) for b in batches] == [('default', 'a', 2), ('nightly', 'a', 1), ('nightly', 'a/b', 1)]
   assert batches[0]['last_run_at'] == NOW - datetime.timedelta(days=1) and batches[0]['commit'] == 'sha-a'
-  assert [b['project'] for b in catalog.input_batches(inputs.street, ['a/b'])] == ['a/b']
+  assert [b['project'] for b in catalog.runs_and_batches(inputs.street, ['a/b'])[1]] == ['a/b']
   # the collections that have it: those whose latest version does first; not archived ones, not others' personal ones
   hard = catalog.create_collection('a', 'night/hard', '', [inputs.street], '', 1, NOW)
   was = catalog.create_collection('a', 'was', '', [inputs.street, inputs.rain1], '', 1, NOW)
@@ -893,7 +916,7 @@ def test_batches_of_an_input_name_the_commit_of_their_latest_run(db, inputs):
     if days_ago is None:
       c.execute("UPDATE outputs SET created_date = NULL WHERE id = %s", (run,))
   def tune():
-    return next((b['commit'], b['branch'], b['runs']) for b in catalog.input_batches(inputs.sun, ['a']) if b['batch'] == 'tune')
+    return next((b['commit'], b['branch'], b['runs']) for b in catalog.runs_and_batches(inputs.sun, ['a'])[1] if b['batch'] == 'tune')
   add('no-date', None)
   assert tune() == ('no-date', 'on-no-date', 1)
   add('latest', 2)
@@ -938,11 +961,11 @@ def test_an_input(db, inputs):
   assert catalog.input_by_id(inputs.ab)['path'] == 'ab_100%.png'
   assert catalog.input_by_id(999999) is None
   assert catalog.input_stats(inputs.street, ['a/b']) == {'first_run_at': None, 'last_run_at': None, 'runs': 0}
-  runs = catalog.input_runs(inputs.street, ['a', 'a/b'])
+  runs = catalog.runs_and_batches(inputs.street, ['a', 'a/b'])[0]
   assert [r['created_date'] for r in runs] == [NOW - datetime.timedelta(days=1), NOW - datetime.timedelta(days=5)]
   assert (runs[0]['project'], runs[0]['batch'], runs[0]['user'], runs[0]['origin'], runs[0]['deleted'], runs[0]['branch']) == ('a', 'default', 'alice', 'ci', False, 'main')
-  assert catalog.input_runs(inputs.sun, ['a'])[0]['deleted'] is True
-  assert catalog.input_runs(inputs.street, ['a/b']) == []
+  assert catalog.runs_and_batches(inputs.sun, ['a'])[0][0]['deleted'] is True
+  assert catalog.runs_and_batches(inputs.street, ['a/b']) == ([], [])
 
 
 def test_inputs_outside(db, inputs):
@@ -994,6 +1017,11 @@ def test_members_in_their_order_with_their_runs(db, inputs, people):
   page = catalog.members(version_id, ['a'], limit=1, offset=5)
   assert page == {'inputs': [], 'total': 3, 'missing': None}
   assert catalog.members(version_id, ['a'], ['nothing'], offset=1) == {'inputs': [], 'total': 0, 'missing': None}
+  # each page is a part of the whole, searched or not (every path has a "."): the total counts them all
+  for tokens in ([], ['.']):
+    for offset in range(4):
+      page = catalog.members(version_id, ['a', 'a/b'], tokens, limit=2, offset=offset)
+      assert (page['inputs'], page['total']) == (found['inputs'][offset:offset + 2], 3)
 
 
 def test_names_are_unique_per_project(db, inputs, people):

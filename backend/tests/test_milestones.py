@@ -127,6 +127,10 @@ def test_milestone_batches():
   assert batches.of_commit('p', 'f' * 40) == set()
   assert batches.of_commit('other', SHA) == {'x'}
   assert len(batches) == 4
+  # short ids of several lengths, also with a commit's full id; too short or another commit's: not this one
+  batches = MilestoneBatches([make_milestone(commit_hexsha=SHA[:n], batch=str(n)) for n in (6, 7, 12, 39, 40)] + [make_milestone(commit_hexsha='f' * 8, batch='f')])
+  assert batches.of_commit('p', SHA) == {'7', '12', '39', '40'}
+  assert batches.of_commit('p', SHA[:12]) == {'7', '12'}
 
 
 # ==========================================

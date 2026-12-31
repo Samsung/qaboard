@@ -143,9 +143,12 @@ def can_edit(owner_id: Optional[int], user_id: Optional[int], data: Optional[dic
   return not legacy_owners or user_name in legacy_owners
 
 
+NOT_IN_SLUGS = re.compile(r'[^\w]+')
+
+
 def slugify(label: str) -> str:
   """For links: /<project>/milestone/<number>-<slug>. Only the number matters: renaming a milestone keeps its links."""
-  slug = re.sub(r'[^\w]+', '-', label.lower(), flags=re.UNICODE).strip('-')
+  slug = NOT_IN_SLUGS.sub('-', label.lower()).strip('-')
   return slug[:60].strip('-')
 
 
@@ -193,7 +196,8 @@ class MilestoneBatches:
     for m in milestones:
       project_id = m.commit_project_id or m.project_id
       self.by_commit.setdefault((project_id, m.commit_hexsha), set()).add(m.batch or 'default')
-    self.short = [(key, labels) for key, labels in self.by_commit.items() if 7 <= len(key[1]) < 40]
+    # the lengths of the short commit ids there are
+    self.short = {len(hexsha) for _, hexsha in self.by_commit if 7 <= len(hexsha) < 40}
 
   def __len__(self):
     return sum(len(labels) for labels in self.by_commit.values())
@@ -204,10 +208,22 @@ class MilestoneBatches:
   def of_commit(self, project_id: str, hexsha: str) -> Set[str]:
     """The milestone batches of a commit"""
     labels = set(self.by_commit.get((project_id, hexsha), set()))
-    for (p, sha), commit_labels in self.short:
-      if p == project_id and sha != hexsha and hexsha.startswith(sha):
-        labels |= commit_labels
+    for length in self.short:
+      if length < len(hexsha):
+        labels |= self.by_commit.get((project_id, hexsha[:length]), set())
     return labels
+
+
+def milestone_batches_of(project_ids: Iterable[str]) -> MilestoneBatches:
+  """The batches that are milestones in these projects (their results: Project.milestones_on), in one query"""
+  from sqlalchemy import and_, or_
+  from .database import db_session
+  from .models import Milestone
+  ids = list(project_ids)
+  if not ids:
+    return MilestoneBatches([])
+  return MilestoneBatches(db_session.query(Milestone.commit_project_id, Milestone.project_id, Milestone.commit_hexsha, Milestone.batch).filter(or_(
+    Milestone.commit_project_id.in_(ids), and_(Milestone.commit_project_id.is_(None), Milestone.project_id.in_(ids)))))
 
 
 # What a milestone's runs used: their datasets (the databases of their inputs), the `qa batch` definitions they ran,

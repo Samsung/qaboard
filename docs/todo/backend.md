@@ -52,9 +52,9 @@ change with it.
   starts; batch tokens can't check queue items, `batch_token_jenkins_status_limits`), and `recreate_artifacts`, which
   keeps the build's page as its link. [M]
 - The analysis of image values (`backend/image_analysis.py`, `/api/v1/output/image/analysis` and `/highlight`) reads the
-  whole view in the request: ~1 s and a few hundred MB of temporaries per 100 MP of 16-bit values, in a uWSGI worker,
-  uncached (panning back computes it again). No cap on the view's size yet: sample rows past N pixels, or cache by
-  (image, region, layout). Floats' percentiles come from 65536 bins (exact for 8/16-bit integers). Without the site's
+  whole view in the request, in a uWSGI worker: for 200 MP, ~2-4 s of CPU for a raw, 3 times more in color, ~150 MB of temporaries.
+  Browsers keep the answers (ETag), nothing is cached on the server: other people compute them again. `np.bincount`, half of
+  the time, holds the GIL. No cap on the view's size. Floats' percentiles come from 65536 bins (exact for 8/16-bit integers). Without the site's
   reader, 16-bit color PNGs are read by FFmpeg (PyAV) and color TIFFs by tifffile (`backend/images.py`); whether the
   site's reader keeps 16-bit color PNGs/TIFFs wasn't checked. [M, performance]
 
@@ -76,6 +76,10 @@ change with it.
   nobody opened for a week, a Redis that lost its data or other main metrics pay it again. Reading it in parallel or a
   batch at a time isn't faster. Options: keep the aggregates in PostgreSQL, compute them in a job once a batch ends, or
   show the list first and its metrics after. [M, performance]
+- **Sorting all the runs of a project by a metric or their duration** (`GET /runs?sort=`) reads them all: 1 to 3 s for 1M runs. An index
+  per main metric would make it immediate, but projects choose their metrics, and each index slows every new run down. [M, performance]
+- **The analysis of a whole view of 200 megapixels** (`/output/image/analysis`) takes seconds: every pixel counts. Reading one row in N
+  past some size would be ~10 times faster, if the panel says the numbers are estimates. [S, behaviour]
 - **Bit accuracy with nothing to compare**: a reference whose *manifest.outputs.json* lists no file fails
   `qa check-bit-accuracy` (undecidable for the gate). These still pass without `--strict`, with "0 files compared": the
   reference lists only files that aren't checked (*run.json*: a run that crashed before it made any), the new run's

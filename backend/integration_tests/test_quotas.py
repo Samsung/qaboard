@@ -6,6 +6,7 @@ import pytest
 
 from .conftest import new_token, bearer
 from .test_access import team, ingest, PROJECT  # noqa: F401 (fixtures)
+from .test_jobs import count_queries
 from .test_buckets import s3, connect, start_run, plan, described, BIG  # noqa: F401 (fixtures)
 
 KB = 1000
@@ -255,6 +256,68 @@ def test_admins_search_projects_and_people(team, s3):
   assert found('team_a') == (['team_a/camera'], [])
   assert found('%') == ([], [])
   assert found('ali') == ([], ['alice'])
+
+
+def stores(rows):
+  """Runs that sent files: [(project, user, bytes on the server, bytes in the project's bucket)]"""
+  from backend.database import db_session
+  from sqlalchemy import text
+  for project, user, server, bucket in rows:
+    db_session.execute(text("""
+      INSERT INTO outputs (batch_id, test_input_id, platform, configurations, extra_parameters, is_pending, created_date)
+      SELECT batch_id, test_input_id, platform, configurations, extra_parameters, true, now() FROM outputs ORDER BY id LIMIT 1"""))
+    db_session.execute(text("""
+      INSERT INTO storage_admissions (output_id, project_id, user_name, server_bytes, bucket_bytes, updated_at)
+      SELECT max(id), :project, :user, :server, :bucket, now() FROM outputs"""), {"project": project, "user": user, "server": server, "bucket": bucket})
+  db_session.commit()
+
+
+def test_many_subjects_are_measured_together_like_each_alone(team, s3):
+  from backend import quotas
+  from backend.flask_app import app
+  stores([('team/a', 'alice', 10, 1), ('team/a', 'bob', 20, 2), ('team/a/sub', 'alice', 40, 0), ('team_b/x', 'bob', 80, 4), ('teamXb/x', 'bob', 160, 0),
+          ('team', 'alice', 320, 0), ('team/a', '', 640, 0)])
+  subjects = [('project', 'team/a', ''), ('project', 'team', ''), ('project', 'none', ''), ('user', '', 'alice'), ('user', '', 'bob'), ('user', '', 'nobody'),
+              ('member', 'team/a', 'alice'), ('member', 'team/a', 'bob'), ('member', 'team_b/x', 'alice'), ('member', 'team/a', ''),
+              ('group', 'team/', ''), ('group', 'team/a/', ''), ('group', 'team_b/', ''), ('group', '*', ''), ('group', 'none/', '')]
+  alone = {subject: quotas.used(*subject, fresh=True) for subject in subjects}
+  assert alone[('project', 'team/a', '')] == (670, 3) and alone[('group', 'team/', '')] == (710, 3), "a project named like the group isn't in it"
+  assert alone[('group', 'team_b/', '')] == (80, 4), "names are text, not patterns"
+  quotas.invalidate()
+  with app.test_request_context():
+    quotas.look_at(subjects)
+    assert {subject: quotas.used(*subject) for subject in subjects} == alone
+    # what pages read isn't what admission goes by: it looks itself
+    assert not quotas._usage
+    quotas.look_at([('project', 'team/a', '')], known={('project', 'team/a', ''): quotas.Usage(1, 1)})
+    assert quotas.used('project', 'team/a') == (1, 1) and quotas.used('project', 'team/a', fresh=True) == (670, 3)
+  assert quotas.used('project', 'team/a') == (670, 3)
+
+
+def test_pages_read_usage_in_as_many_queries_whatever_there_is(team, s3):
+  def add(names):
+    for name in names:
+      assert ingest(team['root'], project=f'group/{name}').status_code == 200
+    stores([(PROJECT, name, 5, 0) for name in names] + [(f'group/{name}', name, 7, 0) for name in names] + [(f'group/{name}', 'bob', 1, 0) for name in names])
+    for name in names:
+      assert set_quota(team['root'], 'member', 10 * KB, user_name=name).status_code == 200
+      assert set_quota(team['root'], 'user', 10 * KB, scope='', user_name=name).status_code == 200
+      assert set_quota(team['root'], 'project', 10 * KB, scope=f'group/{name}').status_code == 200
+      assert set_quota(team['root'], 'group', 10 * KB, scope=f'{name}/').status_code == 200
+  def queries():
+    counted = []
+    for name, url in [('root', '/api/v1/admin/storage/quotas'), ('bob', '/api/v1/storage/quotas'), ('alice', f'/api/v1/storage/quotas/project?project={PROJECT}')]:
+      counted.append(count_queries(lambda: team[name].get(url)))
+    return counted
+  assert set_quota(team['root'], 'group', 100 * KB, scope='group/').status_code == 200
+  add(['u1', 'u2'])
+  few = queries()
+  add([f'v{i}' for i in range(8)])
+  assert queries() == few
+  answer = team['root'].get('/api/v1/admin/storage/quotas').get_json()
+  used = {(l["subject"], l["scope"], l["user_name"]): l["used"] for l in answer["rows"]}
+  assert used[('member', PROJECT, 'u1')] == 5 and used[('user', '', 'u1')] == 12 and used[('project', 'group/u1', '')] == 8 and used[('group', 'u1/', '')] == 0
+  assert used[('group', 'group/', '')] == 10 * (5 + 7 + 1)
 
 
 def test_servers_only_report_until_admins_enforce(team, s3, monkeypatch):

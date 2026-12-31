@@ -39,6 +39,28 @@ raw = "my_site.images"
 
 Restart the backend. A reader is used before QA-Board's own for its extensions, in any case, and only for them.
 
+### Big images {/* #image-reader-big */}
+For the pixel under the pointer, the server needs a few values, not 200 megapixels in memory. What `read_image` returns decides:
+
+- **Values stored as they are in the file**, like raws dumped from memory: return a memory map. The server reads the regions it needs
+  from the file, and keeps no copy.
+
+  ```python
+  return np.memmap(path, dtype="<u2", mode="r", offset=header_bytes, shape=(height, width)), info
+  ```
+  Any view of it works too: cropped, reshaped, transposed, big-endian. But `.astype()`, a multiplication, or the maximum of the values for the
+  information read the whole image. Say how many bits the values have with `bit_depth`.
+- **Other formats**: define `open_image(path)` too, which returns the information and an object with a `shape`, a `dtype`, and
+  `image[rows, columns]`, or `image.bands()`: a generator of consecutive rows, for formats read from start to end. The server writes the bands
+  in its cache as they come.
+- **A numpy array**: always works. The image is read whole once, then its values are kept in the server's cache.
+
+If the image depends on other files, like a sidecar with its size and CFA, say which: `def other_files(path): return [...]`. Otherwise, correcting
+the sidecar changes nothing until the image itself changes. Changing your module or its package's version makes the server read the images again.
+
+[`examples/image-readers`](https://github.com/Samsung/qaboard/tree/master/examples/image-readers) has two readers to copy: raws with a JSON
+sidecar, and texts of hexadecimal values.
+
 Extensions listed in [`QABOARD_IMAGE_SERVERS`](/docs/deploy#optional-environment-variables) are images too: a folder of them shows
 as a sequence. Their thumbnails still need a reader, since QA-Board doesn't ask your image server for them.
 

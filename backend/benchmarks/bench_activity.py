@@ -2,16 +2,20 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
-#   "flask==3.1.3",
+#   # the backend's (backend/pyproject.toml), without python-ldap and python3-saml
+#   "flask",
 #   "flask-cors",
-#   "flask-login==0.6.3",
-#   "sqlalchemy==2.0.48",
-#   "sqlalchemy-utils==0.42.1",
+#   "flask-login",
+#   "flask-swagger-ui",
+#   "sqlalchemy>=2.1",
+#   "sqlalchemy-utils>=0.43",
+#   "alembic",
 #   "psycopg2-binary",
 #   "greenlet",
 #   "ujson",
 #   "numpy",
 #   "pytz",
+#   "tzdata",
 #   "pyyaml",
 #   "requests",
 #   "simplejson",
@@ -21,11 +25,16 @@
 #   "rich",
 #   "joblib",
 #   "psutil",
-#   "sentry-sdk",
+#   "sentry-sdk[flask]",
+#   "prometheus-client",
 #   "celery",
 #   "scipy",
 #   "scikit-image",
 #   "pillow",
+#   "av",
+#   "boto3",
+#   "joserfc",
+#   "google-re2",
 # ]
 # ///
 """
@@ -49,7 +58,6 @@ import json
 import time
 import argparse
 import datetime
-from backend import clock
 import statistics
 import functools
 from pathlib import Path
@@ -57,6 +65,11 @@ from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bench_api import setup_environment, sync_indexes  # noqa: E402
+
+
+def utcnow():
+  # not backend's: it can only be imported once setup_environment() ran
+  return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
 
 ME = 'user0003'  # scope=me: a user who runs a lot
 ADMIN = 'activity-admin'
@@ -106,7 +119,7 @@ def seed_older(cursor, args):
 
 
 def seed_activity(cursor, args):
-  now = clock.utcnow()
+  now = utcnow()
   deployed = now - datetime.timedelta(days=args.deployed_days)
   params = {"now": now, "deployed": deployed, "legacy": args.legacy, "stuck_batches": args.stuck_batches}
   cursor.execute("SELECT setseed(0.17)")

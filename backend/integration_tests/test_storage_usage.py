@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from .test_jobs import World, run_jobs, exists, storage, admin  # noqa: F401 (fixtures)
+from .test_jobs import World, count_queries, run_jobs, exists, storage, admin  # noqa: F401 (fixtures)
 
 
 @pytest.fixture
@@ -142,6 +142,49 @@ def test_batches_commits_branches(alice, world, storage):
   # page
   page = alice.get('/api/v1/storage/items?limit=1&offset=1').get_json()
   assert page["total"] == 3 and [i["batch_id"] for i in page["items"]] == [ids["saved"]]
+
+
+def test_queries_dont_grow_with_what_is_stored(alice, world, storage):
+  from backend.models import Milestone
+  setup_runs(world, storage)
+  member(world, 'alice', 'proj/a', 'proj/b')
+  views = [
+    lambda: alice.get('/api/v1/storage/overview'), lambda: alice.get('/api/v1/storage/overview?scope=all'), lambda: alice.get('/api/v1/storage/users'),
+    *[lambda group=group: alice.get(f'/api/v1/storage/items?scope=all&group={group}') for group in ('batch', 'commit', 'branch')],
+    *[lambda group=group: alice.post('/api/v1/storage/preview', json={"scope": "all", "group": group, "filters": {"older_than_days": 1}}) for group in ('batch', 'commit', 'branch')],
+  ]
+  few = [count_queries(view) for view in views]
+  for i in range(6):
+    hexsha = f'{i}' * 40
+    for label in ('default', 'saved'):
+      world.run(world.batch(f'proj/{"ab"[i % 2]}', hexsha=hexsha, label=label, branch=f'b{i}'), deleted=False, user=f'user{i}', size=GB)
+    # some with a short commit id
+    world.db.add(Milestone(project_id='proj/a', commit_project_id=f'proj/{"ab"[i % 2]}', commit_hexsha=hexsha[:8] if i % 3 else hexsha, batch='saved'))
+  world.commit()
+  refresh()
+  assert [count_queries(view) for view in views] == few
+  commits = alice.get('/api/v1/storage/items?scope=all&group=commit&sort=newest').get_json()
+  assert commits["total"] == 8 and all(c["milestones"] == ['saved'] for c in commits["items"] if c["hexsha"][0] in '012345')
+  kept = alice.post('/api/v1/storage/preview', json={"group": "commit", "filters": {"older_than_days": 1}}).get_json()["kept"]["milestones"]
+  assert kept["batches"] == 1, "hers"
+
+
+def test_people_batches_and_commits_are_counted_once(alice, admin, world, storage):
+  """A batch several people ran in, a commit with several batches: once in totals, whoever is counted"""
+  setup_runs(world, storage)
+  answer = admin.get('/api/v1/storage/overview?scope=all').get_json()
+  assert answer["totals"] == {"bytes": 40 * GB, "runs": 7, "batches": 3, "commits": 2, "projects": 2, "deleted": {"runs": 1, "bytes": 0, "unmeasured": 1}}
+  assert [(p["project_id"], p["bytes"], p["batches"], p["commits"]) for p in answer["projects"]] == [('proj/a', 36 * GB, 2, 1), ('proj/b', 4 * GB, 1, 1)]
+  users = admin.get('/api/v1/storage/users').get_json()["users"]
+  assert [(u["user_name"], u["bytes"], u["batches"], u["commits"], u["projects"]) for u in users] == [('alice', 39 * GB, 3, 2, 2), ('bob', GB, 1, 1, 1)]
+  # equal sizes: pages don't repeat or miss any
+  for i in range(5):
+    world.run(world.batch('proj/c', hexsha=f'{i}' * 40), deleted=False, user='bob', size=GB)
+  world.commit()
+  refresh()
+  pages = [admin.get(f'/api/v1/storage/items?scope=all&project=proj/c&limit=2&offset={offset}').get_json() for offset in (0, 2, 4, 6)]
+  assert [len(page["items"]) for page in pages] == [2, 2, 1, 0] and len({i["key"] for page in pages for i in page["items"]}) == 5
+  assert [page["total"] for page in pages[:3]] == [5, 5, 5]
 
 
 def test_folders(alice, world, storage):

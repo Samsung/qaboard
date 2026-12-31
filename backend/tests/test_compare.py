@@ -528,7 +528,7 @@ def compare_api(monkeypatch):
   spec = importlib.util.spec_from_file_location("backend.api._compare_under_test", path)
   module = importlib.util.module_from_spec(spec)
   spec.loader.exec_module(module)
-  module.milestones_of = lambda project_id, milestone_id=None: []
+  module.find_milestone = lambda project_id, reference: None
   module.runs_of = lambda batches: {b.id: [o.to_dict() for o in b.outputs] for b in batches}
   # the rules the project's owners set in the web app: none
   module.gate_settings = lambda session, project_id: None
@@ -779,9 +779,8 @@ def test_milestone_reference(compare_api, dummy_app):
     SimpleNamespace(id=11, label='v2.3.0', commit_hexsha='0000000', commit_project_id=None, batch='default', filter='', data={}),
     SimpleNamespace(id=10, label='', commit_hexsha=REF_HEXSHA, commit_project_id=None, batch='nightly', filter='indoor', data={'legacy_key': f'p/{REF_HEXSHA}/nightly'}),
   ]
-  compare_api.milestones_of = lambda project_id: milestones
-  # by its number in the project (backend/milestone_numbers.py: integration_tests/test_milestone_numbers.py)
-  compare_api.find_by_ref = lambda ref, project_id, query=None: next((m for m in milestones if str(m.id) == ref), None)
+  # integration_tests/test_compare.py tests which one it finds
+  compare_api.find_milestone = lambda project_id, reference: next((m for m in milestones if reference in (m.label, f'#{m.id}', m.data.get('legacy_key'))), None)
   new = make_commit(HEXSHA, {'default': fixture_outputs('new')})
   ref = make_commit(REF_HEXSHA, {'default': fixture_outputs('ref')}, id=2)
   data = call(compare_api, dummy_app, {HEXSHA: new, REF_HEXSHA: ref}, 'project=p&reference=v2.4.0').get_json()

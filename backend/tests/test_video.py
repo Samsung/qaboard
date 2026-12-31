@@ -152,6 +152,29 @@ def test_frames_of_a_lossy_video(clips):
   reader.close()
 
 
+def test_stepping_back_doesnt_decode_each_time(clips):
+  readers = videos.Readers()
+  readers.planes(clips['h264'], 20)
+  expected = {i: videos.Readers().planes(clips['h264'], i)[0] for i in range(10, 20)}
+  with patch.object(videos.FrameReader, 'frame', autospec=True, side_effect=videos.FrameReader.frame) as decode:
+    for index in range(19, 9, -1):
+      for plane, exact in zip(readers.planes(clips['h264'], index)[0], expected[index]):
+        np.testing.assert_array_equal(plane, exact)
+    assert decode.call_count <= 4
+  # bounded: in frames, and in bytes
+  assert len(readers.decoded) <= readers.frames
+  small = videos.Readers(max_bytes=1)
+  small.planes(clips['h264'], 3), small.planes(clips['h264'], 2)
+  assert [index for _, index in small.decoded] == [2]
+
+
+def test_compares_at_most_max_frames(clips):
+  whole = videos.compare(clips['new'], clips['changed'])
+  some = videos.compare(clips['new'], clips['changed'], max_frames=7)
+  assert some['frames'] == whole['frames'][:7]
+  assert (some['compared'], some['complete'], some['reason']) == (7, False, 'Compared the first 7 frames')
+
+
 def test_upsampled_values():
   y = np.arange(16, dtype=np.uint8).reshape(4, 4)
   u = np.array([[100, 101], [102, 103]], dtype=np.uint8)

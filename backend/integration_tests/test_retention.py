@@ -3,7 +3,7 @@ import datetime
 
 import pytest
 
-from .test_jobs import admin, storage, world, artifacts, job, now, run_jobs, start  # noqa: F401 (fixtures)
+from .test_jobs import admin, storage, world, artifacts, count_queries, job, now, run_jobs, start  # noqa: F401 (fixtures)
 from .test_migrations import alembic, sql  # noqa: F401 (fixture)
 
 
@@ -241,6 +241,22 @@ def test_new_subprojects_dont_follow_their_older_qaboard_yaml(admin, world):  # 
   assert applies(admin, 'group/repo/new') == ('forever', 'forever', 'parent', 'group/repo')
   save(admin, 'group/repo', None)
   assert applies(admin, 'group/repo/new') == ('1month', 'forever', 'server', None)
+
+
+def test_what_applies_is_read_once_whatever_the_schedules(admin, world):  # noqa: F811
+  from backend.models import JobSchedule
+  world.project('proj')
+  world.commit()
+  views = [lambda: admin.get('/api/v1/storage/rules'), lambda: admin.get('/api/v1/storage/rules?project=proj'),
+           lambda: admin.post('/api/v1/project/settings/retention/preview', json={"project": 'proj', "retention": {"results": '1month'}})]
+  def add(count):
+    for i in range(count):
+      # some have a default of their own (test_defaults_of_older_schedules_are_kept)
+      world.db.add(JobSchedule(name=f's{count}-{i}', kind='garbage_collect', cron='0 1 * * *', timezone='UTC', enabled=True,
+                               params={"default_older_than": '2months'} if i == 0 else {"dry_run": True}))
+    world.commit()
+    return [count_queries(view) for view in views]
+  assert add(2) == add(9)
 
 
 def test_defaults_of_older_schedules_are_kept(admin, world):  # noqa: F811

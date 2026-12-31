@@ -70,6 +70,8 @@ JOBS: Dict[str, List[str]] = {
     "backend/**", "qaboard/**", "pyproject.toml", "uv.lock",
     # not in the image (.dockerignore)
     "tests/**", "!tests/scripts/**", "!tests/realworld/**",
+    # nor these, the job mounts them (backend/tests/test_example_readers.py)
+    "examples/image-readers/**",
     # docker-compose.yml and production.yml give its settings and the database's
     "services/db/**", "deployments/deploy.py", "deployments/production.env", "production.yml",
     "backend/Dockerfile", ".dockerignore", "docker-compose.yml",

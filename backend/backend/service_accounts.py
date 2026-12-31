@@ -162,27 +162,52 @@ def delete(actor, user):
         meta={"revoked_tokens": revoked, "removed_grants": grants, "removed_ci_trust": len(policies)}, actor=actor)
 
 
+def serialize_many(users: list) -> list:
+  """Several accounts, without their tokens: a query for their roles, one for what we say of their tokens (CI jobs get one each)"""
+  from sqlalchemy import func
+  from . import tokens as tokens_lib
+  from .database import db_session
+  from .models import RoleGrant, Token
+  ids = [user.id for user in users]
+  if not ids:
+    return []
+  # grant_of's: a user has one grant at most on a resource
+  roles = {(id, resource_type, resource_id): role for id, resource_type, resource_id, role in
+           db_session.query(RoleGrant.subject_id, RoleGrant.resource_type, RoleGrant.resource_id, RoleGrant.role)
+           .filter(RoleGrant.subject_type == 'user', RoleGrant.subject_id.in_(ids))}
+  tokens = {id: (active, last_used_at) for id, active, last_used_at in
+            db_session.query(Token.user_id, func.count(Token.id).filter(tokens_lib.status_sql() == 'active'), func.max(Token.last_used_at))
+            .filter(Token.user_id.in_(ids)).group_by(Token.user_id)}
+  return [_serialize(user, roles.get((user.id, *resource_of(user))), *tokens.get(user.id, (0, None))) for user in users]
+
+
 def serialize(user, with_tokens: bool = False) -> dict:
   from . import tokens as tokens_lib
   grant = grant_of(user)
   tokens = sorted(user.tokens, key=lambda t: (t.created_at is not None, t.created_at, t.id), reverse=True)
-  info = {
+  info = _serialize(user, grant.role if grant is not None else None, sum(1 for t in tokens if tokens_lib.status(t) == 'active'),
+                    max((t.last_used_at for t in tokens if t.last_used_at), default=None))
+  if with_tokens:
+    # CI jobs get a token each (backend/ci_trust.py): once expired, they're only noise
+    info["tokens"] = [tokens_lib.serialize(t) for t in tokens if t.kind not in tokens_lib.TEMPORARY_KINDS or tokens_lib.status(t) == 'active']
+  return info
+
+
+def _serialize(user, role: Optional[str], active_tokens: int, last_used_at) -> dict:
+  from .ci_trust import policies_of, serialize_policy
+  from .tokens import iso
+  return {
     "id": user.id, "public_id": user.public_id,
     "name": user.full_name,
     "user_name": user.user_name,
     "description": (user.data or {}).get('description') or '',
     "owner_type": user.owner_type,
     "project": user.owner_id if user.owner_type == 'project' else None,
-    "role": grant.role if grant is not None else None,
+    "role": role,
     "status": user.status,
-    "created_at": tokens_lib.iso(user.created_date),
+    "created_at": iso(user.created_date),
     "created_by": (user.data or {}).get('created_by'),
-    "active_tokens": sum(1 for t in tokens if tokens_lib.status(t) == 'active'),
-    "last_used_at": tokens_lib.iso(max((t.last_used_at for t in tokens if t.last_used_at), default=None)),
+    "active_tokens": active_tokens,
+    "last_used_at": iso(last_used_at),
+    "ci_trust": [serialize_policy(p) for p in policies_of(user)],
   }
-  from .ci_trust import policies_of, serialize_policy
-  info["ci_trust"] = [serialize_policy(p) for p in policies_of(user)]
-  if with_tokens:
-    # CI jobs get a token each (backend/ci_trust.py): once expired, they're only noise
-    info["tokens"] = [tokens_lib.serialize(t) for t in tokens if t.kind not in tokens_lib.TEMPORARY_KINDS or tokens_lib.status(t) == 'active']
-  return info

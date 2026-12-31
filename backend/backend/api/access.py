@@ -8,9 +8,9 @@ from backend.flask_app import app
 from backend.database import db_session
 from ..audit import audit
 from ..access import authorize, can, denied, effective_visibility, owners, role_of, hides_projects
-from ..access.grants import AccessError, clean_path, set_grant, grants_on, serialize as serialize_grant, set_visibility, check_keeps_an_owner, changed
+from ..access.grants import AccessError, clean_path, set_grant, grants_on, serialize as serialize_grant, serialize_many as serialize_grants, set_visibility, check_keeps_an_owner, changed
 from ..access.policy import ROLES, LEVELS
-from ..sign_in.access import notify, public_url, serialize as serialize_request
+from ..sign_in.access import notify, public_url, serialize as serialize_request, with_users
 from ..settings import app_name
 from ..tokens import utcnow
 from ..sign_in.profiles import avatar_url
@@ -54,7 +54,7 @@ def pending_requests(project_id, user_id=None):
   query = AccessRequest.query.filter(AccessRequest.kind == 'project', AccessRequest.resource_id == project_id, AccessRequest.status == 'pending')
   if user_id is not None:
     query = query.filter(AccessRequest.user_id == user_id)
-  return query.order_by(AccessRequest.created_at).all()
+  return with_users(query).order_by(AccessRequest.created_at).all()
 
 
 @app.route('/api/v1/project/access', methods=['GET'])
@@ -83,7 +83,7 @@ def project_access():
     mine = pending_requests(project_id, user.id)
     body["my_request"] = serialize_request(mine[0]) if mine else None
   if can_manage:
-    body["grants"] = [serialize_grant(grant, project_id) for grant in grants_on(project_id)]
+    body["grants"] = serialize_grants(grants_on(project_id), project_id)
     body["requests"] = [serialize_request(r) for r in pending_requests(project_id)]
   return jsonify(body)
 

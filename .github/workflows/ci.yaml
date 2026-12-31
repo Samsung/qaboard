@@ -280,9 +280,11 @@ jobs:
           ./deployments/deploy.py deployments/production.env compose up -d --wait db redis
           ./deployments/deploy.py deployments/production.env compose exec -T db postgres --version
       - name: Unit tests
-        # The database tests (e.g. the metrics' aggregation) use temporary tables in transactions they roll back
+        # The database tests (e.g. the metrics' aggregation) use temporary tables in transactions they roll back.
+        # The image doesn't have the examples, that tests/test_example_readers.py checks
         run: >-
           ./deployments/deploy.py deployments/production.env compose run --rm -T --no-deps --pull never
+          -v "$PWD/examples:/qaboard/examples:ro"
           -e QABOARD_TEST_DATABASE_URL=postgresql://qaboard:password@db:5432/qaboard
           backend python -m pytest -q -p no:cacheprovider -n 4 tests
       - name: Integration tests

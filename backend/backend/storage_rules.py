@@ -2,6 +2,7 @@
 The deletion rules that apply to a project, in words users understand: what the schedules admins set up
 (Admin > Storage) delete, when, and what they keep, with the project's retention (backend/retention.py).
 """
+import functools
 from typing import Optional, List
 
 from . import retention
@@ -24,15 +25,24 @@ def applies(schedule: JobSchedule, project_id: Optional[str]) -> bool:
   return matches(project_id, include, params.get('exclude_projects') or [])
 
 
-def garbage_rule(params: dict, project: Optional[Project]) -> dict:
+class Settings:
+  """What the rules say follows the server's settings and the project's: read once, not for each schedule"""
+  def __init__(self, project: Optional[Project]):
+    self.project = project
+    self.of_server = functools.cache(lambda: retention.of_server(db_session))
+    # `default`: the schedule's, see retention.of_project
+    self.of_project = functools.cache(lambda default: retention.of_project(db_session, project.id, default=default) if project else None)
+
+
+def garbage_rule(params: dict, settings: Settings) -> dict:
   title = "Old results are deleted"
-  if project is None:
-    default = retention.longest(*(v for v in (retention.of_server(db_session).default, params.get('default_older_than')) if v))
+  keeps = settings.of_project(params.get('default_older_than'))
+  if keeps is None:
+    default = retention.longest(*(v for v in (settings.of_server().default, params.get('default_older_than')) if v))
     after = params.get('older_than')
     detail = (f"The files of runs on commits without new runs for {after} are deleted (set by the admins for these projects)." if after
               else f"The files of old runs are deleted, as each project's retention says: by default, on commits without new runs for {default}.")
     return {"title": title, "detail": detail + " The runs stay listed, as deleted.", "keeps": "Milestones are kept.", "after": after or default}
-  keeps = retention.of_project(db_session, project.id, default=params.get('default_older_than'))
   if keeps.error:
     return {"title": title, "detail": f"Nothing is deleted in this project: {keeps.error}.", "keeps": "", "after": None}
   limits = Limits.of(keeps, utcnow(), before=params.get('older_than'), can_delete_artifacts=bool(params.get('delete_artifacts')))
@@ -60,7 +70,7 @@ def garbage_rule(params: dict, project: Optional[Project]) -> dict:
   }
 
 
-def rule(schedule: JobSchedule, project: Optional[Project]) -> Optional[dict]:
+def rule(schedule: JobSchedule, settings: Settings) -> Optional[dict]:
   params = schedule.params or {}
   when = describe_cron(schedule.cron, schedule.timezone)
   scope = in_words(params.get('projects') or ['*'])
@@ -83,7 +93,7 @@ def rule(schedule: JobSchedule, project: Optional[Project]) -> Optional[dict]:
     }[runs]
     return {**base, "title": "Deleted runs are removed", "detail": what, "keeps": "Milestones are kept."}
   if schedule.kind == 'garbage_collect':
-    return {**base, **garbage_rule(params, project)}
+    return {**base, **garbage_rule(params, settings)}
   if schedule.kind == 'delete_artifacts':
     keep = params.get('keep') or []
     detail = f"The artifacts of commits without runs for {params.get('older_than')} are deleted."
@@ -96,13 +106,13 @@ def rule(schedule: JobSchedule, project: Optional[Project]) -> Optional[dict]:
 
 def rules(project_id: Optional[str] = None) -> List[dict]:
   """The enabled schedules that delete something in the project (all of them without a project), the soonest first"""
-  project = db_session.get(Project, project_id) if project_id else None
+  settings = Settings(db_session.get(Project, project_id) if project_id else None)
   answer = []
   schedules = JobSchedule.query.filter(JobSchedule.enabled.is_(True)).order_by(JobSchedule.next_run_at.asc().nullslast()).all()
   for schedule in schedules:
     if schedule.kind not in ('hard_delete', 'garbage_collect', 'delete_artifacts') or not applies(schedule, project_id):
       continue
-    item = rule(schedule, project)
+    item = rule(schedule, settings)
     if item:
       answer.append(item)
   return answer

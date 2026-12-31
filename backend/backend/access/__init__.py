@@ -14,7 +14,7 @@ import datetime
 from backend import clock
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import TYPE_CHECKING, Optional, List
+from typing import TYPE_CHECKING, Dict, Iterable, List, Optional, Tuple
 
 from flask import g, has_request_context, jsonify
 
@@ -233,20 +233,38 @@ def owners(project_id: str, limit=10) -> list:
           .filter(RoleGrant.resource_type == 'project', RoleGrant.role == 'owner', RoleGrant.resource_id.in_(prefixes(project_id)))
           .filter(or_(RoleGrant.expires_at.is_(None), RoleGrant.expires_at > now()))
           .order_by(RoleGrant.id).limit(limit).all())
-  return [subject_of(r.subject_type, r.subject_id) for r in rows]
+  subjects = subjects_of((r.subject_type, r.subject_id) for r in rows)
+  return [subjects[r.subject_type, r.subject_id] for r in rows]
 
 
 def subject_of(subject_type: str, subject_id: int) -> dict:
+  return subjects_of([(subject_type, subject_id)])[subject_type, subject_id]
+
+
+def subjects_of(subjects: Iterable[Tuple[str, int]]) -> Dict[Tuple[str, int], dict]:
+  """{(type, id): who it is} of many users and groups, in a query for each: Access pages list hundreds of members"""
   from ..models import User, Group
-  if subject_type == 'user':
-    user = User.query.filter(User.id == subject_id).one_or_none()
-    from ..sign_in.profiles import avatar_url
-    return {"type": "user", "id": subject_id, "public_id": user.public_id if user else None,
-            "name": user.user_name if user else "a deleted user", "full_name": (user.full_name if user else None),
-            "kind": user.kind if user else None, "avatar_url": avatar_url(user)}
-  group = Group.query.filter(Group.id == subject_id).one_or_none()
-  return {"type": "group", "id": subject_id, "public_id": group.public_id if group else None,
-          "name": group.name if group else "a deleted group"}
+  from ..sign_in.profiles import avatar_url
+  asked = set(subjects)
+  user_ids = sorted({id for type, id in asked if type == 'user'})
+  group_ids = sorted({id for type, id in asked if type != 'user'})
+  # only what we show: not `data`, everything the directory knows about each
+  users = {u.id: u for u in User.query.with_entities(User.id, User.public_id, User.user_name, User.full_name, User.kind, User.profile)
+           .filter(User.id.in_(user_ids))} if user_ids else {}
+  groups = {group.id: group for group in Group.query.with_entities(Group.id, Group.public_id, Group.name).filter(Group.id.in_(group_ids))} if group_ids else {}
+  found = {}
+  for subject_type, subject_id in asked:
+    if subject_type == 'user':
+      user = users.get(subject_id)
+      found[subject_type, subject_id] = {
+        "type": "user", "id": subject_id, "public_id": user.public_id if user else None,
+        "name": user.user_name if user else "a deleted user", "full_name": (user.full_name if user else None),
+        "kind": user.kind if user else None, "avatar_url": avatar_url(user)}
+    else:
+      group = groups.get(subject_id)
+      found[subject_type, subject_id] = {"type": "group", "id": subject_id, "public_id": group.public_id if group else None,
+                                         "name": group.name if group else "a deleted group"}
+  return found
 
 
 VERBS = {

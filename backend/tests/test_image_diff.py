@@ -8,7 +8,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from backend.api.image_diff import block_reduce, difference_map, find_regions, value_scale, yiq_distance
+from backend.api import image_diff
+from backend.api.image_diff import METHODS, as_rgb, block_reduce, difference_map, find_regions, value_scale, yiq_distance
 
 # their files are in the temporary folder (see conftest.py)
 pytestmark = pytest.mark.usefixtures('storage_in_tmp')
@@ -154,6 +155,46 @@ def test_block_reduce_pads_partial_blocks():
   assert block_reduce(array, 1, np.max) is array
 
 
+def largest_of_cells(new, ref, factor, scale_new, scale_ref):
+  """What difference_map's bands, chunks and threads must give"""
+  distance = yiq_distance(as_rgb(new, scale_new), as_rgb(ref, scale_ref))
+  return np.array([[distance[y:y + factor, x:x + factor].max() for x in range(0, new.shape[1], factor)] for y in range(0, new.shape[0], factor)])
+
+
+@pytest.mark.parametrize('dtype', ['uint8', 'uint16', 'float32'])
+@pytest.mark.parametrize('shape', [(5, 7), (130, 1030), (1030, 700, 3), (300, 2100, 4), (2100, 200, 1), (40, 40000), (70, 9000, 3)])
+def test_difference_of_every_shape_and_type(shape, dtype):
+  rng = np.random.default_rng(0)
+  ref = (rng.random(shape) * {'uint8': 255, 'uint16': 1000, 'float32': 1}[dtype]).astype(dtype)
+  new = ref.copy()
+  # the rest is the same: bands with nothing to compare
+  new[shape[0] // 2:, shape[1] // 3:] = ref[::-1, ::-1][shape[0] // 2:, shape[1] // 3:]
+  delta, factor = difference_map(new, ref, 'yiq')
+  assert delta.dtype == np.float32
+  np.testing.assert_allclose(delta, largest_of_cells(new, ref, factor, value_scale(new), value_scale(ref)), rtol=1e-5, atol=1e-6)
+
+
+def test_difference_ignores_no_missing_value():
+  # NaN pixels: their cell has no difference we know, the others do
+  ref = np.zeros((200, 200), dtype=np.float32)
+  new = ref.copy()
+  new[10, 10], new[50, 60] = np.nan, 1
+  delta, _ = difference_map(new, ref, 'yiq')
+  assert np.isnan(delta[10, 10]) and np.isnan(delta).sum() == 1 and delta[50, 60] > 0.9
+
+
+def test_ssim_and_ciede2000_are_the_librarys():
+  import skimage.color
+  from skimage.metrics import structural_similarity
+  for ref in (gradient(300, 400), gradient(300, 400)[:, :, 0]):
+    new = with_square(ref, 100, 100, 40, 20)
+    rgb_new, rgb_ref = as_rgb(new, 1), as_rgb(ref, 1)
+    _, ssim = structural_similarity(rgb_new, rgb_ref, data_range=255, channel_axis=2, full=True)
+    np.testing.assert_array_equal(difference_map(new, ref, 'ssim')[0], (1 - ssim.min(axis=2)).astype(np.float32))
+    lab_new, lab_ref = (skimage.color.rgb2lab(image / 255) for image in (rgb_new, rgb_ref))
+    np.testing.assert_array_equal(difference_map(new, ref, 'ciede2000')[0], skimage.color.deltaE_ciede2000(lab_new, lab_ref).astype(np.float32))
+
+
 # --- the endpoint ---
 
 @pytest.fixture
@@ -233,3 +274,39 @@ def test_endpoint_compares_with_another_file_of_the_reference(find):
   # same image as new except the square: path_ref names the reference's file
   regions = json.loads(find(path_ref='other.png').get_data())
   assert contains(regions[0], 310, 210)
+
+
+def test_endpoint_computes_the_difference_once(find):
+  """Other sizes and numbers of regions are found in the same difference"""
+  import backend.api.image as image_api
+  with patch.object(image_api, 'difference_map', wraps=image_api.difference_map) as compute:
+    first = json.loads(find(count=5).get_data())
+    assert json.loads(find(count=6).get_data())[:5] == first
+    find(min_size=10)
+    assert compute.call_count == 1
+    find(diff_type='ssim')
+    find(path_ref='other.png')
+    assert compute.call_count == 3
+
+
+@pytest.mark.parametrize('method', METHODS)
+@pytest.mark.parametrize('dtype,channels', [('u1', 3), ('u2', None), ('u2', 3)])
+def test_difference_of_images_read_from_their_files(tmp_path, monkeypatch, method, dtype, channels):
+  """The same as in memory, and never the whole image: np.asarray(image) would read 1.2 GB for 200 megapixels"""
+  from backend import image_regions
+  rng = np.random.default_rng(1)
+  shape = (1300, 900) if channels is None else (1300, 900, channels)
+  arrays, images = [], []
+  for name in ('new', 'ref'):
+    arrays.append(rng.integers(0, 200, shape).astype(dtype))
+    arrays[-1].tofile(tmp_path / name)
+    images.append(image_regions.FileRegions(tmp_path / name, shape, dtype))
+  monkeypatch.setattr(image_diff, 'BAND_PIXELS', 60_000)
+  reads = []
+  read = image_regions.FileRegions.read
+  monkeypatch.setattr(image_regions.FileRegions, 'read', lambda self, y0, y1, x0, x1: reads.append((y1 - y0) * (x1 - x0)) or read(self, y0, y1, x0, x1))
+  monkeypatch.setattr(image_regions, 'CHUNK_BYTES', 60_000)
+  found, factor = difference_map(*images, method)
+  expected, expected_factor = difference_map(*arrays, method)
+  assert factor == expected_factor and np.array_equal(found, expected)
+  assert max(reads) <= 70_000

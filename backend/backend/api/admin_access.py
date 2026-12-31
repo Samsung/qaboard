@@ -2,11 +2,13 @@
 The admin panel's groups (members and the sign-in rules that fill them) and roles on all projects (Appendix D.5).
 """
 from flask import request, jsonify, g
+from sqlalchemy import func
+from sqlalchemy.orm import selectinload
 
 from backend.flask_app import app
 from backend.database import db_session
 from ..audit import audit, diff
-from ..access.grants import AccessError, parse_expiry, set_grant, serialize as serialize_grant, changed
+from ..access.grants import AccessError, parse_expiry, set_grant, serialize as serialize_grant, serialize_many as serialize_grants, changed
 from ..tokens import iso, utcnow
 from ..sign_in.profiles import avatar_url
 from .auth import admin_required
@@ -15,12 +17,24 @@ from ..models import Group, RoleGrant, User
 from .access import access_error
 
 
-def serialize_group(group, members=None, rules=None) -> dict:
+def count_per_group(model, group_ids) -> dict:
+  """{group id: how many rows of `model` (members, rules) it has}, in one query. Groups without any are missing"""
+  return dict(db_session.query(model.group_id, func.count(model.id)).filter(model.group_id.in_(group_ids)).group_by(model.group_id).all())
+
+
+def serialize_groups(groups: list) -> list:
   from ..models import GroupMember, GroupRule
+  ids = [group.id for group in groups]
+  members, rules = count_per_group(GroupMember, ids), count_per_group(GroupRule, ids)
+  return [serialize_group(group, member_count=members.get(group.id, 0), rule_count=rules.get(group.id, 0)) for group in groups]
+
+
+def serialize_group(group, members=None, rules=None, member_count: int = 0, rule_count: int = 0) -> dict:
+  """With its `members` and `rules` (all of them: they say how many it has), or only their counts"""
   body = {
     "id": group.id, "public_id": group.public_id, "name": group.name, "description": group.description, "created_at": iso(group.created_at),
-    "member_count": GroupMember.query.filter(GroupMember.group_id == group.id).count(),
-    "rule_count": GroupRule.query.filter(GroupRule.group_id == group.id).count(),
+    "member_count": member_count if members is None else len(members),
+    "rule_count": rule_count if rules is None else len(rules),
   }
   if members is not None:
     body["members"] = [{
@@ -76,7 +90,7 @@ def clean_name(value):
 def admin_groups():
   from ..models import Group
   if request.method == 'GET':
-    return jsonify({"groups": [serialize_group(group) for group in Group.query.order_by(Group.name).all()], "sync": groups_sync()})
+    return jsonify({"groups": serialize_groups(Group.query.order_by(Group.name).all()), "sync": groups_sync()})
   body = request.get_json(silent=True) or {}
   name = clean_name(body.get('name'))
   if not name:
@@ -125,7 +139,9 @@ def admin_group(group_id):
     if changes := diff(before, {"name": group.name, "description": group.description}):
       audit('group.update', 'group', group.id, group.name, changes=changes)
     db_session.commit()
-  members = GroupMember.query.filter(GroupMember.group_id == group.id).order_by(GroupMember.added_at).all()
+  # their users in one query, not one per member, and without `data`, everything the directory knows about them
+  shown = selectinload(GroupMember.user).load_only(User.public_id, User.user_name, User.full_name, User.email, User.profile)
+  members = GroupMember.query.options(shown).filter(GroupMember.group_id == group.id).order_by(GroupMember.added_at).all()
   rules = GroupRule.query.filter(GroupRule.group_id == group.id).order_by(GroupRule.id).all()
   return jsonify(serialize_group(group, members, rules))
 
@@ -241,7 +257,7 @@ def admin_grants():
     if resource_type not in ('instance', 'project'):
       return jsonify({"error": "resource_type is instance or project."}), 400
     rows = RoleGrant.query.filter(RoleGrant.resource_type == resource_type).order_by(RoleGrant.resource_id, RoleGrant.id).limit(1000).all()
-    return jsonify({"grants": [serialize_grant(grant) for grant in rows]})
+    return jsonify({"grants": serialize_grants(rows)})
   body = request.get_json(silent=True) or {}
   try:
     expires_at = parse_expiry(body.get('expires_at'))

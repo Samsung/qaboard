@@ -1,11 +1,12 @@
 """
 How many runs each batch has per status: backend/run_counts.py says how triggers on outputs keep it up to date. The
-migration c7e9a1b3d5f8 creates it on existing databases (and fills it): keep both the same, since new databases get the
+migrations c7e9a1b3d5f8 and 4b19e7d2a6c5 create it on existing databases (and fill it): keep both the same, since new databases get the
 table from this model (Base.metadata.create_all).
 """
+import datetime
 import decimal
 
-from sqlalchemy import BigInteger, Integer, Numeric, DDL, event
+from sqlalchemy import BigInteger, DateTime, Integer, Numeric, DDL, event
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.database import Base
@@ -28,6 +29,10 @@ class BatchRunCount(Base):
   deleted: Mapped[int] = mapped_column(Integer, nullable=False)
   # a sum of 64-bit hashes
   fingerprint: Mapped[decimal.Decimal] = mapped_column(Numeric, nullable=False)
+  # the runs that started between the two, and that the counts say everything of: rows from before have none
+  plain: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
+  first_started: Mapped[datetime.datetime | None] = mapped_column(DateTime)
+  last_started: Mapped[datetime.datetime | None] = mapped_column(DateTime)
 
 
 # create_all creates outputs first: the triggers are on it

@@ -12,9 +12,12 @@ This module answers two questions:
 import os
 import json
 import fnmatch
+from itertools import islice
 from pathlib import Path
 from shlex import quote
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
+
+from qaboard.file_stats import stat_many
 
 
 CONFIG_NAMES = ('qaboard.yaml', 'qatools.yaml')
@@ -119,11 +122,10 @@ def artifacts_status(artifacts_dir: Path, repo_artifacts_dir: Path, is_subprojec
       except Exception as e:
         problems.append(f"Could not read the artifacts manifest {manifest.name}: {e}")
         continue
-      for file in files:
-        if nb_checked_files >= max_checked_files:
-          break
-        nb_checked_files += 1
-        if not (repo_artifacts_dir / file).exists() and not (elsewhere is not None and elsewhere(normalize(file))):
+      checked = list(islice(files, max(0, max_checked_files - nb_checked_files)))
+      nb_checked_files += len(checked)
+      for file, stat in zip(checked, stat_many(repo_artifacts_dir / file for file in checked)):
+        if stat is None and not (elsewhere is not None and elsewhere(normalize(file))):
           nb_missing_files += 1
           if len(missing_files) < 10:
             missing_files.append(file)
@@ -232,7 +234,9 @@ class Protected:
 
 def normalize(relative_path: str) -> str:
   # "sub/a/../b/x" is "sub/b/x"
-  return Path(os.path.normpath(str(relative_path))).as_posix()
+  path = os.path.normpath(str(relative_path))
+  # what as_posix() does here, for the thousands of files of a commit's manifests
+  return path if os.sep == '/' else Path(path).as_posix()
 
 
 def protected_by_siblings(repo_artifacts_dir: Path, siblings: Iterable[Tuple[Path, Path]], own_dir: Optional[Path] = None) -> Protected:

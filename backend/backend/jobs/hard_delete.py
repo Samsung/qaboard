@@ -24,7 +24,7 @@ from sqlalchemy.orm import contains_eager
 
 from ..locations import local_path
 from ..database import db_session, end_transaction
-from ..models import Project, CiCommit, Batch, Output
+from ..models import Project, CiCommit, Batch, BatchRunCount, Output
 from .. import deleted_batches
 from ..storage import check_storage_path
 from ..fs_utils import rmtree, rm_empty_parents
@@ -41,6 +41,8 @@ PARAMS = ('projects', 'exclude_projects', 'runs', 'created_before', 'created_aft
 RUNS = ('deleted', 'missing_files', 'both')
 COMMITS_PER_PAGE = 200
 ROWS_PER_DELETE = 5_000
+# estimate: over this many batches with deleted runs, it reads all the runs
+MAX_BATCHES = 5_000
 
 
 def validate(params: dict) -> dict:
@@ -86,6 +88,24 @@ def candidate_runs(query, runs, before, after):
   return query
 
 
+# How many candidate_runs() of any date, from the counts kept for each batch (run_counts.py): much faster than reading the runs
+ESTIMATE_ALL = """
+  SELECT c.project_id, sum(n.runs - n.pending)
+  FROM batch_run_counts n JOIN batches b ON b.id = n.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
+  WHERE c.project_id = ANY(:projects)
+  GROUP BY c.project_id HAVING sum(n.runs - n.pending) > 0"""
+# The counts don't say if deleted runs are running again: where some of the batch's runs are, we look
+ESTIMATE_DELETED = """
+  SELECT project_id, sum(runs) FROM (
+    SELECT c.project_id, CASE WHEN n.pending = 0 THEN n.deleted ELSE (
+      SELECT count(*) FROM outputs o WHERE o.batch_id = n.batch_id AND o.deleted AND o.is_pending IS NOT TRUE) END AS runs
+    FROM (SELECT batch_id, sum(deleted) AS deleted, sum(pending) AS pending
+          FROM batch_run_counts GROUP BY batch_id HAVING sum(deleted) > 0) n
+    JOIN batches b ON b.id = n.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
+    WHERE c.project_id = ANY(:projects)) deleted
+  GROUP BY project_id HAVING sum(runs) > 0"""
+
+
 def estimate(params: dict, timeout_seconds=20) -> dict:
   """How many runs match, per project, before excluding the milestones and checking the disk. Raises on timeout."""
   from sqlalchemy import text
@@ -96,12 +116,23 @@ def estimate(params: dict, timeout_seconds=20) -> dict:
     return {"total": 0, "projects": {}}
   try:
     db_session.execute(text(f"SET LOCAL statement_timeout = {int(timeout_seconds * 1000)}"))
+    if not before and not after:
+      # compiling the query takes longer than running it: PostgreSQL can't guess how few batches we look at
+      db_session.execute(text("SET LOCAL jit = off"))
+      counts = {project_id: int(runs) for project_id, runs in db_session.execute(
+        text(ESTIMATE_DELETED if params['runs'] == 'deleted' else ESTIMATE_ALL), {"projects": project_ids})}
+      return {"total": sum(counts.values()), "projects": dict(sorted(counts.items(), key=lambda kv: -kv[1]))}
     query = (db_session.query(CiCommit.project_id, func.count(Output.id))
              .select_from(Output)
              .join(Batch, Output.batch_id == Batch.id)
              .join(CiCommit, Batch.ci_commit_id == CiCommit.id)
              .filter(CiCommit.project_id.in_(project_ids))
              .group_by(CiCommit.project_id))
+    if params['runs'] == 'deleted':
+      # few batches have deleted runs: without those, we'd read every run
+      with_deleted = [id for (id,) in db_session.query(BatchRunCount.batch_id).filter(BatchRunCount.deleted > 0).distinct().limit(MAX_BATCHES + 1)]
+      if len(with_deleted) <= MAX_BATCHES:
+        query = query.filter(Output.batch_id.in_(with_deleted))
     counts = dict(candidate_runs(query, params['runs'], before, after).all())
   finally:
     db_session.rollback()
