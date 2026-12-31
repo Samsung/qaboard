@@ -10,8 +10,11 @@ const widths = { blocks: [368, 1], params: [280, 0.85], images: [320, 1.5] };
 // which one takes the room of a closed one, the first that is open. Parameters: the one it goes away from
 const takers = { blocks: ['images', 'params'], images: ['params', 'blocks'], left: ['images', 'blocks'], right: ['blocks', 'images'] };
 
-/** `closed`: {blocks, params, images} => the side it's closed to, or nothing */
-export const columns_of = closed => {
+/** `closed`: {blocks, params, images} => the side it's closed to, or nothing. `need`: how wide the blocks would like to be, e.g. with many streams (px): they get it, up to almost half, if the others keep their least */
+export const columns_of = (closed, need = 0) => {
+  // (with the gaps between the three)
+  const others = 6 + names.slice(1).reduce((sum, name) => sum + (closed[name] ? 30 : widths[name][0]), 0);
+  const least = name => name === 'blocks' && need > widths.blocks[0] ? `max(${widths.blocks[0]}px, min(${need}px, 46%, 100% - ${others}px))` : `${widths[name][0]}px`;
   const parts = Object.fromEntries(names.map(name => [name, widths[name][1]]));
   for (const name of names.filter(name => closed[name])) {
     const taker = takers[name === 'params' ? closed.params : name].find(other => !closed[other]);
@@ -19,11 +22,11 @@ export const columns_of = closed => {
   }
   // without the images, half each
   if (closed.images && !closed.blocks && !closed.params) parts.blocks = parts.params = 1;
-  return names.map(name => closed[name] ? '30px' : `minmax(${widths[name][0]}px, ${parts[name]}fr)`).join(' ');
+  return names.map(name => closed[name] ? '30px' : `minmax(${least(name)}, ${parts[name]}fr)`).join(' ');
 };
 
-/** `images_out`: the images are in their own window, a strip stands for them */
-export const usePanels = images_out => {
+/** `images_out`: the images are in their own window, a strip stands for them. `need`: of columns_of */
+export const usePanels = (images_out, need) => {
   const saved = usePrefsStore(state => state.simulationClosed);
   const save = usePrefsStore(state => state.setSimulationClosed);
   const wanted = { ...saved, images: images_out ? 'right' : saved.images };
@@ -36,7 +39,7 @@ export const usePanels = images_out => {
   };
   return {
     closed,
-    columns: columns_of(closed),
+    columns: columns_of(closed, need),
     // (Parameters: only to a side when the window that would grow, on the other one, is open)
     can_close: (name, to) => names.filter(other => !closed[other]).length > 1 && !(name === 'params' && closed[to === 'left' ? 'images' : 'blocks']),
     close: change,

@@ -25,6 +25,9 @@ it('gives the room of a closed window to the one it goes away from, and the thir
   expect(columns_of({ params: 'right' })).toBe('minmax(368px, 1.85fr) 30px minmax(320px, 1.5fr)');
   expect(columns_of({ blocks: 'left' })).toBe('30px minmax(280px, 0.85fr) minmax(320px, 2.5fr)');
   expect(columns_of({ images: 'right' })).toBe('minmax(368px, 1fr) minmax(280px, 1fr) 30px');
+  // many streams: the blocks get the room they need, up to almost half
+  expect(columns_of({}, 520)).toBe('minmax(max(368px, min(520px, 46%, 100% - 606px)), 1fr) minmax(280px, 0.85fr) minmax(320px, 1.5fr)');
+  expect(columns_of({}, 300)).toBe(columns_of({}));
   expect(columns_of({ blocks: 'left', params: 'right' })).toMatch(/^30px 30px minmax\(320px, 3\.35/);
 });
 

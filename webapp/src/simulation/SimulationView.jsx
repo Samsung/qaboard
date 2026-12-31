@@ -179,7 +179,9 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
     view: { ...view, controls: { image_mode, image_diff, diff } },
     onChange: ({ controls: changes }) => onControlsChange(changes),
   });
-  const panels = usePanels(images_window.is_open);
+  // how wide the list of blocks would like to be, with its border and what's around it
+  const [need, setNeed] = useState(0);
+  const panels = usePanels(images_window.is_open, need && need + 6);
   const { closed } = panels;
   const openImagesWindow = () => {
     if (!images_window.open()) toaster.show({ message: 'The browser blocked the window: allow pop-ups for this site, then try again', intent: Intent.WARNING, timeout: 10000 }, 'simulation-images');
@@ -246,7 +248,7 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
         <div className="qa-sim-panel" hidden={!!closed.blocks}>
           <h3>Blocks <span className="qa-sim-take-outs"><CloseArrow panels={panels} name="blocks" label="Blocks" to="left"/></span></h3>
           <ListScroll>
-            {blocks.length > 0 ? <BlockList blocks={blocks} has_streams={has_streams} selected={selected} onSelect={index => setSelectedId(blocks[index]?.id ?? false)} edited_blocks={edited_blocks}
+            {blocks.length > 0 ? <BlockList blocks={blocks} has_streams={has_streams} selected={selected} onSelect={index => setSelectedId(blocks[index]?.id ?? false)} edited_blocks={edited_blocks} onNeed={setNeed}
               onStop={stop && (block => edit(stop, block?.id ?? ''))}
               onBypass={(skipped, on) => skipped.forEach(block => edit(block.bypass, on))}
             />

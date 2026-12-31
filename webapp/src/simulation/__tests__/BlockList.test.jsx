@@ -2,7 +2,7 @@
  * The list of blocks of a simulation: its sub-chains.
  * Run with: cd webapp && npm test -- simulation
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { BlockList } from '../BlockList';
 
@@ -72,4 +72,29 @@ it('keeps the columns as wide when a sub-chain closes', () => {
   expect(open).toContain('denoise');
   fireEvent.click(button('FE'));
   expect(widths()).toBe(open);
+});
+
+// where names are measured: 60px each
+describe('many streams', () => {
+  const observers = [];
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback) { observers.push(callback); }
+      observe(target) { queueMicrotask(() => observers.at(-1)([{ target: { dataset: target.dataset, offsetWidth: 60 } }])); }
+      unobserve() {}
+      disconnect() {}
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('asks for the room of lines of 3, and gives it to the side with the most', async () => {
+    const names = count => Array.from({ length: count }, (_, i) => ({ name: `s${i}` }));
+    const onNeed = vi.fn();
+    render(<BlockList blocks={[{ id: 'a', path: ['a'], name: 'a', enabled: true, inputs: names(1), outputs: names(10) }]} has_streams selected={-1} onSelect={() => {}} edited_blocks={new Set()} onNeed={onNeed}/>);
+    await act(async () => {});
+    // 60 + 12 for one input, 3 × 60 + 12 and the scrollbar for the outputs
+    expect(onNeed).toHaveBeenLastCalledWith(72 + 215);
+    const table = screen.getByRole('table', { name: 'Blocks' });
+    expect(parseFloat(table.style.getPropertyValue('--in-part'))).toBeCloseTo(100 * 72 / 287);
+  });
 });
