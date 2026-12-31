@@ -367,15 +367,17 @@ td .qa-sim-sign { z-index: 0; height: 23px; }
 .qa-sim-panel:last-child .qa-sim-scroll:has(> .qa-sim-note:only-child) { background: none; box-shadow: none; }
 
 /* the status bar: one frame around all it says, and the button to choose the metrics */
-.qa-sim-status { min-height: 30px; display: flex; flex-wrap: wrap; align-items: stretch; gap: 2px; margin-top: 3px; padding: 0 4px; border-radius: var(--sim-round-caption); box-shadow: var(--sim-sunken); }
+.qa-sim-status { min-height: 30px; display: flex; align-items: stretch; gap: 2px; margin-top: 3px; padding: 0 4px; border-radius: var(--sim-round-caption); box-shadow: var(--sim-sunken); }
 .qa-sim-status > * { display: flex; align-items: center; min-height: 24px; padding: 1px 10px; }
 /* the metrics share the width: a name, a field, and how it changed */
-.qa-sim-status > .qa-sim-metrics { flex: 1; flex-wrap: wrap; gap: 4px 24px; margin: 0; padding: 4px 8px; }
-.qa-sim-metrics > div { display: flex; flex: 1 0 auto; min-width: 210px; align-items: center; gap: 8px; max-width: 320px; }
-.qa-sim-metrics dt { flex: none; font-weight: 400; color: var(--sim-text); }
-.qa-sim-metrics dd { flex: 1; min-width: 60px; margin: 0; padding: 0 5px; font: 400 var(--sim-size)/19px var(--sim-font); font-variant-numeric: tabular-nums; white-space: nowrap; background: var(--sim-field); border: 1px solid var(--sim-edge); border-right-color: var(--sim-line); border-bottom-color: var(--sim-line); border-radius: var(--sim-round); box-shadow: inset 1px 1px var(--sim-shade); }
+/* one line, equal parts. With less room the original's values go (they're in the title), then there are more lines */
+.qa-sim-status > .qa-sim-metrics { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 20px; margin: 0; padding: 4px 8px; }
+.qa-sim-metrics > div { container-type: inline-size; display: flex; align-items: center; gap: 8px; max-width: 320px; height: 21px; }
+.qa-sim-metrics dt { flex: 0 1 auto; min-width: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--sim-text); }
+.qa-sim-metrics dd { flex: 1 0 44px; margin: 0; padding: 0 5px; font: 400 var(--sim-size)/19px var(--sim-font); font-variant-numeric: tabular-nums; white-space: nowrap; background: var(--sim-field); border: 1px solid var(--sim-edge); border-right-color: var(--sim-line); border-bottom-color: var(--sim-line); border-radius: var(--sim-round); box-shadow: inset 1px 1px var(--sim-shade); }
 .qa-sim-metrics :is(dd.qa-sim-delta, dd.qa-sim-before) { flex: none; min-width: 0; padding: 0; background: none; border: 0; box-shadow: none; }
 .qa-sim-metrics dd.qa-sim-before { color: var(--sim-muted); }
+@container (max-width: 245px) { .qa-sim-metrics dd.qa-sim-before { display: none; } }
 .qa-sim-metrics dd.qa-sim-delta { min-width: 52px; }
 /* the button to choose them */
 .qa-sim .qa-sim-status > .qa-sim-gear { flex: none; align-self: center; margin-left: auto; padding: 0; }
