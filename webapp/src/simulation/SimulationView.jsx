@@ -26,7 +26,7 @@ import { usePrefsStore } from "../stores/prefs";
 import { BlockList } from "./BlockList";
 import { BlockParams } from "./BlockParams";
 import { CloseArrow, ClosedPanel, usePanels } from "./Panels";
-import { Pair, PalettePicker, useLook, usePalette } from "./Palette";
+import { PalettePicker, useLook, usePalette } from "./Palette";
 import { Cell, PixelIcons } from "./PixelIcons";
 import { RunHistory } from "./RunHistory";
 import { MetricsSettings, RunMetrics, useMetricKeys } from "./RunMetrics";
@@ -254,9 +254,8 @@ const Simulation = ({ run, project, commit, config, metrics, controls, onControl
         {closed.blocks && <ClosedPanel panels={panels} name="blocks" label="Blocks"/>}
         <div className="qa-sim-panel" hidden={!!closed.blocks}>
           <h3>Blocks
-            <Pair name="Rows" value={thin_rows ? 'thin' : 'whole'} onChange={id => setThinRows(id === 'thin')} options={[
-              ['whole', 'Show everything', 'Show all the streams, with whole names', <Cell key="wrap" name="wrap"/>], ['thin', 'Thin rows', 'Thin rows: one line for each block', <Cell key="clip" name="clip"/>],
-            ]}/>
+            {/* (its sign is what a click does, like the + and - of sub-chains) */}
+            <button type="button" className="qa-sim-take-out qa-sim-close" aria-label={thin_rows ? 'Show everything' : 'Thin rows'} title={thin_rows ? 'Show all the streams, with whole names' : 'Thin rows: one line for each block'} onClick={() => setThinRows(!thin_rows)}><Cell name={thin_rows ? 'wrap' : 'clip'}/></button>
             <span className="qa-sim-take-outs"><CloseArrow panels={panels} name="blocks" label="Blocks" to="left"/></span>
           </h3>
           <ListScroll>

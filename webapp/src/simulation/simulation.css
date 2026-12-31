@@ -610,10 +610,8 @@ html[data-sim-look="clean"]:not(.bp6-dark) .qa-sim .qiv-fields dd { border-right
 .qa-sim-take-out { display: flex; padding: 3px 6px; color: var(--sim-text); background: var(--sim-face); border: 1px solid var(--sim-edge); border-radius: var(--sim-round); box-shadow: var(--sim-raised); cursor: pointer; }
 .qa-sim-take-out:hover { background: var(--sim-caption-end); }
 .qa-sim-take-out:active { box-shadow: var(--sim-sunken); }
-/* (a pair as high as the arrows) */
-.qa-sim-panel > h3 .qa-sim-pair { align-self: center; width: 50px; height: 15px; margin: -2px 0; }
-.qa-sim-panel > h3 .qa-sim-pair::before { width: 26px; }
-.qa-sim-panel > h3 .qa-sim-pair:has(> :last-child[aria-pressed="true"])::before { left: 23px; }
+/* (beside a title) */
+.qa-sim-panel > h3 > .qa-sim-take-out { align-self: center; margin: -2px 0; }
 .qa-sim-images-out { flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; padding: 10px 6px; writing-mode: vertical-rl; font: var(--sim-size)/16px var(--sim-font); color: var(--sim-text); background: var(--sim-face); cursor: pointer; }
 /* a window closed to a strip: its caption, on its side */
 .qa-sim-panels > [hidden] { display: none; }

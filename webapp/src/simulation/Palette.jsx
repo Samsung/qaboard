@@ -45,7 +45,7 @@ export const useLook = () => {
 };
 
 // One of two: both are on a strip, and a button slides on it to the one in use. Without a sign, a square of paint
-export const Pair = ({ name, options, value, onChange }) => <span className="qa-sim-pair" role="group" aria-label={name}>
+const Pair = ({ name, options, value, onChange }) => <span className="qa-sim-pair" role="group" aria-label={name}>
   {options.map(([id, label, title, sign]) => <button key={id} type="button" data-paint={sign ? undefined : id} aria-label={label} title={title} aria-pressed={id === value} onClick={() => onChange(id)}>{sign}</button>)}
 </span>;
 
