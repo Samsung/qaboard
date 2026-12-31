@@ -8,9 +8,9 @@ Usage analytics (backend/usage.py, docs/design/usage-analytics.md):
 """
 import io
 import csv
-import json
 import time
 import threading
+from itertools import islice
 from typing import Optional
 
 from flask import request, jsonify, g, Response, stream_with_context
@@ -131,28 +131,28 @@ def filters_from_args():
 def csv_cell(value):
   """Lists and dicts as JSON. Spreadsheets run cells that start like formulas: those get a quote (anonymous clients choose project ids)"""
   if isinstance(value, (list, dict)):
-    value = json.dumps(value, sort_keys=True)
+    value = usage_lib.sorted_json(value)
   if isinstance(value, str) and value[:1] in ('=', '+', '-', '@', '\t', '\r'):
     return "'" + value
   return value
 
 
-def csv_lines(rows, columns):
-  """The CSV, line by line: a generator, the exports can be long"""
+def csv_lines(rows, columns, chunk=1000):
+  """The CSV, `chunk` lines at a time: a generator, the exports can be long, and sending each line alone is slow"""
   out = io.StringIO()
-  writer = csv.DictWriter(out, fieldnames=columns, extrasaction='ignore')
-  writer.writeheader()
+  writer = csv.writer(out)
+  writer.writerow(columns)
   yield out.getvalue()
-  for row in rows:
+  rows = iter(rows)
+  while batch := list(islice(rows, chunk)):
     out.seek(0)
     out.truncate()
-    writer.writerow({k: csv_cell(v) for k, v in row.items()})
+    writer.writerows([csv_cell(row.get(column)) for column in columns] for row in batch)
     yield out.getvalue()
 
 
 def without_integer_ids(rows, chunk=1000):
   """api.hide_integer_ids: the rows with public ids instead of integer ids, a chunk at a time (backend/integer_ids.py)"""
-  from itertools import islice
   rows = iter(rows)
   while batch := [dict(row) for row in islice(rows, chunk)]:
     yield from integer_ids.scrub(batch)
@@ -344,8 +344,9 @@ def admin_usage_events():
   rows = usage_lib.events_rows(filters, limit=limit)
   if request.args.get('format') == 'json':
     # one event per line (NDJSON): scripts read them as they come
-    lines = (json.dumps(usage_lib.event_as_json(row), sort_keys=True) + "\n" for row in rows)
-    return Response(stream_with_context(lines), mimetype='application/x-ndjson')
+    lines = (usage_lib.sorted_json(usage_lib.event_as_json(row)) + "\n" for row in rows)
+    chunks = iter(lambda: ''.join(islice(lines, 1000)), '')
+    return Response(stream_with_context(chunks), mimetype='application/x-ndjson')
   return csv_response((usage_lib.event_as_text(row) for row in rows), usage_lib.EVENT_COLUMNS, f"qaboard-usage-events-{period_label(filters)}.csv")
 
 

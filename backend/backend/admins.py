@@ -4,6 +4,7 @@ single sign-on identities as <provider id>:<subject>, e.g. sso:0b6f...).
 The environment's list is the break-glass access: they're admins whatever the database says.
 """
 import os
+from typing import Optional
 
 
 def env_admins() -> set:
@@ -65,8 +66,29 @@ def env_admin_candidates():
   return or_(User.user_name.in_(names), func.lower(User.email).in_(emails), by_identity)
 
 
-def is_admin(user) -> bool:
+def active_admins(*conditions) -> list:
+  """
+  The instance's admins, among the active users that match `conditions`. `is_admin` decides, but only on those who may be:
+  not on every user, it can read their identities.
+  """
+  from sqlalchemy import or_
+  from .models import User
+  candidates = User.query.filter(User.status == 'active', *conditions).filter(or_(User.is_admin.is_(True), env_admin_candidates()))
+  return [user for user in candidates.order_by(User.id) if is_admin(user)]
+
+
+def env_admins_among(users: list) -> set:
+  """The ids of those of `users` that is_env_admin says are admins: one query finds who may be, for lists of users"""
+  if not env_admins():
+    return set()
+  from .models import User
+  candidates = {id for (id,) in User.query.with_entities(User.id).filter(User.id.in_([user.id for user in users]), env_admin_candidates())}
+  return {user.id for user in users if user.id in candidates and is_env_admin(user)}
+
+
+def is_admin(user, env_admin: Optional[bool] = None) -> bool:
+  """`env_admin`: what is_env_admin says of them, when it was already asked"""
   # service accounts are never admins: their tokens can't have the admin scope either
   if user is None or user.status != 'active' or getattr(user, 'kind', 'human') == 'service':
     return False
-  return bool(user.is_admin) or is_env_admin(user)
+  return bool(user.is_admin) or (is_env_admin(user) if env_admin is None else env_admin)

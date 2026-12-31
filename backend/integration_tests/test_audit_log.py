@@ -101,6 +101,65 @@ def test_filters_by_category_actor_and_dates(team):
   assert root.get('/api/v1/admin/audit?since=yesterday').status_code == 400
 
 
+def test_filters_find_actors_and_targets(team, monkeypatch):
+  """Actors are looked for in the log's names, targets in every type of them: the same events as one by one"""
+  from backend.api import audit_log
+  from backend.audit import system_audit
+  from backend.database import db_session
+  root = team['root']
+  for label, target_type in [('50%_done', 'batch'), ('50x_done', 'run'), ('Back\\slash', None), ('ÉLISE', 'run')]:
+    system_audit('batch.delete', label=label, target_type=target_type, target_id=4242, target_label=label, project_id=PROJECT)
+  db_session.commit()
+  def labels(query, client=root, url='/api/v1/admin/audit'):
+    response = client.get(url, query_string={"action": 'batch.delete', **query})
+    assert response.status_code == 200, response.get_json()
+    return [e["actor_label"] for e in response.get_json()["events"]]
+  everyone = ['ÉLISE', 'Back\\slash', '50x_done', '50%_done']
+  searches = {'DONE': ['50x_done', '50%_done'], '0%_': ['50%_done'], '%': ['50%_done'], 'k\\s': ['Back\\slash'], 'nobody': [], 'élise': ['ÉLISE']}
+  for limit in (audit_log.MAX_ACTORS, 0):
+    # over the limit, events' names are compared one by one
+    monkeypatch.setattr(audit_log, 'MAX_ACTORS', limit)
+    for search, found in searches.items():
+      assert labels({"actor": search}) == found, search
+      assert labels({"actor": search, "project": PROJECT}, team['bob'], '/api/v1/project/audit') == found
+  # any type of target, or none
+  assert labels({"target_id": '4242'}) == everyone
+  assert labels({"target_id": '4242', "target_type": 'run'}) == ['ÉLISE', '50x_done']
+  assert labels({"target_id": '4243'}) == []
+  actions = root.get('/api/v1/admin/audit/actions').get_json()["actions"]
+  assert actions == sorted(actions) and {'batch.delete', 'grant.create', 'visibility.update'} <= set(actions) and len(actions) == len(set(actions))
+
+
+def test_project_history_filters_never_show_other_actions(team):
+  """A filter narrows the project's actions, it can't ask for the others"""
+  from backend.audit import system_audit
+  from backend.database import db_session
+  system_audit('storage.delete', target_type='job', target_id=3, target_label='job', project_id=PROJECT)
+  system_audit('batch.delete', target_type='batch', target_id=1, target_label='a', project_id=PROJECT)
+  db_session.commit()
+  def actions(query):
+    return {e["action"] for e in history(team['bob'], query).get_json()["events"]}
+  assert actions('action=storage.delete') == actions('action=storage') == actions('action=auth') == set()
+  assert 'storage.delete' not in actions('category=storage')
+  assert actions('action=batch') == actions('action=batch.delete') == actions('action=batch&category=runs') == {'batch.delete'}
+  assert actions('action=batch&category=access') == actions('action=bat') == actions('category=nope') == set()
+
+
+def test_exports_have_every_event(team, monkeypatch):
+  """They're read a few at a time: none twice, none missing, whatever the last batch has"""
+  from backend.api import audit_log
+  root = team['root']
+  expected = [e["id"] for e in root.get('/api/v1/admin/audit?limit=500').get_json()["events"]]
+  assert len(expected) > 6
+  for size in (1, 2, len(expected) - 1, len(expected), len(expected) + 1):
+    monkeypatch.setattr(audit_log, 'EXPORT_BATCH', size)
+    lines = root.get('/api/v1/admin/audit?format=jsonl').get_data(as_text=True).splitlines()
+    assert [json.loads(line)["id"] for line in lines] == expected
+    rows = list(csv.DictReader(io.StringIO(root.get('/api/v1/admin/audit?format=csv').get_data(as_text=True))))
+    assert [int(r["id"]) for r in rows] == expected
+  assert root.get('/api/v1/admin/audit?format=csv&actor=nobody').get_data(as_text=True) == ','.join(audit_log.EXPORT_COLUMNS) + '\r\n'
+
+
 def test_exports(team):
   root = team['root']
   response = root.get('/api/v1/admin/audit?format=csv&category=access')

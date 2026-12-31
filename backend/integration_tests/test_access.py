@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import login, new_token, bearer, make_projects
+from .conftest import login, new_token, bearer, make_projects, queries_of
 
 
 PROJECT = 'group/secret'
@@ -582,3 +582,41 @@ def test_projects_no_rule_names_are_decided_once(app, make_user, monkeypatch):
   monkeypatch.setattr(auth, 'is_login_restricted', True)
   monkeypatch.setitem(auth.users_restrict_config, 'projects', {'open/a': {'user_name': ['alice']}})
   assert check()[None, 'open/ab'] == (None, None)
+
+
+def test_access_pages_queries_dont_grow_with_members(team, make_user):
+  """Projects' members, all the grants, requests, groups and their members: whose they are comes together"""
+  from backend.database import db_session
+  from backend.models import AccessRequest, Group, GroupMember, RoleGrant
+  root = team['root']
+  group = Group(name='team')
+  db_session.add(group)
+  db_session.flush()
+  group_id = group.id
+  def add(names):
+    for name in names:
+      user, other = make_user(name), Group(name=f"{name}'s")
+      db_session.add(other)
+      db_session.flush()
+      db_session.add_all([
+        GroupMember(group_id=group_id, user_id=user.id), GroupMember(group_id=other.id, user_id=user.id),
+        AccessRequest(user_id=user.id, kind='project', resource_id=PROJECT, status='pending'),
+        RoleGrant(subject_type='user', subject_id=user.id, role='viewer', resource_type='project', resource_id=PROJECT, granted_by_id=user.id),
+        RoleGrant(subject_type='group', subject_id=other.id, role='viewer', resource_type='project', resource_id=PROJECT),
+      ])
+    db_session.commit()
+  urls = [f'/api/v1/project/access?project={PROJECT}', '/api/v1/admin/grants?resource_type=project', '/api/v1/admin/access-requests',
+          '/api/v1/admin/groups', f'/api/v1/admin/groups/{group_id}']
+  add(['erin'])
+  few = [queries_of(root, url) for url in urls]
+  add(['frank', 'grace', 'henry'])
+  assert [queries_of(root, url) for url in urls] == few
+  grants = root.get(urls[0]).get_json()["grants"]
+  assert {(g["subject"]["type"], g["subject"]["name"], (g["granted_by"] or {}).get("name")) for g in grants} >= {("user", "henry", "henry"), ("group", "henry's", None)}
+  groups = {g["name"]: g for g in root.get('/api/v1/admin/groups').get_json()["groups"]}
+  assert groups["team"]["member_count"] == 4 and groups["erin's"]["member_count"] == 1 and groups["team"]["rule_count"] == 0
+  # a user and a group with the same id aren't mixed up, and those deleted say so
+  db_session.add_all([RoleGrant(subject_type=type, subject_id=99999, role='viewer', resource_type='project', resource_id=PROJECT) for type in ('user', 'group')])
+  db_session.commit()
+  subjects = [g["subject"] for g in root.get(urls[0]).get_json()["grants"] if g["subject"]["id"] == 99999]
+  assert {(s["type"], s["name"], s["public_id"]) for s in subjects} == {("user", "a deleted user", None), ("group", "a deleted group", None)}

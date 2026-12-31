@@ -75,7 +75,7 @@ def list_service_accounts():
   if project_id:
     query = query.filter(User.owner_id == project_id)
   users = query.order_by(User.user_name).all()
-  return jsonify({"service_accounts": [accounts.serialize(u) for u in users]})
+  return jsonify({"service_accounts": accounts.serialize_many(users)})
 
 
 @app.route('/api/v1/service-accounts', methods=['POST'])

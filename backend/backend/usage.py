@@ -11,6 +11,7 @@ those events are `verified = false`, and `user_id` is the account with that name
 or their unverified name: PERSON below.
 """
 import re
+import json
 import math
 import time
 import logging
@@ -345,7 +346,12 @@ def no_jit():
 
 
 def rows_of(sql: str, params: dict) -> List[dict]:
-  return [dict(row._mapping) if hasattr(row, '_mapping') else dict(row) for row in execute(sql, params).fetchall()]
+  rows = execute(sql, params).fetchall()
+  if rows and hasattr(rows[0], '_mapping'):
+    # the names once: row._mapping looks each value up, the exports read tens of thousands of rows
+    names = list(rows[0]._mapping)
+    return [dict(zip(names, row)) for row in rows]
+  return [dict(row) for row in rows]
 
 
 def one_of(sql: str, params: dict) -> dict:
@@ -1082,6 +1088,8 @@ def events_rows(filters: Filters, chunk: int = 5000, limit: Optional[int] = None
   """The period's events, oldest first, read in chunks"""
   after_id, done = 0, 0
   while True:
+    if limit is not None:
+      chunk = min(chunk, limit - done)
     rows = rows_of(EVENTS.format(where=filters.where()), {**filters.params(), "after_id": after_id, "chunk": chunk})
     for row in rows:
       yield row
@@ -1093,6 +1101,10 @@ def events_rows(filters: Filters, chunk: int = 5000, limit: Optional[int] = None
     after_id = rows[-1]['id']
 
 
+# json.dumps(value, sort_keys=True), without making an encoder per event
+sorted_json = json.JSONEncoder(sort_keys=True).encode
+
+
 def event_as_json(row: dict) -> dict:
   """A row for JSON: dates in ISO, properties as they are"""
   return {**row, "created_at": iso(row['created_at']), "received_at": iso(row['received_at'])}
@@ -1100,8 +1112,7 @@ def event_as_json(row: dict) -> dict:
 
 def event_as_text(row: dict) -> dict:
   """A row for CSV: dates in ISO, properties as a JSON string"""
-  import json
-  return {**event_as_json(row), "properties": json.dumps(row['properties'], sort_keys=True)}
+  return {**event_as_json(row), "properties": sorted_json(row['properties'])}
 
 
 # For the admin overview

@@ -222,6 +222,19 @@ def test_audit_events_are_indexed_by_project(alembic):
   assert 'ix_audit_events_project' in audit_indexes()
 
 
+def test_audit_events_are_indexed_by_actor(alembic):
+  """c3e5a7b9d1f4: and it's built again if it was interrupted"""
+  valid = lambda: sql("SELECT indisvalid FROM pg_index JOIN pg_class ON pg_class.oid = indexrelid WHERE relname = 'ix_audit_events_actor_label'")
+  assert valid() == [(True,)]
+  alembic('downgrade', 'a9c1e3f5b7d8')
+  assert not valid()
+  alembic('upgrade', 'c3e5a7b9d1f4')
+  sql("UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'ix_audit_events_actor_label'::regclass")
+  sql("UPDATE alembic_version SET version_num = 'a9c1e3f5b7d8'")
+  alembic('upgrade', 'c3e5a7b9d1f4')
+  assert valid() == [(True,)]
+
+
 def test_outputs_metrics_become_jsonb(alembic):
   """d3f5b7c9e1a4: online, through a new column. It does nothing when metrics is already jsonb, and resumes"""
   def metrics_column():

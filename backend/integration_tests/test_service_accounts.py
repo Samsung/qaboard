@@ -4,7 +4,7 @@ owners. They only use tokens, never reach outside of their project, and deleting
 """
 import pytest
 
-from .conftest import bearer
+from .conftest import bearer, queries_of
 from .test_access import ingest, ids, team, PROJECT
 
 
@@ -184,3 +184,30 @@ def test_revoking_a_service_account_token(team, make_client):
 def test_invalid_service_accounts(team, body, message):
   response = team['alice'].post('/api/v1/service-accounts', json={"project": PROJECT, **body})
   assert response.status_code == 400 and message in response.get_json()["error"]
+
+
+def test_the_list_says_what_each_account_says(team):
+  """Roles and tokens are read for all the accounts at once: the same as one by one, and no more queries with more accounts"""
+  from backend.database import db_session
+  from backend.models import Token
+  root = team['root']
+  few = {}
+  for i in range(3):
+    for project in (PROJECT, None):
+      account = create(root, name=f"ci-{i}", **({"project": project, "role": ('viewer', 'developer', 'viewer')[i]} if project else {"role": 'viewer'})).get_json()
+      for name in range(i):
+        new_token(root, account["id"], name=f"token-{name}")
+    # one of the two is revoked
+    Token.query.filter(Token.name == 'token-1').update({"revoked": True})
+    db_session.commit()
+    for url in (f'/api/v1/service-accounts?project={PROJECT}', '/api/v1/service-accounts'):
+      count = queries_of(root, url)
+      assert few.setdefault(url, count) == count
+      listed = root.get(url).get_json()["service_accounts"]
+      assert len(listed) == i + 1
+      for account in listed:
+        one = root.get(f'/api/v1/service-accounts/{account["id"]}').get_json()
+        one.pop("tokens")
+        assert account == one
+  assert [(a["name"], a["active_tokens"], a["role"]) for a in root.get(f'/api/v1/service-accounts?project={PROJECT}').get_json()["service_accounts"]] == \
+         [("ci-0", 0, "viewer"), ("ci-1", 1, "developer"), ("ci-2", 1, "viewer")]

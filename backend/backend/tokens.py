@@ -105,6 +105,21 @@ def status(token, now: Optional[datetime.datetime] = None) -> str:
   return 'active'
 
 
+def status_sql(now: Optional[datetime.datetime] = None):
+  """`status`, as a SQL expression on Token: to count and filter tokens without loading them. Keep both the same."""
+  from sqlalchemy import DateTime, case, func, literal, or_
+  from .models import Token
+  now = now or utcnow()
+  # a condition that is NULL (no date) doesn't match, as in `status`
+  unused_for = literal(now, DateTime) - func.coalesce(Token.last_used_at, Token.created_at)
+  return case(
+    (or_(Token.revoked.is_(True), Token.revoked_at.isnot(None)), 'revoked'),
+    (Token.expires_at <= now, 'expired'),
+    ((Token.idle_expiry_days != 0) & (unused_for >= func.make_interval(0, 0, 0, Token.idle_expiry_days)), 'idle_expired'),
+    else_='active',
+  )
+
+
 def scopes_of(token) -> List[str]:
   """Legacy tokens predate scopes"""
   if token.kind == 'legacy':

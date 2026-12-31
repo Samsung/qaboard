@@ -263,9 +263,10 @@ def cases():
   project = {'project': BIG_PROJECT}
   now = datetime.datetime.now(datetime.timezone.utc)
   month = {'since': (now - datetime.timedelta(days=30)).date().isoformat(), 'until': now.date().isoformat()}
+  few_days = {'since': (now - datetime.timedelta(days=4)).date().isoformat(), 'until': now.date().isoformat()}
   sha, output = known['sha'], known['output']
   admin, developer = 'admin', 'developer'
-  # (name, who asks, path, parameters)
+  # (name, who asks, path, parameters), and for a POST its body
   return [
     # a run's page, exploring runs
     ('output', developer, f'/api/v1/output/{output}', {}),
@@ -330,19 +331,28 @@ def cases():
     ('admin: overview usage', admin, '/api/v1/admin/overview/usage', {}),
     ('admin: security', admin, '/api/v1/admin/security', {}),
     ('admin: users', admin, '/api/v1/admin/users', {}),
-    ('admin: users, search', admin, '/api/v1/admin/users', {'q': 'user00'}),
+    ('admin: users, search', admin, '/api/v1/admin/users', {'search': 'user00'}),
+    ('admin: users, 500', admin, '/api/v1/admin/users', {'limit': 500}),
+    ('admin: users, last seen first', admin, '/api/v1/admin/users', {'sort': '-last_seen_at'}),
     ('admin: user', admin, '/api/v1/admin/users/5', {}),
     ('admin: tokens', admin, '/api/v1/admin/tokens', {}),
+    ('admin: tokens, active', admin, '/api/v1/admin/tokens', {'status': 'active'}),
+    ('admin: service accounts', admin, '/api/v1/service-accounts', {}),
     ('admin: groups', admin, '/api/v1/admin/groups', {}),
     ('admin: group', admin, '/api/v1/admin/groups/5', {}),
     ('admin: grants', admin, '/api/v1/admin/grants', {}),
+    ('admin: grants, projects', admin, '/api/v1/admin/grants', {'resource_type': 'project'}),
     ('admin: audit', admin, '/api/v1/admin/audit', {}),
     ('admin: audit, by actor', admin, '/api/v1/admin/audit', {'actor': 'nobody-has-this-name'}),
     ('admin: audit, failed sign-ins', admin, '/api/v1/admin/audit', {'action': 'auth.login_failed'}),
+    ('admin: audit, about a target', admin, '/api/v1/admin/audit', {'target_id': '777'}),
+    ('admin: audit, before a date', admin, '/api/v1/admin/audit', {'until': month['since']}),
+    ('admin: audit, exported', admin, '/api/v1/admin/audit', {'format': 'csv', **few_days}),
     ('admin: audit actions', admin, '/api/v1/admin/audit/actions', {}),
     ('admin: jobs', admin, '/api/v1/admin/jobs', {}),
     ('admin: job', admin, f"/api/v1/admin/jobs/{known['job']}", {}),
     ('admin: job errors', admin, f"/api/v1/admin/jobs/{known['job']}/errors", {}),
+    ('admin: job estimate', admin, '/api/v1/admin/jobs/estimate', {}, {'kind': 'hard_delete', 'params': {'projects': ['*']}}),
     ('admin: job schedules', admin, '/api/v1/admin/job-schedules', {}),
     ('admin: job projects', admin, '/api/v1/admin/jobs/projects', {}),
     ('admin: projects', admin, '/api/v1/admin/projects', {}),
@@ -356,6 +366,7 @@ def cases():
     ('admin: settings', admin, '/api/v1/admin/settings', {}),
     ('admin: sign-in', admin, '/api/v1/admin/sign-in', {}),
     ('admin: access requests', admin, '/api/v1/admin/access-requests', {}),
+    ('admin: access requests, all', admin, '/api/v1/admin/access-requests', {'status': 'all'}),
     ('admin: smart search', admin, '/api/v1/admin/smart-search', {}),
     ('admin: usage people', admin, '/api/v1/admin/usage/people', {**month, 'activity': 'milestones'}),
     ('admin: usage events', admin, '/api/v1/admin/usage/events', {}),
@@ -397,7 +408,7 @@ def run(args):
   client = app.test_client()
   results = []
   print(f"{'case':<34} {'cold':>10} {'median':>10} {'min':>10} {'queries':>8} {'in SQL':>10} {'size':>9}", file=sys.stderr)
-  for name, who, url, params in cases():
+  for name, who, url, params, *body in cases():
     if args.only and not re.search(args.only, name):
       continue
     full_url = f"{url}?{urlencode(params)}" if params else url
@@ -405,7 +416,7 @@ def run(args):
     for i in range(args.repeat + 1):
       queries.clear()
       start = time.perf_counter()
-      response = client.get(full_url, headers=headers[who])
+      response = client.post(full_url, json=body[0], headers=headers[who]) if body else client.get(full_url, headers=headers[who])
       size = len(response.data)
       timings.append(1000 * (time.perf_counter() - start))
       first = first or list(queries)

@@ -46,6 +46,17 @@ def test_projects_in_numbers(admin, world, logged_in):
   assert logged_in('alice').get('/api/v1/admin/projects').status_code == 403
 
 
+def test_batches_and_people_are_counted_once(admin, world):
+  """A batch with runs of several people, people with runs in several batches, and runs of nobody"""
+  shared, other = world.batch('a'), world.batch('a', label='other')
+  for batch, user in [(shared, 'alice'), (shared, 'bob'), (shared, None), (other, 'alice'), (world.batch('b'), 'alice')]:
+    world.run(batch, deleted=False, user=user, size=10)
+  world.commit()
+  refresh()
+  projects = {p['project_id']: p for p in admin.get('/api/v1/admin/projects').get_json()['projects']}
+  assert [(projects[id]['batches'], projects[id]['people'], projects[id]['runs']) for id in ('a', 'b')] == [(2, 2, 4), (1, 1, 1)]
+
+
 def test_inputs_are_counted_per_project_and_once_in_all(admin, world):
   from sqlalchemy import text
   world.project('a')
