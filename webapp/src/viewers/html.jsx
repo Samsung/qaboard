@@ -38,12 +38,14 @@ const HtmlViewer = ({ path, path_ref = path, output_new, output_ref, style, labe
   // what the commit page calls them, in their colors
   const Tag = `h${level}`;
   const heading = key => <Tag className={level === 3 ? undefined : 'qa-h3'}><span aria-hidden style={{ color: labels.colors[key].css }}>●</span> {labels[key]}</Tag>;
+  // a report wider than the card scrolls in its box, rather than the page
+  const box = { overflowX: 'auto' };
   return <>
     {has_reference && heading('new')}
-    <HtmlFrame html={query_new.data ?? ""} base={html_base_url(output_new.output_dir_url, path)} width={width} maxHeight={maxHeight} title={`${path} (${labels.new})`} isolate={sandbox_html}/>
+    <div style={box}><HtmlFrame html={query_new.data ?? ""} base={html_base_url(output_new.output_dir_url, path)} width={width} maxHeight={maxHeight} title={`${path} (${labels.new})`} isolate={sandbox_html}/></div>
     {has_reference && <>
       {heading('reference')}
-      <HtmlFrame html={query_ref.data || ""} base={html_base_url(output_ref.output_dir_url, path_ref)} width={width} maxHeight={maxHeight} title={`${path} (${labels.reference})`} isolate={sandbox_html}/>
+      <div style={box}><HtmlFrame html={query_ref.data || ""} base={html_base_url(output_ref.output_dir_url, path_ref)} width={width} maxHeight={maxHeight} title={`${path} (${labels.reference})`} isolate={sandbox_html}/></div>
     </>}
   </>
 }

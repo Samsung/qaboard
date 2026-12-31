@@ -1,6 +1,6 @@
 import classNames from "classnames";
 import { shallow } from "zustand/shallow";
-import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { is_running, why_failed } from "../runs/runStatus";
 import { useInView } from 'react-intersection-observer'
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -28,6 +28,8 @@ import { order_views } from "./viewOrder";
 import { added_view, suggest_views } from "./addedViews";
 import { MetricsTags } from "../metrics/MetricTag";
 import { card_metric_keys } from "../metrics/metricFormat";
+import { metric_info } from "../metrics/metricDefinitions";
+import { is_number } from "../utils/types";
 import { is_test_report } from "./fileTypes";
 import { OutputActions, OutputTags, RunBadges, style_skeleton } from '../components/tags'
 import { StatusTag } from '../components/StatusTag'
@@ -36,7 +38,10 @@ import { is_pipeline, runName } from '../utils/runName'
 import { PipelineSteps } from '../components/PipelineSteps'
 import { ReferenceMatchTag } from '../matching/ReferenceMatchTag'
 import { useCardsFullWidth, useVisualizationsOrder } from '../stores/prefs'
-import { useContactSheet } from '../layouts/layout'
+import { InStripContext, RunsLayoutContext, sheet_height_css, useContactSheet } from '../layouts/layout'
+import { run_metrics } from '../layouts/metrics'
+import { RunMetrics } from '../layouts/parts'
+import strip from '../layouts/layouts.module.css'
 
 import { updateSelected } from "../routing/selection";
 import { useReferencesTogether, useSides } from "../comparison/useComparison";
@@ -121,13 +126,15 @@ const is_tests_metric = info => !!info?.group && (info.group === 'Tests' || info
 // How long the run took, its storage, its memory... are in its menu (…), not here: which one matters depends on who looks
 const OutputHeader = ({ project, commit, output, output_ref, type, manifests, style, prefix, viewable, in_pane }) => {
   const has_badges = (output.params?.badges ?? []).length > 0
+  // the sheet's names are in a narrow column
+  const keep_end = useContext(RunsLayoutContext) === 'sheet';
   // without the name, its tags aren't a heading
   const [Title, title_props] = in_pane ? ['div', {}] : [Heading, { look: 5 }];
   return <>
     <CardHeader>
       <Title {...title_props} className="output-card-title" style={style}>
         {prefix}
-        {!in_pane && <RunName output={output} project={project} commit={commit} type={type} style={run_path_style}/>}
+        {!in_pane && <RunName output={output} project={project} commit={commit} type={type} style={run_path_style} keep_end={keep_end}/>}
         {viewable && <ReferenceMatchTag output={output}/>}
         {viewable && <OutputTags output={output} output_ref={output_ref} mismatch={output.reference_mismatch} style={in_pane ? undefined : {marginLeft: '5px'}}/>}
       </Title>
@@ -296,6 +303,9 @@ const RunReason = ({ attention, in_kind, metrics, labels, sides, shown_metrics }
   shown_metrics={shown_metrics}
 />;
 
+// Whether the card is a strip of the sheet: its facts at the left, its images at the right
+const useIsStrip = ({ type, in_pane, no_header }) => useContext(RunsLayoutContext) === 'sheet' && type !== 'bit_accuracy' && !in_pane && !no_header;
+
 const no_manifests = {};
 // a visualization's usual height: the page barely moves when cards open
 const min_height = 400;
@@ -304,6 +314,7 @@ const min_height = 400;
 const UnseenCard = props => {
   const { type, no_header, output_new } = props;
   const contact_sheet = useContactSheet();
+  const is_strip = useIsStrip(props);
   const sides = useSides();
   const shows_nothing = output_new.is_failed && !output_new.is_pending;
   return <SlimCard
@@ -311,8 +322,8 @@ const UnseenCard = props => {
     className="output-card"
     style={{
       ...is_running(output_new) ? style_skeleton : {},
-      paddingBottom: 100,
-      minHeight: type !== 'bit_accuracy' && !contact_sheet && !shows_nothing ? min_height : undefined,
+      paddingBottom: is_strip ? undefined : 100,
+      minHeight: is_strip && !shows_nothing ? sheet_height_css : type !== 'bit_accuracy' && !contact_sheet && !shows_nothing ? min_height : undefined,
     }}
   >
     {!no_header && <RunHeader {...props} viewable={false} manifests={no_manifests}/>}
@@ -338,6 +349,8 @@ const OutputCard = memo(function OutputCard({ put_away = false, ...props }) {
   const { project, config, output_new, in_pane } = props;
   // users can see the cards as wide as the page, whatever width qaboard.yaml gives them (the button above the cards)
   const cards_full_width = useCardsFullWidth(project);
+  // the sheet's strips are as wide as the page: more of each image
+  const is_strip = useIsStrip(props);
   const run = run_ref(output_new);
   const is_current = useIsCurrentRun(run);
 
@@ -366,14 +379,16 @@ const OutputCard = memo(function OutputCard({ put_away = false, ...props }) {
     return null;
 
   // the run pane has its own width, and shows the run's name above the card
-  const style = card_style({ config, style: props.style, full_width: cards_full_width || in_pane });
+  const style = card_style({ config, style: props.style, full_width: cards_full_width || in_pane || is_strip });
   const container_style = {
-    flex: "0 0 auto",
     // the whole row: one card under the other. With outputs.style.width in qaboard.yaml, at most that wide: narrow
-    // cards then sit side by side, as many as fit
-    width: at_most(style.width) ?? '100%',
-    // wider when a viewer needs it, e.g. a plot wider than outputs.style.width: it would spill out of the card
-    minWidth: 'min-content',
+    // cards then sit side by side, as many as fit.
+    // `min-width: auto`: wider when a viewer needs it, e.g. a plot wider than outputs.style.width, that would spill out
+    // of the card. But never wider than the page (max-width wins over it, not over `min-content`): the whole page would
+    // scroll sideways, and plots, as wide as their card, would never let it get narrower again
+    flex: `0 0 ${at_most(style.width) ?? '100%'}`,
+    minWidth: 'auto',
+    maxWidth: '100%',
   }
   // among the others, people go to it with j and k (runCards.js). In the run pane, the run is the table's row
   const run_props = in_pane ? undefined : { 'data-run': run, 'aria-current': is_current || undefined, role: 'group', 'aria-label': runName(output_new), tabIndex: -1 };
@@ -395,6 +410,9 @@ const SeenCard = memo(function SeenCard(props) {
   } = props;
   const controls = props.controls ?? {};
   const contact_sheet = useContactSheet();
+  const is_strip = useIsStrip(props);
+  // a strip has the run's images: its other visualizations wait for people to want them
+  const [shows_rest, setShowsRest] = useState(false);
   const views_order = useVisualizationsOrder(project);
   const sync_prefs = controls.dynamic_options_sync ?? no_options;
   const synced_values = controls.dynamic_options ?? no_options;
@@ -628,7 +646,7 @@ const SeenCard = memo(function SeenCard(props) {
       // A volume's label map counts: runs often segment the same scan.
       const same_labels = !view.path_labels || is_same_data(view.path_labels, manifest_new?.[view.path_labels], manifest_ref?.[view.path_labels]);
       const has_same_data = !is_image(view) && output_ref?.id !== output_new.id && is_same_data(path, manifest_new?.[path], manifest_ref?.[path_ref]) && same_labels;
-      return <div key={key} id={key}>
+      return <div key={key} id={key} data-viewer>
         {(paths.length > 1 || view_options.length > 0) && <PathHeader className="path-header">{path}</PathHeader>}
         {has_same_data && <div><Tooltip content="The new and reference files have the same hash">
           <Tag style={{marginTop: "5px"}} minimal icon="duplicate">Identical to the reference</Tag>
@@ -663,83 +681,21 @@ const SeenCard = memo(function SeenCard(props) {
     </Fragment>
   }
 
-  // with the metrics' tags, when the card has them
-  const reason = shown_metrics => <RunReason key="reason" {...props} sides={sides} shown_metrics={shown_metrics}/>;
-  let reason_with_tags = false;
+  // the run's files are loaded, and there is nothing to show: say why and where its results are, rather than an empty card
+  const empty_hint = query_new.isSuccess && !is_opening && !output_new.is_pending && !output_new.is_failed && <EmptyCardHint
+    views={views}
+    is_shown={is_shown}
+    has_files={has_files}
+    onShow={onControlsChange && (names => onControlsChange({ show: { ...controls.show, ...Object.fromEntries(names.map(name => [name, true])) } }))}
+    manifest={manifest_new}
+    onAdd={onControlsChange && (view => {
+      onControlsChange({ added: [...(Array.isArray(controls.added) ? controls.added : []), view] });
+      track('visualization_added', { source: 'card' }, { project_id: project });
+    })}
+  />;
 
-  let content;
-  if (type === 'bit_accuracy') {
-    content = <OutputViewer
-      key="bit-accuracy"
-      type="files/bit-accuracy"
-      {...controls}
-      controls={controls}
-      output_new={output_new}
-      output_ref={output_ref}
-      manifests={manifests}
-      files_loading={query_new.isLoading}
-      visualizations={views}
-      config={config}
-      style={style}
-      show_all_files={show_all_files}
-      hide_runs_without_files={hide_runs_without_files}
-      expand_all={expand_all}
-      collapse_runs={collapse_runs}
-      color_blind_friendly={color_blind_friendly}
-      files_filter={files_filter}
-      labels={labels}
-      others={others}
-    />
-  } else {
-    const { available_metrics } = metrics ?? {};
-    // a JUnit report shows its tests' counts and time in tiles: the card's tags don't say them again
-    const shows_junit = views.some(view => is_shown(view) && is_test_report(view.path));
-    const card_keys = card_metric_keys(metrics, output_new.metrics ?? {});
-    const tag_keys = shows_junit ? card_keys.filter(key => !is_tests_metric(available_metrics?.[key])) : card_keys;
-    reason_with_tags = !several_shown(sides) && tag_keys.length > 0;
-    content = <>
-      {reason_with_tags && reason(new Set(tag_keys))}
-      {/* with one reference shown, the metrics' tags and their change; with more, a line per run and its matrices */}
-      {several_shown(sides)
-        ? <RunComparison key="content-comparison" sides={sides} output_new={output_new} output_ref={output_ref} metrics={metrics}/>
-        : tag_keys.length > 0 && <MetricsTags
-            key="content-metrics-tags"
-            selected_metrics={tag_keys}
-            available_metrics={available_metrics}
-            metrics_new={output_new.metrics ?? {}}
-            added_metrics={output_new.added_metrics}
-            metrics_ref={compared_run(output_new, output_ref)?.metrics && output_ref.id !== output_new.id ? output_ref.metrics : {}}
-          />}
-      {/* one visualization under the other, with room between them */}
-      <div className="output-card-views">{ordered_views.map(render_view)}</div>
-      {/* the run's files are loaded, and there is nothing to show: say why and where its results are, rather than an empty card */}
-      {query_new.isSuccess && !is_opening && !output_new.is_pending && !output_new.is_failed && <EmptyCardHint
-        views={views}
-        is_shown={is_shown}
-        has_files={has_files}
-        onShow={onControlsChange && (names => onControlsChange({ show: { ...controls.show, ...Object.fromEntries(names.map(name => [name, true])) } }))}
-        manifest={manifest_new}
-        onAdd={onControlsChange && (view => {
-          onControlsChange({ added: [...(Array.isArray(controls.added) ? controls.added : []), view] });
-          track('visualization_added', { source: 'card' }, { project_id: project });
-        })}
-      />}
-    </>
-  }
-
-  return <SlimCard
-    compact
-    ref={card_ref}
-    className="output-card"
-    style={{
-      ...is_running(output_new) ? style_skeleton : {},
-      // a contact sheet's rows are as high as their images
-      minHeight: type !== 'bit_accuracy' && !contact_sheet && !shows_nothing ? min_height : undefined,
-    }}
-  >
-    {/* the run's name first, then what went wrong with its files */}
-    {!no_header && <RunHeader {...props} viewable manifests={manifests}/>}
-    {!reason_with_tags && reason()}
+  // what went wrong with its files, or with the run
+  const problems = <>
     {is_pipeline(output_new) && <PipelineSteps output={output_new} viewable/>}
     {error.new && <span key="error-new">
       <Tooltip content={<span>{errorMessage(error.new)}</span>}>
@@ -763,6 +719,114 @@ const SeenCard = memo(function SeenCard(props) {
       <Tag style={{ margin: '5px' }} intent={Intent.WARNING}>Could not read the visualization options</Tag>
     </Tooltip>}
     <RunProblems {...props}/>
+  </>;
+
+  // with the metrics' tags, when the card has them
+  const reason = shown_metrics => <RunReason key="reason" {...props} sides={sides} shown_metrics={shown_metrics}/>;
+  let reason_with_tags = false;
+
+  const { available_metrics } = metrics ?? {};
+  let content;
+  if (is_strip) {
+    const has_rest = view => !is_image(view) && !is_opening && is_shown(view) && has_files(view);
+    const rest = ordered_views.filter(has_rest);
+    const has_images = is_opening || ordered_views.some(view => is_image(view) && is_shown(view) && has_files(view));
+    const several = several_shown(sides);
+    const card_metrics = card_metric_keys(metrics, output_new.metrics ?? {});
+    // the metrics that aren't numbers (strings, badges...) have only their tags
+    const is_line = key => is_number(output_new.metrics?.[key]);
+    const lines = run_metrics({
+      metrics: card_metrics.filter(is_line).map(key => metric_info(available_metrics, key)), max: card_metrics.length,
+      output: output_new, output_ref, attention: props.attention, reference: labels?.reference, available_metrics,
+    });
+    // its images first: the inputs of the options they share with other visualizations are above them
+    const images = ordered_views.filter(is_image).map(render_view);
+    content = <div className={strip.stripRows}>
+      <div className={strip.stripFacts} data-wide={several || undefined}>
+        <RunHeader {...props} viewable manifests={manifests}/>
+        <RunReason {...props} sides={sides} shown_metrics={new Set(lines.cells.map(([{ key }]) => key))}/>
+        {several ? <RunComparison sides={sides} output_new={output_new} output_ref={output_ref} metrics={metrics}/> : <RunMetrics {...lines}/>}
+        {!several && <MetricsTags
+          selected_metrics={card_metrics.filter(key => !is_line(key))} available_metrics={available_metrics}
+          metrics_new={output_new.metrics ?? {}} metrics_ref={output_ref?.metrics ?? {}} added_metrics={output_new.added_metrics}
+        />}
+        {problems}
+        {has_images && rest.length > 0 && <Button
+          size="small" variant="minimal" icon={shows_rest ? 'chevron-down' : 'chevron-right'} aria-expanded={shows_rest}
+          text={rest.map(view => view.label || view.name || view.path).join(', ')} title="Its other visualizations" ellipsizeText style={{ display: 'flex', maxWidth: '100%', marginTop: 4, fontSize: 12 }}
+          onClick={() => setShowsRest(!shows_rest)} data-testid="strip-rest"
+        />}
+      </div>
+      <HeadingLevel>
+        <div className={strip.stripImages}>{images}{empty_hint}</div>
+        {(shows_rest || !has_images) && rest.length > 0 && <div className={`output-card-views ${strip.stripRest}`}>{rest.map(render_view)}</div>}
+      </HeadingLevel>
+    </div>;
+  } else if (type === 'bit_accuracy') {
+    content = <OutputViewer
+      key="bit-accuracy"
+      type="files/bit-accuracy"
+      {...controls}
+      controls={controls}
+      output_new={output_new}
+      output_ref={output_ref}
+      manifests={manifests}
+      files_loading={query_new.isLoading}
+      visualizations={views}
+      config={config}
+      style={style}
+      show_all_files={show_all_files}
+      hide_runs_without_files={hide_runs_without_files}
+      expand_all={expand_all}
+      collapse_runs={collapse_runs}
+      color_blind_friendly={color_blind_friendly}
+      files_filter={files_filter}
+      labels={labels}
+      others={others}
+    />
+  } else {
+    // a JUnit report shows its tests' counts and time in tiles: the card's tags don't say them again
+    const shows_junit = views.some(view => is_shown(view) && is_test_report(view.path));
+    const card_keys = card_metric_keys(metrics, output_new.metrics ?? {});
+    const tag_keys = shows_junit ? card_keys.filter(key => !is_tests_metric(available_metrics?.[key])) : card_keys;
+    reason_with_tags = !several_shown(sides) && tag_keys.length > 0;
+    content = <>
+      {reason_with_tags && reason(new Set(tag_keys))}
+      {/* with one reference shown, the metrics' tags and their change; with more, a line per run and its matrices */}
+      {several_shown(sides)
+        ? <RunComparison key="content-comparison" sides={sides} output_new={output_new} output_ref={output_ref} metrics={metrics}/>
+        : tag_keys.length > 0 && <MetricsTags
+            key="content-metrics-tags"
+            selected_metrics={tag_keys}
+            available_metrics={available_metrics}
+            metrics_new={output_new.metrics ?? {}}
+            added_metrics={output_new.added_metrics}
+            metrics_ref={compared_run(output_new, output_ref)?.metrics && output_ref.id !== output_new.id ? output_ref.metrics : {}}
+          />}
+      {/* one visualization under the other, with room between them */}
+      <div className="output-card-views">{ordered_views.map(render_view)}</div>
+      {empty_hint}
+    </>
+  }
+
+  if (is_strip) return <SlimCard compact ref={card_ref} className={`output-card ${strip.strip}`} style={is_running(output_new) ? style_skeleton : undefined}>
+    <InStripContext value><KeepHeight id={references_shown} settled={references_loaded}>{content}</KeepHeight></InStripContext>
+  </SlimCard>;
+
+  return <SlimCard
+    compact
+    ref={card_ref}
+    className="output-card"
+    style={{
+      ...is_running(output_new) ? style_skeleton : {},
+      // a contact sheet's rows are as high as their images
+      minHeight: type !== 'bit_accuracy' && !contact_sheet && !shows_nothing ? min_height : undefined,
+    }}
+  >
+    {/* the run's name first, then what went wrong with its files */}
+    {!no_header && <RunHeader {...props} viewable manifests={manifests}/>}
+    {!reason_with_tags && reason()}
+    {problems}
     {/* the viewers' headings are under the run's name */}
     {/* other references (a milestone picked in the header...): the card keeps its size while their files load,
         so that the cards above don't move people on the page */}

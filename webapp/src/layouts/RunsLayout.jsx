@@ -95,9 +95,9 @@ const step_from_header = event => {
 /**
  * layout: 'tiles' or 'rows'. runs: all the runs people can go through, [[id, output]], in their order: not those of
  * folded sections. batch_id: theirs. onReveal(id): shows a run that isn't, e.g. in a folded section. children: the sections, each with
- * a <RunsList/>. The rest is OutputCardsList's.
+ * a <RunsList/>. sorting, onSort: like the metrics tables'. The rest is OutputCardsList's.
  */
-export const RunsLayout = ({ layout, project, batch_id, runs, all_runs, onReveal, top, ref_batch, attention, metrics, config, controls, onRegisterOutputOptions, labels, children }) => {
+export const RunsLayout = ({ layout, project, batch_id, runs, all_runs, onReveal, top, ref_batch, attention, metrics, config, controls, onRegisterOutputOptions, labels, sorting, onSort, children }) => {
   const [ref, width] = useWidth();
   const { table_props: { onKeyDown, ...list_props }, reach: reachRef } = useOpenRuns({ outputs: runs, stickyTop: top, view: layout === 'tiles' ? tiles_view : rows_view });
   usePeekKey(layout === 'tiles');
@@ -127,11 +127,14 @@ export const RunsLayout = ({ layout, project, batch_id, runs, all_runs, onReveal
 
   const facts = useCoverFacts({ batch: batch_id, outputs, ref_batch, attention, config, controls });
   const views_order = useVisualizationsOrder(project);
+  const metrics_shown = useMemo(() => layout === 'rows' ? all_metrics.slice(0, nb_metrics) : all_metrics, [layout, all_metrics, nb_metrics]);
   const list = useMemo(() => ({
     layout, project, cover_facts: facts, ref_batch, attention, available_metrics: metrics?.available_metrics, config, controls, views_order, onRegisterOutputOptions, labels,
     has_images, has_settings, shared,
-    metrics: layout === 'rows' ? all_metrics.slice(0, nb_metrics) : all_metrics,
-  }), [layout, project, facts, ref_batch, attention, metrics, config, controls, views_order, onRegisterOutputOptions, labels, has_images, has_settings, shared, all_metrics, nb_metrics]);
+    metrics: metrics_shown,
+    // what the rows' columns say, their reason doesn't repeat
+    shown_metrics: new Set(metrics_shown.map(({ key }) => key)),
+  }), [layout, project, facts, ref_batch, attention, metrics, config, controls, views_order, onRegisterOutputOptions, labels, has_images, has_settings, shared, metrics_shown]);
 
   const two_lines = layout === 'rows' && width < two_lines_below;
   // there even when no metric fits: opening the pane doesn't move the rows up
@@ -152,7 +155,7 @@ export const RunsLayout = ({ layout, project, batch_id, runs, all_runs, onReveal
       {...list_props}
       onKeyDown={event => { step_from_header(event); if (!event.defaultPrevented) onKeyDown?.(event); }}
     >
-      {has_header && <RowsHeader metrics={list.metrics}/>}
+      {has_header && <RowsHeader metrics={list.metrics} {...{ sorting, onSort }}/>}
       <div className={has_header ? styles.underHeader : undefined}>{children}</div>
     </div>
   </ListContext>;

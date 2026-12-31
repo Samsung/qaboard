@@ -258,6 +258,7 @@ What each section means: [README.md](README.md).
   sums in histograms (`histfunc`), areas normalized with `groupnorm`, bars with a `base`, 2D histograms, or log radars and 3D
   axes. Figures with menus or sliders are side by side by default: their buttons only know their own traces. Figures saved as
   HTML can't be aligned nor merged. Results hidden by a click above the plot come back when the page reloads.
+- Switching between Cards and Sheet mounts the viewers again (`is_strip` in `viewers/OutputCard.jsx`): images lose their zoom.
 - Tiles' covers (`layouts/cover.js`) read names in English: a project whose images are called otherwise gets its first
   image that isn't the reference's everywhere, or writes `cover: true`. Rows have thumbnails only when *qaboard.yaml*
   declares images, not for media that runs log. A tile shows the middle frame, its card the last one.

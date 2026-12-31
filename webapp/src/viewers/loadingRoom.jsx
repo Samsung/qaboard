@@ -1,7 +1,9 @@
 // The room viewers take before their code and files are there: about what they'll need, so that what's under them doesn't
 // move when they show. Cards use it as soon as they know their visualizations, before the run's files are listed.
 // Sizes don't have to be exact: a few dozen pixels off is barely seen, a viewer that opens from 100px to 600px is.
-import { useContactSheet } from "../layouts/layout";
+import { useContext } from "react";
+
+import { InStripContext, sheet_height_css, useContactSheet } from "../layouts/layout";
 import { at_most } from "../utils/atMost";
 import { is_same_data } from "../utils/sameData";
 import { is_trajectory } from "./fileTypes";
@@ -22,11 +24,12 @@ export const room_of_trajectory = path => is_trajectory(path) ? 695 : 610;
 // allows (QaboardImageViewer.jsx's maxHeight), and 4:3 until it knows their size. Above them, its toolbar.
 const ImageLoading = ({ path, path_ref = path, manifests, output_ref, image_mode, style }) => {
   const contact_sheet = useContactSheet();
+  const in_strip = useContext(InStripContext);
   // it shows identical images once
   const identical = is_same_data(path, manifests?.new?.[path], manifests?.reference?.[path_ref]);
   const side_by_side = !!output_ref && !identical && (image_mode ?? 'side-by-side') === 'side-by-side';
   return <div aria-busy="true" data-testid="image-loading" style={{ width: at_most(style?.width), maxWidth: '100%', paddingTop: contact_sheet ? 0 : output_ref && !identical ? 108 : 52 }}>
-    <div style={{ aspectRatio: side_by_side ? '8 / 3' : '4 / 3', maxHeight: 'calc(100vh - 260px)', minHeight: 100, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+    <div style={{ aspectRatio: side_by_side ? '8 / 3' : '4 / 3', maxHeight: in_strip ? sheet_height_css : 'calc(100vh - 260px)', minHeight: 100, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <ViewerLoading/>
     </div>
   </div>;

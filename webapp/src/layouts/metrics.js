@@ -1,4 +1,4 @@
-// The metrics of a run in Rows and in the tiles without images: values and changes like the cards' tags
+// The metrics of a run in Rows, Tiles and Sheet: values and changes like the cards' tags
 import { delta_text, format_metric, from_text, tolerance_text } from "../metrics/metricFormat";
 import { relative_text } from "../attention/text";
 import { metric_change, misses_target } from "../selectors/attention";
@@ -22,12 +22,14 @@ export const metric_cell = (output, output_ref, metric, reference = 'reference')
   if (!is_number(value)) return null;
   const text = format_metric(value, metric);
   const title = `${metric.label ?? metric.key}: ${text}`;
-  const cell = { value: text, misses: misses_target(value, metric), change: null, tone: null, title };
+  const misses = misses_target(value, metric);
+  const target = misses ? `\nMisses its target ${metric.smaller_is_better ? '≤' : '≥'} ${format_metric(metric.target, metric)}` : '';
+  const cell = { value: text, misses, change: null, tone: null, title: `${title}${target}` };
   const compared = compared_run(output, output_ref) && output_ref.id !== output.id ? metric_change(metric.key, value, output_ref.metrics?.[metric.key], metric) : null;
   if (!compared) return cell;
   const { delta, tolerated } = compared;
   const direction = change_direction(compared, metric);
-  cell.title = `${title}\n${reference}: ${format_metric(output_ref.metrics[metric.key], metric)}`;
+  cell.title = `${title}\n${reference}: ${format_metric(output_ref.metrics[metric.key], metric)}${target}`;
   if (delta === 0) return { ...cell, change: '=', tone: 'same' };
   if (tolerated) cell.title += `\nWithin the tolerance of ${tolerance_text(metric)}`;
   return {
@@ -36,6 +38,24 @@ export const metric_cell = (output, output_ref, metric, reference = 'reference')
     // changes within the metric's tolerance, else up to 1%, aren't colored, as in the cards' tags
     tone: direction === 'better' || direction === 'worse' ? direction : null,
   };
+};
+
+// What a tile or a strip of the sheet says of a run's metrics: { cells: [[metric, metric_cell]], quiet }, at most `max` cells.
+// Always in the same order, so that a metric is on the same line in all the tiles. The one that decided where the run is
+// (attention.change) is always there: it takes the last place when it isn't among the first.
+// quiet: nothing got better or worse, or nothing says so: a muted line of values is enough.
+const loud = new Set(['regressed', 'changed', 'improved', 'missed']);
+export const run_metrics = ({ metrics, output, output_ref, attention, reference, available_metrics, max }) => {
+  const quiet = !loud.has(attention?.kind);
+  const decides = attention?.change?.key ?? null;
+  const cell_of = metric => [metric, metric_cell(output, output_ref, metric, reference)];
+  const all = metrics.map(cell_of).filter(([, cell]) => cell !== null);
+  const cells = all.slice(0, max);
+  if (decides !== null && !cells.some(([{ key }]) => key === decides)) {
+    const deciding = all.find(([{ key }]) => key === decides) ?? cell_of(metric_info(available_metrics, decides));
+    if (deciding[1] !== null) cells.splice(Math.min(cells.length, max - 1), 1, deciding);
+  }
+  return { cells, quiet, decides };
 };
 
 // How wide a metric's column must be for its values and changes, in px: they're drawn with tabular numbers

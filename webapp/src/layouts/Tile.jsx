@@ -1,4 +1,4 @@
-// A run in Tiles: its cover, its name, and what changed. The whole tile opens the run.
+// A run in Tiles: its cover, its name, and its main metrics with what changed. The whole tile opens the run.
 import { memo, useState } from "react";
 import { Icon } from "@blueprintjs/core";
 
@@ -7,8 +7,8 @@ import { ref } from "../publicIds";
 import { is_running } from "../runs/runStatus";
 import { distinctSummary } from "../configurations/tokens";
 import { RunName, runLabel, useRunNameShown } from "../components/runNames";
-import { metric_cell } from "./metrics";
-import { OpenButton, Why } from "./parts";
+import { run_metrics } from "./metrics";
+import { OpenButton, RunMetrics, Why } from "./parts";
 import { InputCover } from "./InputCover";
 import { useIsPeeked } from "./peek";
 import { RunCover } from "./RunCover";
@@ -17,7 +17,9 @@ import styles from "./layouts.module.css";
 // the image's size, for the image server: tiles are 180 to 380 px wide
 const side = 360;
 const ratio = 3 / 2;
-const max_facts = 4;
+const max_metrics = 3;
+// in the place of the image
+const max_facts = 5;
 
 const State = ({ icon, text, danger }) => <div className={styles.state} data-danger={danger || undefined}>
   <Icon icon={icon} size={20} aria-hidden/>
@@ -29,19 +31,6 @@ const state_of = output => output.is_failed ? <State icon="error" danger/> // th
   : output.is_pending ? <State icon="time" text="Waiting to start"/>
   : null;
 
-// A run without any image, nor a picture of its input: its metrics
-const Facts = ({ output, output_ref, metrics, reference }) => {
-  const cells = metrics.map(metric => [metric, metric_cell(output, output_ref, metric, reference)]).filter(([, cell]) => cell).slice(0, max_facts);
-  if (cells.length === 0) return <State icon="media" text="No image"/>;
-  return <dl className={styles.facts}>
-    {cells.map(([metric, cell]) => <div key={metric.key} title={cell.title}>
-      <dt>{metric.short_label}</dt>
-      <dd data-misses={cell.misses || undefined}>{cell.value}</dd>
-      <dd data-change data-tone={cell.tone ?? undefined}>{cell.change}</dd>
-    </div>)}
-  </dl>;
-};
-
 export const Tile = memo(function Tile({ list, output, output_ref, attention, in_kind }) {
   const run = ref(output);
   const is_current = useIsCurrentRun(run);
@@ -51,8 +40,12 @@ export const Tile = memo(function Tile({ list, output, output_ref, attention, in
   const peeked = useIsPeeked(run);
   const settings = list.has_settings ? distinctSummary(output, list.shared) : '';
   const reference = list.labels?.reference;
+  const metrics_of = max => run_metrics({ metrics: list.metrics, output, output_ref, attention, reference, available_metrics: list.available_metrics, max });
+  const shown = metrics_of(max_metrics);
+  // a run without any image, nor a picture of its input
+  const facts = metrics_of(max_facts);
   const no_cover = <InputCover {...{ output, side, ratio }} project={list.project} state={state_of(output)}>
-    <Facts output={output} output_ref={output_ref} metrics={list.metrics} reference={reference}/>
+    {facts.cells.length > 0 ? <RunMetrics {...facts} quiet={false} className={styles.inCover}/> : <State icon="media" text="No image"/>}
   </InputCover>;
   return <li
     className={`qa-kind ${styles.tile}`}
@@ -71,9 +64,10 @@ export const Tile = memo(function Tile({ list, output, output_ref, attention, in
       fallback={no_cover}
     />
     <div className={styles.caption}>
-      <span className={styles.name} title={name}><RunName output={output} hover={false}/></span>
+      <span className={styles.name} title={name}><RunName output={output} hover={false} keep_end/></span>
       {list.has_settings && <span className={styles.settings} title={settings || undefined}>{settings || '\u00a0'}</span>}
-      <Why className={styles.why} {...{ output, attention, reference, in_kind }} available_metrics={list.available_metrics}/>
+      <Why className={styles.why} {...{ output, attention, reference, in_kind }} available_metrics={list.available_metrics} shown={new Set(shown.cells.map(([{ key }]) => key))}/>
+      <RunMetrics {...shown}/>
     </div>
   </li>;
 });

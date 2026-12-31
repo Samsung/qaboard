@@ -130,6 +130,9 @@ test('tiles show a cover and why each run is there, and list the files of the ru
   await expect(item(page, 2).getByTestId('run-cover')).toHaveJSProperty('naturalWidth', 300);
   await expect(item(page, 2).getByTestId('run-why')).toHaveText('Regressed: PSNR -18 dB');
   await expect(item(page, 1).getByTestId('run-why')).toHaveText('Failed');
+  // its section and its metrics say it already: only screen readers hear it
+  await expect(item(page, 2).getByTestId('run-why').locator('> :not(.qa-sr-only)')).toHaveCount(0);
+  await expect(item(page, 2).getByTestId('run-metrics')).toHaveText(/PSNR\s*22 dB\s*-45%\s*Runtime\s*100 ms\s*=/);
   // the folded runs' files, and those of the references, wait for people to want them
   expect(listed.filter(id => same.includes(+id) || +id > 100)).toEqual([]);
   // the image of the reference, in place
@@ -140,6 +143,63 @@ test('tiles show a cover and why each run is there, and list the files of the ru
   await flip.hover();
   await expect(flip).toHaveAttribute('data-shown', 'true');
 });
+
+test('a run that did not change has its values on a quiet line, not a verdict', async ({ page }) => {
+  await mock(page);
+  await page.goto(`${url}&layout=tiles&group_by=none`);
+  const metrics_of = id => item(page, id).getByTestId('run-metrics');
+  await expect(metrics_of(30)).toHaveText(/^PSNR 40 dB\s*Runtime 100 ms$/);
+  expect(await metrics_of(30).evaluate(element => element.tagName)).toBe('SPAN');
+  expect(await metrics_of(2).evaluate(element => element.tagName)).toBe('DL');
+});
+
+test("the sheet shows each run's images next to its metrics, and its other visualizations on demand", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await mock(page);
+  await page.route('**/report.txt*', route => route.fulfill({ body: 'the report' }));
+  await page.goto(`${url}&layout=sheet`);
+  const strip = page.locator('[data-output-id="2"].output-card, [data-output-id="2"] .output-card').first();
+  const viewer = strip.locator('.qiv').first();
+  await expect(viewer).toBeVisible();
+  const facts = await strip.getByTestId('run-metrics').boundingBox();
+  const image = await viewer.boundingBox();
+  expect(image.x).toBeGreaterThan(facts.x + facts.width);
+  // several runs per screen
+  expect((await strip.boundingBox()).height).toBeLessThan(400);
+  const report = strip.locator('[data-viewer]').filter({ hasText: 'the report' });
+  await expect(report).toHaveCount(0);
+  await strip.getByTestId('strip-rest').click();
+  await expect(report.first()).toBeVisible();
+  await strip.getByTestId('strip-rest').click();
+  await expect(report).toHaveCount(0);
+});
+
+// A viewer that needs a lot of room, or cards of a fixed width, scroll in their card: the page never scrolls sideways,
+// and the buttons above the runs stay on the screen, also once the window got narrower
+for (const [what, width, content] of [
+  ['a wide report', undefined, '<div style="width: 2400px; height: 60px; background: teal">wide</div>'],
+  ['a plot, in cards wider than the window', '1180px', undefined],
+])
+  test(`the page is never wider than the window: ${what}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    const figure = { data: [{ x: [1, 2, 3], y: [1, 4, 9] }], layout: { title: { text: 'Curve' } } };
+    const path = content ? 'report.html' : 'curve.plotly.json';
+    await mock(page, {
+      config: { outputs: { ...(width && { style: { width } }), visualizations: [{ name: 'Wide', path }] } },
+      files: id => ({ [path]: { md5: `w${id}`, st_size: 99 } }),
+    });
+    await page.route(`**/${path}*`, route => content ? route.fulfill({ body: content, contentType: 'text/html' }) : route.fulfill({ json: figure }));
+    await page.goto(`${url}&layout=cards`);
+    const card = page.locator('[data-output-id="2"]').first();
+    await expect(content ? card.locator('iframe').first() : card.locator('.js-plotly-plot').first()).toBeVisible();
+    const last_button = page.getByRole('button', { name: 'Script' });
+    for (const size of [1600, 1100, 900]) {
+      await page.setViewportSize({ width: size, height: 900 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size);
+      await expect(last_button).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => card.evaluate(element => element.getBoundingClientRect().right)).toBeLessThanOrEqual(size);
+    }
+  });
 
 test('holding Space on a tile shows the image of the reference', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
@@ -278,6 +338,19 @@ test('rows say what changed, with the main metrics, and open like the tables', a
   await page.keyboard.press('Escape');
   await expect(pane(page)).toHaveCount(0);
   await expect(button(page, 6)).toBeFocused();
+});
+
+test("a click on a metric's name above the rows sorts by it, another the other way", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await mock(page);
+  await page.goto(`${url}&layout=rows&group_by=none`);
+  const header = page.locator('[data-metrics-header]').first();
+  await expect.poll(async () => (await runs(page))[0]).toBe('1');
+  await header.getByRole('button', { name: /PSNR/ }).click();
+  await expect(page).toHaveURL(/sort_by=psnr/);
+  await expect.poll(async () => (await runs(page)).slice(0, 2)).toEqual(['2', '3']);
+  await header.getByRole('button', { name: /PSNR/ }).click();
+  await expect.poll(async () => (await runs(page)).slice(0, 2)).toEqual(['20', '21']);
 });
 
 for (const layout of ['tiles', 'rows'])

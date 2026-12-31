@@ -9,7 +9,7 @@ export const px = (value, fallback, room) => {
   return unit === '%' ? parseFloat(number) / 100 * room : parseFloat(number);
 };
 
-// Figures are drawn at a fixed width (Plotly's layout.width), and the card grows to fit them (OutputCard's minWidth):
+// Figures are drawn at a fixed width (Plotly's layout.width), and the card grows to fit them, up to the page (OutputCard):
 // on phones, the width configured (outputs.style.width) or saved in the figure would be wider than the page. They
 // are no wider than the room the card has, measured by an empty line above them (it adds nothing to the card's
 // width), or, until it's measured, than the window.

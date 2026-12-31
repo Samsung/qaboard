@@ -1,5 +1,5 @@
 // Which layout Visualizations shows: the URL's, else the browser's preference, among those that make sense
-import { layout_in_url, offered_layouts, resolve_layout, setRunsLayout } from '../layout';
+import { layout_in_url, offered_layouts, resolve_layout, setRunsLayout, sheet_height } from '../layout';
 import { usePrefsStore, with_saved } from '../../stores/prefs';
 
 afterEach(() => window.history.replaceState(null, '', '/'));
@@ -39,4 +39,8 @@ test('people who had chosen the contact sheet keep it, as a layout', () => {
   // what they chose since wins
   expect(with_saved({ imageContactSheet: true, runsLayout: 'tiles' }, defaults).runsLayout).toBe('tiles');
   expect(with_saved(undefined, defaults)).toEqual(defaults);
+});
+
+test("the sheet's strips follow the window's height, within reason", () => {
+  expect([400, 1000, 2000].map(sheet_height)).toEqual([180, 300, 360]);
 });

@@ -34,9 +34,9 @@ const nb_at_top = 2;
 const no_attention = {};
 const no_ids = new Set();
 
-// top: where the page's fixed headers end, in pixels.
+// top: where the page's fixed headers end, in pixels. sorting, onSort: like the metrics tables'.
 // sections: the runs' sections (useComparison().grouping), or null for one list. attention: { [id]: attention_of }
-function OutputCardsList({ type, project, config, metrics, new_commit, new_batch, ref_batch, controls, onControlsChange, onRegisterOutputOptions, onToggleDynamicOptionSync, labels, onShowFileOptions, sections = null, attention = no_attention, top = 0 }) {
+function OutputCardsList({ type, project, config, metrics, new_commit, new_batch, ref_batch, controls, onControlsChange, onRegisterOutputOptions, onToggleDynamicOptionSync, labels, onShowFileOptions, sections = null, attention = no_attention, sorting, onSort, top = 0 }) {
   // bit-accuracy controls, saved in the URL. They don't add browser history entries.
   // onShowFileOptions: opens where users change them (the View options), else they're in a popover
   const { query, filter_batch_new } = useSelected();
@@ -199,7 +199,7 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
       }
       {dense && !is_empty
         ? <RunsLayout
-            {...{ layout, project, attention, metrics, config, controls, onRegisterOutputOptions, labels, ref_batch, top }}
+            {...{ layout, project, attention, metrics, config, controls, onRegisterOutputOptions, labels, ref_batch, sorting, onSort, top }}
             batch_id={new_batch?.id}
             runs={shown}
             all_runs={outputs}
