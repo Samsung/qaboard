@@ -10,6 +10,7 @@ from typing import Any, Dict, List
 
 from sqlalchemy import text
 
+from . import storage_totals
 from .database import db_session
 from .inputs.catalog import HIDDEN
 from backend.clock import iso
@@ -28,9 +29,7 @@ PROJECTS_SQL = f"""
       FROM storage_usage GROUP BY project_id, batch_id
     ) of_batches GROUP BY project_id
   ), people AS (
-    SELECT project_id, count(*) AS people FROM (
-      SELECT project_id, user_name FROM storage_usage WHERE user_name <> '' GROUP BY project_id, user_name
-    ) of_people GROUP BY project_id
+    SELECT project_id, count(*) AS people FROM ({storage_totals.rows_sql("user_name <> ''")}) of_people GROUP BY project_id
   ), inputs AS (
     SELECT project_id, count(*) AS inputs, count(*) FILTER (WHERE {HIDDEN}) AS inputs_all_deleted
     FROM input_projects GROUP BY project_id

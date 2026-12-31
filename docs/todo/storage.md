@@ -50,9 +50,6 @@ What each section means: [README.md](README.md).
 ### Quotas
 - The roadmap calls storage quotas experimental, but their docs pages and release notes don't. Decide which is
   right. [S, docs]
-- **Storage pages sum `storage_usage` for every request** (a row per batch and user): what everyone uses and Admin → Storage → Quotas
-  still take about half a second with 360k rows (`backend/benchmarks/bench_pages.py`). A table of the totals per project and user, kept by triggers like
-  `batch_run_counts`, would make them ~10 times faster, and every upload and deletion a bit slower. [M, performance]
 
 ## To check
 - **Giving the space back after deleting old scans** (`clean_history` with `compact`, `VACUUM FULL`) was tried on a database of
@@ -287,8 +284,9 @@ with our nginx configuration, 4 uWSGI processes and the image server's Docker im
 - **Storage usage now groups runs by the sender's account** (`storage_usage.RUN_USER`): runs sent with a shared CI
   token all belong to that account, where they used to show under the name `qa` claimed. Rows change at the next
   rebuild of `storage_usage`, not at the upgrade.
-- **Usage by group reads `storage_usage` with `LIKE 'team/%'`**: no index serves it. It is cached a minute per
-  process and only runs when a group has a limit; on a table of millions of rows, measure it. So groups' limits don't use
-  `SHARE_OF_ROOM`: each process can admit all the room it saw in that minute. [S]
+- **Groups' limits don't use `SHARE_OF_ROOM`**: what a group stores is read once a minute per process, and each can admit
+  all the room it saw in that minute. It took too long to read more often; since `storage_totals` it's a few ms, so it could. [S]
+- **Storage pages count commits and batches in `storage_usage` for every request**: several people can have runs in the same,
+  so `storage_totals` can't add them up. For everyone's runs: 0.1 to 0.3 s a page with 360k rows (`backend/benchmarks/bench_pages.py`). [performance]
 - **Cost estimates are one price times bytes**: storage classes, lifecycle and egress are ignored; list prices in the
   bucket form's hint (S3, R2) are typed in the code and will age.

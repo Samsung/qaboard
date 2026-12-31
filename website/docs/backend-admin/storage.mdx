@@ -210,6 +210,8 @@ The numbers come from the `storage_usage` table, one row per batch and user who 
   It's created with the first worker, which also runs a first rebuild. Change or disable it here.
   `QABOARD_STORAGE_USAGE_AUTO=0` stops the worker from creating it and from updating the table.
 
+Quotas and totals read `storage_totals`, its sums per project and user: the database updates them itself with each change.
+
 A rebuild reads every run once, chunk by chunk: count about 5 minutes for 50 million runs.
 
 **Who sees other people's usage**: admins see everyone's. Other users see other people's runs, exports and the

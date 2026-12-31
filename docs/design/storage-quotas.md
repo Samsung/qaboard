@@ -72,11 +72,11 @@ size the run said).
     measures that bucket (`data.storage_bucket`) once their files moved, and counting overwritten files there would
     charge the server's storage for the bucket's bytes. Shared-storage runs send nothing: what they say is all we know.
   - **Runs done again count once** (`quotas.starts_again`): their previous attempt's files are deleted when they start,
-    but `storage_usage` has them until the jobs worker counts the batch. Taking them off that number can't be exact: we
-    don't know what it has of a run. So the run gets its rows in `storage_admissions` and `storage_received` as it
+    but `storage_usage` has them until the jobs worker counts the batch. Taking the run off that number can't be exact:
+    we don't know what it has of a run, only of its batch. So the run gets its rows in `storage_admissions` and `storage_received` as it
     starts (a run that never ended before has only the first), and `quotas.measure` counts the batches with such runs
-    from their runs, like the jobs worker will, instead of reading `storage_usage`. Nothing is subtracted, in one SQL
-    statement: a rerun of a rerun, or the jobs worker in the middle, can't make a batch count less than it stores.
+    from their runs, like the jobs worker will, in place of what `storage_usage` (and so `storage_totals`, the sums
+    per project and user that quotas read: `backend/storage_totals.py`) has of these batches. In one SQL statement: a rerun of a rerun, or the jobs worker in the middle, can't make a batch count less than it stores.
     The size the previous attempt said (`data.storage`) is forgotten too, else it counts until the run ends.
     What couldn't be deleted still counts: files left in the folder, or in a bucket where QA-Board may not delete.
     A run that moves from a shared storage to sending its files keeps its size until it ends: nobody deleted them.

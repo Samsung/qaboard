@@ -712,6 +712,26 @@ def test_when_runs_from_before_started(alembic):
   assert known() == [(3, 3, '2026-01-08 00:00:00', '2026-01-12 00:00:00')]
 
 
+def test_what_was_stored_is_in_the_totals(alembic):
+  """d5f7b9c1e3a6: also the usage from before, when the app created the table first, and back"""
+  totals = lambda: sql("SELECT project_id, user_name, sum(runs), sum(server) FROM storage_totals GROUP BY 1, 2 ORDER BY 1, 2")  # noqa: E731
+  insert = lambda user: sql("INSERT INTO storage_usage (batch_id, user_name, project_id, ci_commit_id, hexsha, batch_label, nb_runs, bytes, updated_at) "  # noqa: E731
+                            "VALUES (1, :user, 'p', (SELECT id FROM ci_commits), 'a', 'x', 2, 10, now())", user=user)
+  sql("INSERT INTO projects (id, data) VALUES ('p', '{}')")
+  sql("INSERT INTO ci_commits (hexsha, project_id, authored_datetime, committer_name, data) VALUES ('a', 'p', now(), 'Bob', '{}')")
+  sql("INSERT INTO batches (id, ci_commit_id, label, created_date, data) VALUES (1, (SELECT id FROM ci_commits), 'x', now(), '{}')")
+  alembic('downgrade', 'c4e6a8b0d2f5')
+  assert sql("SELECT to_regclass('storage_totals'), (SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'storage_totals_%')") == [(None, 0)]
+  insert('alice')
+  alembic('upgrade', 'd5f7b9c1e3a6')
+  insert('bob')
+  assert totals() == [('p', 'alice', 2, 10), ('p', 'bob', 2, 10)]
+  # again, on a database that has it all
+  alembic('stamp', 'c4e6a8b0d2f5')
+  alembic('upgrade', 'd5f7b9c1e3a6')
+  assert totals() == [('p', 'alice', 2, 10), ('p', 'bob', 2, 10)]
+
+
 def test_names_of_sets_are_unique(alembic, make_user):
   """f6b8d0e2a4c7: sets that had the same name get another one, but the one most people see; and it can be undone"""
   from sqlalchemy.exc import IntegrityError
