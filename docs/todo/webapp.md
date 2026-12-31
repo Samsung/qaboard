@@ -18,10 +18,10 @@ What each section means: [README.md](README.md).
 ### Pages and viewers
 - **The parameters table of Run tests** (`components/tuning/ParametersTable.jsx`): [S each]
   - Search automatically gets nothing from the parameters the project describes: neither names, ranges nor options.
-  - Values refused are shown, not announced: no `aria-invalid` on the cell, no live region. The second step's tick stays green.
-  - While the project is asked again (a structural parameter changed), what it refuses disappears, and Start is enabled.
+  - Values refused are shown, not announced: no `aria-invalid` on the cell, no live region.
   - Many configurations with a value each: the line under the table lists them all. Show a few, then "and 27 more".
-  - `closest_name` compares with every name at each render: slow over ~5,000 parameters with several unknown rows.
+  - Text typed before the project's answer is read as a number: `1.10` is 1.1, then refused. Keep the text, read it again.
+  - With several values of a structural parameter, a name only one of them has shows as not described: ask for each value.
 - **Images of runs stored on their side** (EXIF orientation) can miss tiles or be mirrored: Cantaloupe 5.0.8 doesn't apply 2, 4, 5 and 7, ignores PNGs', and
   answers 400 for some tiles of 6 and 8. Inputs don't use tiles then (`thumbnails.is_upright`): do the same for outputs. [S, behaviour]
 - **Crops open the whole input** (`src/inputs/CollectionPage.jsx`): a collection member about a region opens the input in the viewer without outlining the region; show it there as a read-only region. [S, behaviour]
@@ -118,8 +118,6 @@ What each section means: [README.md](README.md).
   matching is shared with `qa gate` and `qa mcp` (`matching/match.js`, `backend/backend/compare.py`): decide for all. [M, behaviour]
 
 ### Pages and viewers
-- **A value out of the described range can't be started** (Run tests / tuning): the description may be wrong or late, and people
-  tune to find where things break. A warning, or "Start anyway"? [S]
 - **The runs a tuning starts are counted twice**, by `qa batch` and `count_partial_runs` (`components/tuning/params.js`): where they
   can't agree the form says "up to". Ask `qa batch --list` for the count instead? It takes the time of a `get_group`. [M]
 - **The commit page's "At a glance" box moves the results down when it arrives** (`pointOfView/PointOfView.jsx`): the page

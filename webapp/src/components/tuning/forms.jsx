@@ -38,7 +38,7 @@ import { template as optimize_template, parse as parse_optimize, check as check_
 import Learn from './learn'
 import BatchPicker, { parse_selection, useBatches } from './BatchPicker'
 import ParametersTable from './ParametersTable'
-import { refused_values, count_partial_runs } from './params'
+import { refused_values, count_partial_runs, with_options } from './params'
 import { ParamsStatus, useProjectParams } from './ProjectParams'
 import StartFrom from './StartFrom'
 import { model_from_text, model_from_parameters, model_to_parameters, model_to_text, count_combinations, count_runs, is_code, with_code_result } from './model'
@@ -285,7 +285,9 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     project, selection: asked_selection, commit_id: commit?.id, available_tests_files, is_logged, batches_files, run_on, sets: model.sets,
   });
   const { catalog } = project_params;
-  const refused = useMemo(() => search_type === 'optimize' ? [] : refused_values(catalog, model.sets), [catalog, model.sets, search_type]);
+  // (code: what it returned)
+  const checked_sets = useMemo(() => model.sets ?? model_from_parameters(model_to_parameters(model)).sets, [model]);
+  const refused = useMemo(() => search_type === 'optimize' ? [] : refused_values(catalog, checked_sets), [catalog, checked_sets, search_type]);
   const changed = useMemo(() => changed_batches(batches_files), [batches_files]);
   const batches_list_files = useMemo(() => Object.values(available_tests_files ?? {}).filter(Boolean), [available_tests_files]);
   const { data: batches_list } = useBatches({ project, commit_id: commit?.id, files: batches_list_files, enabled: is_logged, run_on });
@@ -295,7 +297,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   // The batch's settings, as sent to the server
   const request = useMemo(() => {
     // invalid text: the form says so, and doesn't start
-    const parameters = search_type === 'optimize' ? parameter_search_auto : (model_to_parameters(model) ?? undefined);
+    const parameters = search_type === 'optimize' ? parameter_search_auto : (with_options(catalog, model_to_parameters(model)) ?? undefined);
     return {
       project,
       batch_label: experiment_name,
@@ -318,7 +320,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
       // an email when the last run ends (everyone gets them for now, not for automated tuning yet)
       notify: email_notifications && search_type !== 'optimize' ? 'email' : undefined,
     };
-  }, [project, experiment_name, platform, search_type, search_options, parameter_search, parameter_search_auto, model, selection, available_tests_files, batches_files, user, overwrite, email_notifications, run_on]);
+  }, [project, experiment_name, platform, search_type, search_options, parameter_search, parameter_search_auto, model, catalog, selection, available_tests_files, batches_files, user, overwrite, email_notifications, run_on]);
   const check = useTuningCheck({ project, commit_id: commit?.id, request, is_logged });
   // the automated tuning's configuration, checked as users type. The server checks it too, with the same messages.
   // Also the evaluations it will run (null if unknown), for the bar's count.
@@ -550,7 +552,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
           {examples.map(([key, label]) => <Button key={key} size="small" variant="outlined" onClick={() => updateParameterSearch(templates[key])}>{label}</Button>)}
         </div>
       </>}
-    {grid_space && <Callout icon="predictive-analysis" style={{ marginTop: 10 }} data-testid="tuning-suggest-auto">
+    {grid_space && refused.length === 0 && <Callout icon="predictive-analysis" style={{ marginTop: 10 }} data-testid="tuning-suggest-auto">
       <strong>{combinations} combinations{tests.length > 0 && <>, {up_to}{total_runs} runs</>}.</strong> An automated tuning could search the same ranges with
       about {grid_space.evaluations} evaluations{tests.length > 0 && <> ({grid_space.evaluations * tests.length} runs)</>}, and try the values in between: it needs a metric to improve. <Learn topic="search"/>
       <div style={{ marginTop: 6 }}>
@@ -608,7 +610,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     total_runs > MAX_RUNS;
   // the steps' ticks
   const tests_done = selection.length > 0 && (tests.length > 0 || unlisted);
-  const parameters_done = search_type === 'optimize' ? optimize_errors.length === 0 : !invalid;
+  const parameters_done = search_type === 'optimize' ? optimize_errors.length === 0 : !invalid && refused.length === 0;
   const chosen = useMemo(() => expand_selection(selection, listed_batches, batches_files), [selection, listed_batches, batches_files]);
   // what to know before starting: where runs execute, and what the server's check found
   const before_start = [
@@ -799,9 +801,9 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
                   {tests.length === 0
                     ? '— no tests chosen yet'
                     : up_to
-                      ? `= ${tests.length} test${tests.length === 1 ? '' : 's'} × ${combinations} combination${combinations === 1 ? '' : 's'}, less those of parameters some tests don't have`
+                      ? `= ${tests.length} test${tests.length === 1 ? '' : 's'} × ${combinations} combination${combinations === 1 ? '' : 's'} at most: the same run starts once`
                     : partial_runs !== null
-                      ? `(not ${tests.length} × ${combinations}: tests run only with the parameters they have)`
+                      ? `(not ${tests.length} × ${combinations}: each test runs only with the parameters it has)`
                       : `= ${tests.length} test${tests.length === 1 ? '' : 's'} × ${combinations} combination${combinations === 1 ? '' : 's'}`}
                 </span>
               </>}

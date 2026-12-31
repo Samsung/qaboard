@@ -35,6 +35,8 @@ export const parse_value = (text, description = undefined) => {
 export const typed_value = (text, description = undefined) => {
   const read = read_value(text);
   const { type, categories, shape, mixed } = description ?? {};
+  // as Python writes them
+  if (type === 'Bool' && !mixed && !shape?.length && /^(True|False)$/.test(read.value)) return { value: read.value === 'True', error: null };
   if (read.error || mixed || shape?.length || !['number', 'boolean'].includes(typeof read.value)) return read;
   const trimmed = String(text).trim();
   if (type === 'String') return { value: trimmed, error: null };
@@ -64,6 +66,8 @@ const read_value = text => {
   return { value: trimmed, error: null };
 };
 
+const known_types = ['Integer', 'Real', 'Bool', 'String', 'Categorical'];
+
 const cells = (value, shape) => {
   if (shape.length === 0) return [value];
   if (!Array.isArray(value)) return null;
@@ -81,7 +85,8 @@ const cells = (value, shape) => {
 export const check_value = (value, description) => {
   const { type, min, max, categories, shape, readonly, mixed } = description ?? {};
   if (readonly) return 'read-only: the project sets it';
-  if (mixed) return null;
+  // (a type for a later version of this page)
+  if (mixed || (type && !known_types.includes(type))) return null;
   if (shape?.length) {
     const flat = cells(value, shape);
     if (flat === null) return `${compact_json(value)} is not a ${shape.join('×')} matrix`;
@@ -97,7 +102,7 @@ export const check_value = (value, description) => {
   if (type === 'Bool' && typeof value !== 'boolean') return `${shown} is not true or false`;
   if (type === 'String' && typeof value !== 'string') return `${shown} is not text`;
   if (type === 'Categorical' && Array.isArray(categories) && !categories.some(c => c === value || String(c) === String(value)))
-    return `${shown} is not one of ${categories.join(', ')}`;
+    return `${shown} is not one of ${categories.length > 8 ? `the ${categories.length} options: ${categories.slice(0, 6).join(', ')}…` : categories.join(', ')}`;
   if (is_number(value) && is_number(min) && value < min) return `${shown} is below the minimum, ${min}`;
   if (is_number(value) && is_number(max) && value > max) return `${shown} is above the maximum, ${max}`;
   return null;

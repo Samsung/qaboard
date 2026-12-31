@@ -20,7 +20,6 @@
   --qa-intent-primary: #2d72d2;
   /* errors in text, e.g. a setting's invalid value */
   --qa-text-danger: #ac2f33;
-  /* warnings in text, like Blueprint's warning callouts, e.g. a parameter only some tests have */
   /* runs that miss their targets, in text: not failures (src/metrics/missed.js) */
   --qa-text-warning: #935610;
   /* better results in text, e.g. how many runs improved (components/metricsTable/) */

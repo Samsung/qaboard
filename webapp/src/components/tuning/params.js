@@ -1,7 +1,10 @@
 // The parameters a project describes for the tuning form: what its entrypoint's params(context) answers, through
-// `qa batch --params` and POST /api/v1/tests/params (qaboard/params_contract.py).
+// `qa batch --list-params` and POST /api/v1/tests/params (qaboard/params_contract.py).
 // The answer has one list per configuration of the batch's tests; the form shows one catalog, merged by key.
+import { closest_name } from './batchSearch';
+import { filled_rows } from './model';
 import { check_value } from './values';
+import { is_object } from '../../utils/types';
 import { plural } from '../../utils/plural';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -91,7 +94,7 @@ const short = value => {
 };
 
 /**
- * "Integer, 0–8191", "Real 3×3 matrix, -4 to 4", "Categorical: box, gaussian", with " · read-only".
+ * "Integer, 0–8191", "Real, 0–20 ms, step 0.5", "Real 3×3 matrix, -4 to 4", "Categorical: box, gaussian", with " · read-only".
  * A range that has a negative bound reads with "to": "-4–4" would look like one number.
  */
 export const describe_type = p => {
@@ -101,7 +104,9 @@ export const describe_type = p => {
   const range = between !== null ? `, ${between}`
     : p.min !== undefined ? `, at least ${p.min}` : p.max !== undefined ? `, at most ${p.max}` : '';
   const options = p.categories?.length ? `: ${p.categories.slice(0, 6).join(', ')}${p.categories.length > 6 ? '…' : ''}` : '';
-  return `${p.type}${shape}${range}${options}${p.readonly ? ' · read-only' : ''}`;
+  const unit = typeof p.unit === 'string' && p.unit ? ` ${p.unit}` : '';
+  const step = typeof p.step === 'number' ? `, step ${p.step}` : '';
+  return `${p.type}${shape}${range}${unit}${step}${options}${p.readonly ? ' · read-only' : ''}`;
 };
 
 /**
@@ -114,7 +119,8 @@ export const describe_current = p =>
 
 /**
  * A few values to start a row with, from what the project describes: the current values first, then the categories
- * for a Categorical, true and false for a Bool, and evenly spaced values between min and max for numbers.
+ * for a Categorical, true and false for a Bool, and evenly spaced values between min and max for numbers. At most `limit`
+ * of each kind.
  */
 export const suggest_values = (p, limit = 5) => {
   if (!p || p.readonly) return [];
@@ -127,7 +133,7 @@ export const suggest_values = (p, limit = 5) => {
     more = p.type === 'Integer' ? [...new Set(spread.map(v => Math.round(v)))] : spread;
   }
   const fresh = more.filter((o, i) => !more.slice(0, i).some(x => same(x, o)) && !current.some(c => same(c, o)));
-  return [...current, ...fresh].slice(0, limit);
+  return [...current.slice(0, limit), ...fresh.slice(0, limit)];
 };
 
 /** "Only in 6 of 12 tests (base.yaml · night.yaml)": a parameter only some of the configurations describe */
@@ -149,7 +155,10 @@ export const describe_source = p => {
   };
 };
 
-/** Suggestions for what's typed in a name: names that start with it first, then those containing it. */
+/**
+ * Suggestions for what's typed in a name: names that start with it first, then those containing it ("gain" is x.gain before
+ * x.gain_table). Several words are all looked for, anywhere: "denoise str".
+ */
 export const matching_params = (catalog, text, limit = 8) => {
   const query = text.trim().toLowerCase();
   if (!catalog.available) return [];
@@ -159,51 +168,26 @@ export const matching_params = (catalog, text, limit = 8) => {
     const key = p.key.toLowerCase();
     if (key === query) return -1;
     if (key.startsWith(query)) return 0;
+    if (key.split('.').at(-1) === query) return 0.5;
     if (key.split(/[._]/).some(part => part.startsWith(query))) return 1;
     if (key.includes(query)) return 2;
-    if ((p.description ?? '').toLowerCase().includes(query)) return 3;
-    return null;
+    const description = String(p.description ?? '').toLowerCase();
+    if (description.includes(query)) return 3;
+    return query.split(/\s+/).every(word => key.includes(word) || description.includes(word)) ? 4 : null;
   };
   return all.map(p => [score(p), p]).filter(([s]) => s !== null).sort((a, b) => a[0] - b[0]).slice(0, limit).map(([, p]) => p);
-};
-
-const distance = (a, b) => {
-  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    let previous = row[0];
-    row[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const current = row[j];
-      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
-      previous = current;
-    }
-  }
-  return row[b.length];
-};
-
-/** The project's name closest to a name it doesn't have, if one is close: "denoise.gian" => "denoise.gain" */
-export const closest_name = (catalog, name) => {
-  let best = null;
-  let best_distance = Infinity;
-  for (const key of catalog.params.keys()) {
-    const d = key.toLowerCase() === name.toLowerCase() ? 0 : distance(key, name);
-    if (d < best_distance) {
-      best = key;
-      best_distance = d;
-    }
-  }
-  return best !== null && best_distance <= Math.max(2, Math.floor(name.length / 5)) ? best : null;
 };
 
 /**
  * What a row says about its parameter: {param, errors: [{value, error}], unknown, suggestion}.
  * Unknown names are a warning only: the project may read parameters it doesn't describe. The values the project has now
- * are never refused, whatever its description says.
+ * are never refused, whatever its description says. While it's asked again (`updating`), names it didn't have may be new.
  */
 export const check_row = (catalog, key, values) => {
   if (!catalog.available || !key) return null;
   const param = catalog.params.get(key);
-  if (!param) return { param: null, errors: [], unknown: true, suggestion: closest_name(catalog, key) };
+  if (!param && catalog.updating) return null;
+  if (!param) return { param: null, errors: [], unknown: true, suggestion: closest_name(key, [...catalog.params.keys()]) ?? null };
   const errors = values.filter(value => !param.values.some(v => same(v.value, value))).map(value => ({ value, error: check_value(value, param) })).filter(e => e.error);
   return { param, errors, unknown: false, suggestion: null };
 };
@@ -220,6 +204,22 @@ export const refused_values = (catalog, sets) => {
   return [...new Set(refused)];
 };
 
+// The project's option that reads like the value, or the value
+const option_of = ({ type, categories, mixed } = {}, value) =>
+  type !== 'Categorical' || mixed || !Array.isArray(categories) || categories.some(c => same(c, value)) ? value
+    : categories.find(c => String(c) === String(value)) ?? value;
+
+/**
+ * The parameters to send ({key: [values]}, or a list of those), with the project's options where people's values read the
+ * same: names typed before the project answered, links and code give 1.2 for the option "1.2".
+ */
+export const with_options = (catalog, parameters) => {
+  if (Array.isArray(parameters)) return parameters.map(set => with_options(catalog, set));
+  if (!catalog.available || !is_object(parameters)) return parameters;
+  return Object.fromEntries(Object.entries(parameters).map(([key, values]) =>
+    [key, Array.isArray(values) ? values.map(value => option_of(catalog.params.get(key), value)) : values]));
+};
+
 /**
  * The structural parameters given one value (e.g. another version of a block): the project describes its parameters
  * again with them. Several values, or several sets: the first configuration's list stays.
@@ -229,7 +229,7 @@ export const structural_changes = (catalog, sets) => {
   const changes = {};
   for (const row of sets[0]) {
     const param = catalog.params.get(row.key?.trim());
-    if (param?.structural && row.values?.length === 1 && !check_value(row.values[0], param)) changes[param.key] = row.values[0];
+    if (param?.structural && row.values?.length === 1 && !check_value(row.values[0], param)) changes[param.key] = option_of(param, row.values[0]);
   }
   return changes;
 };
@@ -247,7 +247,7 @@ export const count_partial_runs = (catalog, sets, { tests, total, search_type = 
   const up_to = { runs: total, up_to: true };
   // code: we don't know which parameters it gives
   if (!sets) return params.some(p => p.partial || p.structural) ? up_to : null;
-  const filled = sets.map(rows => rows.filter(r => r.key.trim() && r.values.length > 0)).filter(rows => rows.length > 0);
+  const filled = sets.map(filled_rows).filter(rows => rows.length > 0);
   const rows = filled.flat().map(r => ({ ...r, param: catalog.params.get(r.key.trim()) }));
   const partial = rows.some(r => r.param?.partial);
   const structural = rows.filter(r => r.param?.structural);
@@ -257,6 +257,9 @@ export const count_partial_runs = (catalog, sets, { tests, total, search_type = 
   const overlap = filled.some((a, i) => filled.slice(i + 1).some(b => a.length === b.length && a.every(r =>
     b.some(o => o.key.trim() === r.key.trim() && o.values.some(v => r.values.some(w => same(v, w)))))));
   if (overlap) return up_to;
+  // written twice in the text: also runs once
+  const repeated = rows.some(r => r.values.some((v, i) => r.values.slice(0, i).some(w => same(v, w))));
+  if (repeated || catalog.updating) return up_to;
   if (!partial) return null;
   if (filled.length > 1 || search_type !== 'grid' || catalog.total_tests !== tests) return up_to;
   const has = (configuration, r) => configuration.error || !r.param?.partial || r.param.partial.includes(configuration.label);

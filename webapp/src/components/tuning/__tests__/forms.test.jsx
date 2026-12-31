@@ -555,6 +555,37 @@ describe('TuningForm', () => {
       expect(params_calls(fetch)).toHaveLength(4);
     });
 
+    it('checks with the previous answer while a structural value is asked, and what code returns', async () => {
+      const answer = { version: 1, available: true, warnings: [], configurations: [{ configs: ['base.yaml'], tests: 1, params: [
+        { key: 'v', type: 'Categorical', value: '1.1', categories: ['1.1', '1.2'], structural: true }, { key: 'gain', type: 'Real', value: 1, max: 3 }] }] };
+      usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp', selected_group: 'nightly', values_mode: 'text', parameter_search: '{"gain": [99]}' });
+      let finish;
+      const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+        if (url.startsWith('/api/v1/tests/group?')) return json({ tests: [{ input_path: 'a.jpg', configurations: [] }] });
+        if (url.startsWith('/api/v1/tests/params?')) return JSON.parse(init.body).changes.v ? new Promise(resolve => { finish = () => resolve(json(answer)); }) : json(answer);
+        return json({ errors: [], warnings: [] });
+      });
+      renderWithProviders(
+        <TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>,
+        { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} },
+      );
+      await waitFor(() => expect(screen.getByTestId('tuning-start')).toBeDisabled());
+      expect(await screen.findByText(/gain: 99 is above the maximum, 3/)).toBeInTheDocument();
+      // 1.2 is the option "1.2"
+      fireEvent.change(screen.getByTestId('editor-tuning-set'), { target: { value: '{"v": [1.2], "gain": [99]}' } });
+      await waitFor(() => expect(finish).toBeDefined());
+      expect(params_bodies(fetch).at(-1).changes).toEqual({ v: '1.2' });
+      expect(screen.getByTestId('tuning-params-status')).toHaveTextContent('Those below are from before v = 1.2');
+      expect(screen.getByTestId('tuning-start')).toBeDisabled();
+      await act(async () => finish());
+      fireEvent.change(screen.getByTestId('editor-tuning-set'), { target: { value: '{"v": [1.2], "gain": [2]}' } });
+      await waitFor(() => expect(screen.getByTestId('tuning-start')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('tuning-start'));
+      await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.includes('/batch?'))).toBe(true));
+      const [, init] = fetch.mock.calls.find(([url]) => url.includes('/batch?'));
+      expect(JSON.parse(init.body).tuning_search.parameter_search).toEqual({ v: ['1.2'], gain: [2] });
+    });
+
     it("a failed answer for another batch leaves nothing of the previous batch's in the form", async () => {
       // nightly's answer has a structural parameter (following it asks the project again) and a range the value
       // outside of refuses. smoke's answer fails: nightly's catalog must not be shown for smoke — its structural
