@@ -1,0 +1,292 @@
+---
+id: annotations-in-batches
+title: Test on annotations
+sidebar_label: Test on annotations
+description: "Two lines in a batch file give your code what people marked on its inputs: score each input against its annotations, or run once per annotation, on just that region."
+---
+import OneRunPer from '@site/static/img/concepts/one-run-per.svg';
+
+People [mark regions](/docs/user-guide/annotations) on your inputs: objects to detect, flat areas to measure noise on, defects to fix. Two lines in
+a batch file make tests of them:
+
+```yaml title="qa/batches.yaml" {3-4}
+noise:
+  inputs: [street/*.jpg]
+  annotations: {sets: noise/flat-areas}   # what your code gets
+  one_run_per: annotation                 # or input, the default
+```
+
+<figure className="qb-diagram qb-diagram--scroll">
+  <OneRunPer role="img" />
+</figure>
+
+| You want | Write | Your code reads |
+|---|---|---|
+| **A score per input**, against all that's marked on it: missed objects, false alarms | [`annotations`](#per-input) | `context.annotations`, a list |
+| **A result per region**: the noise of each flat area, the sharpness of each face | [`annotations` and `one_run_per: annotation`](#per-annotation) | `context.annotation`, the one the run is about |
+| **A result per region, on a list you picked** region by region | [`collections`](#collection) | `context.annotation` too |
+
+No annotations yet? [Draw some](/docs/user-guide/annotations#draw), or [import the labels you have](/docs/data-lifecycle#import-labels). You need a `qa` newer than 2.2.0.
+
+## A run per input, scored against its annotations {/* #per-input */}
+1. **Name the set** in the batch. **Data → Annotations**, in the web app, lists them, and has these lines to copy:
+
+   ```yaml title="qa/batches.yaml" {3}
+   street:
+     inputs: [street/*.jpg]
+     annotations: {sets: labels/road-users}
+   ```
+2. **Compare in your code.** This one counts the objects that a detector missed:
+
+   ```python title="qa/main.py" {10}
+   def iou(a, b):
+       """How much two boxes overlap, from 0 to 1"""
+       w = min(a["x"] + a["w"], b["x"] + b["w"]) - max(a["x"], b["x"])
+       h = min(a["y"] + a["h"], b["y"] + b["h"]) - max(a["y"], b["y"])
+       shared = max(w, 0) * max(h, 0)
+       return shared / (a["w"] * a["h"] + b["w"] * b["h"] - shared)
+
+   def run(context):
+       found = detect(context.input_path)    # yours: [{"x": 187, "y": 308, "w": 103, "h": 191}, ...]
+       truth = [a["region"] for a in context.annotations or []]
+       missed = [t for t in truth if not any(iou(t, box) > 0.5 for box in found)]
+       return {"objects": len(truth), "missed": len(missed)}
+   ```
+3. **Run it**: `qa batch street`. Every input runs, also those with nothing marked: `context.annotations` is then an empty list.
+
+To see the boxes on the images, and not only count them, [log them](#compare).
+
+## A run per annotation {/* #per-annotation */}
+1. **Add `one_run_per: annotation`** to the batch:
+
+   ```yaml title="qa/batches.yaml" {4}
+   noise:
+     inputs: [street/*.jpg]
+     annotations: {sets: noise/flat-areas}
+     one_run_per: annotation
+   ```
+2. <Anchor id="cut" />**Cut the region in your code.** A run gets the whole input, and which region it's about. An image is cropped, a sound is trimmed:
+
+   <Tabs>
+   <TabItem value="image" label="Image" default>
+
+   ```python title="qa/main.py" {8-10}
+   import numpy as np
+   from PIL import Image, ImageOps
+
+   def run(context):
+       # regions are in the pixels of the photo as shown: phones' photos need to be turned upright
+       image = ImageOps.exif_transpose(Image.open(context.input_path))
+       # None in batches on whole inputs: the same code runs both
+       if context.annotation:
+           x, y, w, h = (context.annotation["region"][key] for key in "xywh")
+           image = image.crop((x, y, x + w, y + h))
+       result = denoise(image)    # yours
+       result.save(context.output_dir / "result.png")
+       return {"noise": float(np.asarray(result.convert("L")).std())}
+   ```
+
+   </TabItem>
+   <TabItem value="sound" label="Sound">
+
+   ```python title="qa/main.py" {4-6}
+   def run(context):
+       samples, rate = read(context.input_path)    # with your library
+       # None in batches on whole inputs: the same code runs both
+       if context.annotation:
+           region = context.annotation["region"]    # in seconds: {"type": "interval", "start": 12.4, "end": 15.0}
+           samples = samples[int(region["start"] * rate):int(region["end"] * rate)]
+       return {"clarity": clarity(samples)}    # yours
+   ```
+
+   </TabItem>
+   </Tabs>
+3. **Check what will run.** This prints a line per run, so an input with 3 annotations is there 3 times:
+
+   ```bash
+   qa batch noise --list-inputs
+   ```
+4. **Run it**: `qa batch noise`. Each run is named after its label, like *street/crossing.jpg · road*, and compared with the reference's run on the same annotation.
+
+Inputs with nothing marked have no run. `context.annotations` still has all those of the input, e.g. to know what else is in the crop. In a video, a region
+has a start and an end, and maybe a box too.
+
+:::caution[Without step 2, results are the whole input's]
+They would show under the region's name. When `run()` never mentions `context.annotation`, `qa batch` warns you, and the run's card says **on the whole input**.
+:::
+
+## A run per region that you picked {/* #collection */}
+A set changes as people draw. To choose the regions one by one, and keep them as they are, [save them as a collection](/docs/user-guide/annotations#crops) and
+list it. The code is the same:
+
+```yaml title="qa/batches.yaml"
+street-regions:
+  collections: [street/missed@1]    # version 1
+```
+
+| | `one_run_per: annotation` | A collection of regions |
+|---|---|---|
+| Who chooses the regions | Whoever draws in the set | You, by ticking them |
+| Someone adds a region | The next batch runs it | Nothing changes, until you save a new version |
+| To keep the tests as they are | [Add a date](#annotation-dates): `noise/flat-areas@2027-09-01` | Pin a version: `street/missed@1` |
+
+## Choose which annotations {/* #choose */}
+`sets` is required: anyone can add a set to your inputs, and it would change your scores. `labels` is optional.
+
+| Write | You get |
+|---|---|
+| `annotations: {sets: labels/road-users}` | A set |
+| `annotations: {sets: [labels/road-users, review/missed]}` | Several |
+| `annotations: {sets: noise/*}` | All those under `noise/`, also those added later. Not people's personal sets: name yours in full |
+| `annotations: {sets: labels/road-users, labels: [cyclist, person]}` | Only those with one of these labels |
+| `annotations: {sets: labels/road-users@2027-09-01}` | The set [as it was that day](#annotation-dates) |
+
+- **`annotations` doesn't choose the inputs**: `inputs` and `collections` do. Only `one_run_per: annotation` leaves some out, those with nothing marked.
+- **To count false alarms, don't filter by label**: a person that your detector finds would look like one when you only keep cyclists.
+- **Each annotation is a dictionary**, with its `region`, `labels`, `set`, `description`, and the `attributes` that a tool or a script gave it (`{"occluded": true}`): see
+  [the context](/docs/running-your-code#useful-context-properties-reference).
+- **All the runs of a batch get the same ones**: `qa batch` asks once, when it starts, even if someone draws meanwhile.
+
+## Tune on them {/* #tune */}
+These batches are like any other: tune on them from [**Run tests / tuning**](/docs/user-guide/running-from-the-webapp#running-tests-and-tuning), or from a terminal. With 4 flat
+areas and 3 strengths, this makes 12 runs:
+
+```bash
+qa --label strength batch noise --tuning-search '{"search_type": "grid", "parameter_search": {"strength": [1, 2, 3]}}'
+```
+
+An [automated tuning](/docs/auto-optimization) keeps the annotations it started with until it ends, so that its evaluations can be compared.
+
+## When someone changes an annotation {/* #changes */}
+**Run the batch again.** Its runs replace those they had on this commit. To only run those whose annotations changed:
+
+```bash
+qa batch street --action-on-existing skip
+```
+
+**Then run the reference's batch again too.** Until then, its runs were scored against other annotations, and the same code would give other numbers. So QA-Board doesn't
+compare them: they're apart, in **Not the same annotations**, and averages and the [quality gate](/docs/quality-gate) leave them out and say how many.
+
+<details>
+<summary>What counts as a change, and what the commit page says</summary>
+
+Only what can change a score counts: regions, labels in any order, and attributes. Not descriptions, colors, or which set they're in. For a run about a region, only the
+annotations that overlap it.
+
+| The run says | Why | What to do |
+|---|---|---|
+| **Annotations changed** | Someone changed them since the reference ran | Run the reference again |
+| **Other annotations** | The two batches ask for other `sets`, `labels` or dates | Run the reference's commit with the same `annotations` |
+| **Reference has no annotations**, or **No annotations** | Only one of the two batches has `annotations` | The same |
+
+With a run per annotation, the runs about an annotation that was deleted or moved stay on the commit, and count: `qa batch` says which. It also says when you changed `sets` or
+`labels`, as the runs that had the old ones stay too. Use another [`--label`](/docs/using-the-qa-cli) to start afresh.
+
+</details>
+
+### Keep the annotations of a date {/* #annotation-dates */}
+When people keep correcting a ground truth, a date keeps your gate from moving with them. You choose when it follows:
+
+```yaml title="qa/batches.yaml" {3}
+street:
+  inputs: [street/*.jpg]
+  annotations: {sets: labels/road-users@2027-09-01}
+```
+
+- **A date is all of that day**, in UTC. It has to be over: until then, its annotations can still change. For now, or between two changes, write a time: `labels/road-users@2027-09-01T14:05Z`.
+- **Each set has its own date**: `sets: [labels/road-users@2027-09-01, review/missed]`. A set without a date is as it is now, even when a pattern next to it has one.
+- **To move to newer annotations**, change the date, and run the reference with it too: until then, their numbers aren't compared.
+
+<details>
+<summary>Patterns with a date, and running old results again</summary>
+
+- **A pattern leaves out the sets made since**: `noise/*@2027-09-01`. It keeps those renamed or archived since. But who sees a set is always as now: one that was made personal since is left out.
+- **To run old results again**, use their time: each run has it in `data.annotations_used.at`, in [the API](/docs/http-api).
+
+</details>
+
+## Show what your code found over the annotations {/* #compare */}
+Log your detector's boxes with the image: the viewer shows them with the reference run's boxes, over the ground truth.
+
+<Shot
+  id="commit/image-layers"
+  caption="Solid: the new model's boxes. Dashed: the release's. Dotted: the labels. The new model has no box on the second cyclist, nor on the two people waiting."
+/>
+
+This script runs a detector on each image of a [collection](/docs/user-guide/inputs-and-collections#save-a-collection). If QA-Board starts your code with `qa run`,
+[write the boxes in a file](/docs/viewers#media-from-run) instead. Boxes are in the image's pixels, from its top left corner:
+
+```python title="evaluate.py" {10-12}
+import qaboard
+from my_detector import detect   # yours. It gives, for example:
+# [{"x": 187, "y": 308, "w": 103, "h": 191, "label": "person", "score": 0.93}]
+
+show = {"view": {"images": {"annotations": ["labels/road-users"]}}}
+
+for item in qaboard.collections.get("street/release"):
+    with qaboard.start_run(item, configs=["int8", show], label="street") as run:
+        boxes = detect(item.absolute_path)
+        run.log({
+            "detections": qaboard.Image(item.absolute_path, boxes=boxes),
+        })
+```
+
+- **`view`** opens the images with that set turned on, for everyone, until they choose ([every option](/docs/visualizations#per-test-views)). People can also turn it on
+  [in **Layers**](/docs/user-guide/annotations#layers).
+- **If your collection has regions**, crop each image to `run.region` before you call `detect`.
+- `start_run()` is explained in [log from your code](/docs/log-from-code).
+
+### Point at the misses and the false alarms {/* #misses */}
+In a crowded image, nobody finds the dotted box that has no solid one. Give each box a `group`: every group is a layer, so people can keep only what's wrong. With `iou()`
+[from above](#per-input):
+
+```python title="evaluate.py"
+truth = {}
+for item in qaboard.annotations.find("labels/road-users"):
+    truth.setdefault(item.path, []).append(item.annotation)
+
+def with_groups(boxes, truth):
+    for box in boxes:
+        found = any(iou(box, t["region"]) > 0.5 for t in truth)
+        box["group"] = "found" if found else "false alarm"
+    for t in truth:
+        if not any(iou(box, t["region"]) > 0.5 for box in boxes if box["group"] != "missed"):
+            box = {key: t["region"][key] for key in "xywh"}
+            boxes.append({**box, "label": ", ".join(t["labels"]), "group": "missed"})
+    return boxes
+
+# in the loop above
+boxes = with_groups(detect(item.absolute_path), truth.get(item.path, []))
+```
+
+Any box that overlaps the truth counts as found here, whatever its label: adapt it to your rules. QA-Board doesn't score detections. For mAP, use
+[`coco_metrics`](/docs/scoring#coco) on COCO files.
+
+## Try your code without a server {/* #without-a-server */}
+Give a run its annotations yourself, or the path of a JSON file that has them:
+
+```bash
+qa --annotations '[{"labels": ["car"], "region": {"type": "bbox", "x": 8, "y": 8, "w": 64, "h": 64}}]' \
+  run --input street/crossing.jpg
+```
+
+They're in `context.annotations`.
+
+## If something is off {/* #problems */}
+| You see | Why |
+|---|---|
+| `has no annotations labeled cyclits ...: no runs` | A typo in a label, most often. The hint lists the labels there are. |
+| `nothing there on its inputs` | The set is empty on these inputs, or marked on another copy of the files: an input is a path, two copies are two inputs. |
+| `has annotations without sets` | Say which sets, or your scores would change with anyone's new set. |
+| An error about a set that a colleague can use | It's personal to them. Ask them to [share it](/docs/user-guide/annotations#sets). |
+| `didn't exist yet` | The date is before the set was made. |
+| `archived in QA-Board` | It still works. Ask its author if there's another one to use. |
+| `has annotations this version of qa can't read` | A newer server has other kinds of regions: `pip install -U qaboard`. |
+
+A set that was renamed still answers to its old name.
+
+<Cards>
+  <Card title="Annotations" to="/docs/user-guide/annotations" eyebrow="User guide">Draw and share regions, and see several sets at once.</Card>
+  <Card title="Data from scripts" to="/docs/data-lifecycle">Import labels, read annotations in a training, save collections from Python.</Card>
+  <Card title="Batches of inputs" to="/docs/batches-running-on-multiple-inputs">Configurations, matrices, collections, and runners.</Card>
+</Cards>

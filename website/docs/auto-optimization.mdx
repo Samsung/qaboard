@@ -208,7 +208,7 @@ Running the same experiment again continues it:
   add parameters. Evaluations from before are used with their parameters.
 - The objective can't: `qa optimize` stops, since past values would mean something else. Use another label, or
   `resume: false` to start over.
-- The [annotations](/docs/batches-running-on-multiple-inputs#annotations) of the runs stay those the search started with, whatever people change meanwhile: evaluations scored against others
+- The [annotations](/docs/annotations-in-batches) of the runs stay those the search started with, whatever people change meanwhile: evaluations scored against others
   couldn't be compared. They're saved next to the search. `resume: false` starts over with those of now.
 - Evaluations that were running when the search stopped are left out, and the budget runs new ones instead.
 

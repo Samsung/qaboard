@@ -21,6 +21,8 @@
 
 /* For readability concerns, you should choose a lighter palette in dark mode. */
 html[data-theme='dark'] {
+  /* the default is a gray that hides the comments of the highlighted lines */
+  --docusaurus-highlighted-code-line-bg: rgba(121, 176, 255, 0.14);
   --qb-on-primary: #10151d;
   --ifm-color-primary-darkest: #1f76e8;
   --ifm-color-primary-darker: #3c8efa;

@@ -138,7 +138,7 @@ run.log_text("answers/prompt-3", model.generate(prompt))
 run.log_media("val/report", qb.Html(report_html))                         # any kind, or a list of them
 ```
 
-**Boxes** open in the image viewer over the reference run's, and over the [annotations](/docs/user-guide/annotations#compare) of the run's
+**Boxes** open in the image viewer over the reference run's, and over the [annotations](/docs/annotations-in-batches#compare) of the run's
 `input`, like your ground truth. To see them on an image your run saves too, log that file by its path:
 `run.log({"detections": qb.Image(run.output_dir / "output.png", boxes=boxes)})`.
 

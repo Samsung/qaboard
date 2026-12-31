@@ -501,7 +501,7 @@ shots:
     kind: still
     project: detection-eval
     shows: 'crossing.jpg of the int8 model''s run against the fp32 release, opened from its logged media, in the image viewer: the new boxes in solid lines, the release''s dashed, Mira''s labels dotted, each layer with its color. No box of the int8 model on the second cyclist nor on the two people waiting.'
-    pages: [user-guide/annotations, user-guide/data, user-guide/image-viewer]
+    pages: [annotations-in-batches, user-guide/annotations, user-guide/data, user-guide/image-viewer]
     needs: docs-media/demo/annotated_photos.py
     phase: 3
     status: published
