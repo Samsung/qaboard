@@ -20,8 +20,9 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
   device metrics override for the screencast) would need the clip budgets checked again.
 
 ### Docs
-- **Release notes**: the drafts run to 2027-09, for features that are on master and mostly released already. The site and
-  the landing page show the newest published note, so readers don't see them: publish them, or merge them in fewer notes.
+- **Versions named by a month of 2027**: pages and messages say "`qa` from August 2027" (or May, June), months of release notes
+  that were merged into fewer ones. Say the version instead: `git grep -nE "(May|June|August) 2027"` in `website/docs/`, `skills/`, `qaboard/`
+  and `backend/`. Those we checked are in `qa` 2.2.0. [S, docs]
 
 ## To decide
 
