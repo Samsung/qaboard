@@ -15,7 +15,7 @@ from .auth import is_authorized_user, get_current_user, forbidden_project
 from ..mine import identity_of, batch_is_mine
 from ..project_settings import metrics_settings
 from .. import hybrid_cache
-from ..access import no_such_project
+from ..access import current_actor, no_such_project, to_decide
 
 
 # What lists of projects need from Project.data.git (often a whole GitLab/GitHub webhook payload)
@@ -175,7 +175,9 @@ def get_projects():
   user_info = get_current_user(to_jsonify=False)
   signed_in = user_info.get('is_authenticated')
   usage = projects_usage(user_info.get('user_id') if signed_in else None, identity_of(g.actor.user) if signed_in else None)
-  projects = [p for p in projects_rows(summary, archived) if is_authorized_user(user_info, p.id)]
+  rows = projects_rows(summary, archived)
+  undecided = set(to_decide(current_actor(), 'project.read', [p.id for p in rows]))
+  projects = [p for p in rows if p.id not in undecided or is_authorized_user(user_info, p.id)]
 
   counts = global_usage()[-1]
   # those whose first commit came since we counted (or whose last one was deleted)

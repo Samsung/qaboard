@@ -288,6 +288,8 @@ def api_files(monkeypatch):
       return Decision(allowed=True, permission=permission, project_id=project_id)
     return Decision(allowed=False, permission=permission, project_id=project_id, reason="missing_role" if user.get("is_authenticated") else "sign_in_required")
   monkeypatch.setattr(api_files, "authorize", authorize)
+  # which projects it leaves out of asking `authorize`: integration_tests/test_access.py
+  monkeypatch.setattr(api_files, "to_decide", lambda actor, permission, project_ids: project_ids)
   api_files.config = config
   return api_files
 
@@ -621,28 +623,27 @@ def test_project_dirs(api_files, monkeypatch):
   import backend.api.files as module
   monkeypatch.undo() # the real project_dirs
   monkeypatch.setattr(module, "_project_dirs", {"expires": 0.0, "dirs": {}})
-  def project(id, outputs, artifacts):
+  # storage_settings, storage_roots: integration_tests/test_access.py test_folders_of_projects
+  def make_project(id, data):
     p = MagicMock()
-    p.id = id
-    p.storage_roots.return_value = {"outputs": Path(outputs), "artifacts": Path(artifacts)}
+    p.storage_roots.side_effect = lambda user_name: {kind: Path(data[kind].format(user=user_name)) for kind in ("outputs", "artifacts")}
     return p
+  monkeypatch.setattr(module, "Project", make_project)
+  repository = {"outputs": "/algo/outputs/group/repo", "artifacts": "/algo/artifacts/group/repo/"}
   projects = [
-    project("group/repo", "/algo/outputs/group/repo", "/algo/artifacts/group/repo/"),
-    project("group/repo/subproject", "/algo/outputs/group/repo", "/algo/artifacts/group/repo"),
-    project("other/repo", "/algo/outputs/other/repo", "/algo/artifacts/other/repo"),
-    project("group/misconfigured", "group/misconfigured", "group/misconfigured"),
+    ("group/repo", repository),
+    ("group/repo/subproject", repository),
+    # Folders per user stay patterns, see test_folder_index
+    ("other/repo", {"outputs": "/algo/{user}/other/repo", "artifacts": "/algo/{user}/other/repo"}),
+    ("group/misconfigured", {"outputs": "group/misconfigured", "artifacts": "group/misconfigured"}),
   ]
-  monkeypatch.setattr(module, "Project", MagicMock())
-  module.Project.query.all.return_value = projects
+  monkeypatch.setattr(module, "storage_settings", lambda: projects)
   # sub-projects share their repository's folders
   group = {"group/repo", "group/repo/subproject"}
-  expected = {"/algo/outputs/group/repo": group, "/algo/artifacts/group/repo": group,
-              "/algo/outputs/other/repo": {"other/repo"}, "/algo/artifacts/other/repo": {"other/repo"}}
+  expected = {"/algo/outputs/group/repo": group, "/algo/artifacts/group/repo": group, "/algo/{user}/other/repo": {"other/repo"}}
   assert module.project_dirs() == expected
-  # Folders per user stay patterns, see test_folder_index
-  projects[0].storage_roots.assert_called_with(user_name="{user}")
   # cached
-  module.Project.query.all.return_value = []
+  monkeypatch.setattr(module, "storage_settings", lambda: [])
   assert module.project_dirs() == expected
 
 

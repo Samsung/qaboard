@@ -1191,13 +1191,19 @@ def jenkins_jobs(config):
 # Without a project, we look at all the projects: qa batch can start hundreds of builds
 _declared_jenkins_jobs: dict = {"at": None, "build_urls": set()}
 
+def jenkins_configs():
+  """What jenkins_jobs reads of each project's configuration: with all of it, each server process would keep the memory it took"""
+  config = Project.data['qatools_config']
+  for runners, integrations in db_session.query(config['runners'], config['integrations']):
+    yield {"runners": runners, "integrations": integrations}
+
 def declared_jenkins_jobs() -> set:
   """The Jenkins jobs of all the projects' qaboard.yaml, read again every few minutes"""
   if _declared_jenkins_jobs["at"] is None or time.time() - _declared_jenkins_jobs["at"] > 300:
     _declared_jenkins_jobs["build_urls"] = {
       url.strip().rstrip('/')
-      for (data,) in db_session.query(Project.data).all()
-      for url in jenkins_jobs((data or {}).get('qatools_config')) if isinstance(url, str)
+      for config in jenkins_configs()
+      for url in jenkins_jobs(config) if isinstance(url, str)
     }
     _declared_jenkins_jobs["at"] = time.time()
   return _declared_jenkins_jobs["build_urls"]

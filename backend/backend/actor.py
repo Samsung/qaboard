@@ -16,6 +16,7 @@ import os
 import datetime
 from backend import clock
 from dataclasses import dataclass
+from functools import cache
 from typing import TYPE_CHECKING, Optional
 from urllib.parse import urlparse
 
@@ -256,13 +257,21 @@ def bearer_token() -> Optional[str]:
   return None
 
 
-def resolve_token(token_str: str):
-  """(token, None) or (None, error response)"""
+@cache
+def _token_query():
+  """Every request with a token makes it: building it takes longer than PostgreSQL's answer, so we do it once"""
+  from sqlalchemy import bindparam, select
   from sqlalchemy.orm import joinedload
   from .models import Token
+  return select(Token).options(joinedload(Token.user)).where(Token.token_hash == bindparam('token_hash'))
+
+
+def resolve_token(token_str: str):
+  """(token, None) or (None, error response)"""
+  from backend.database import db_session
   if not tokens_lib.is_well_formed(token_str):
     return None, error(401, 'token_invalid', "This token is not valid.")
-  token = Token.query.options(joinedload(Token.user)).filter(Token.token_hash == tokens_lib.hash_token(token_str)).one_or_none()
+  token = db_session.execute(_token_query(), {'token_hash': tokens_lib.hash_token(token_str)}).scalar_one_or_none()
   if token is None:
     return None, error(401, 'token_invalid', "This token is unknown: it was deleted, or it's mistyped.")
   token_status = tokens_lib.status(token)

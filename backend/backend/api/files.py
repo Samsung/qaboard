@@ -30,7 +30,7 @@ from ..models import Project, Output, User
 from ..config import files_unix_permissions_roots
 from ..files import normalize, path_from_url, path_from_nginx, is_image_server_url, image_server_path, is_readable, not_readable, longest_prefix, FolderIndex, folder_and_parents, list_directory, unix_account, unix_can_read, USER_PLACEHOLDER
 from .auth import get_current_user, restrictions, matches_rules, is_authorized_user
-from ..access import authorize, current_actor, effective_visibility, regained, groups_hint, hides_projects
+from ..access import authorize, current_actor, effective_visibility, regained, groups_hint, hides_projects, to_decide
 from ..settings import setting
 from .. import bucket_files, bucket_inputs, buckets, data_folders, files_host, image_server, locations, uploads
 from ..storage import shared_folders
@@ -51,6 +51,19 @@ def invalidate_project_dirs():
   _project_dirs["expires"] = 0.0
 
 
+def storage_settings():
+  """
+  (project id, what Project.storage_roots reads of its data), for every project. Not whole projects: with their
+  configurations and metrics, 800 took each server process 85 MB, that it kept.
+  """
+  config = Project.data['qatools_config']
+  rows = db_session.query(Project.id, Project.data['git']['path_with_namespace'], config['storage'], config['ci_root'], config.has_key('ci_root'))
+  for project_id, repository, storage, ci_root, has_ci_root in rows:
+    # `ci_root:` without a value isn't read like no ci_root
+    settings = {"storage": storage, **({"ci_root": ci_root} if has_ci_root else {})}
+    yield project_id, {"git": {"path_with_namespace": repository}, "qatools_config": settings}
+
+
 def project_dirs() -> dict:
   """
   {folder: {project ids}} for the outputs and artifacts of every project.
@@ -64,15 +77,15 @@ def project_dirs() -> dict:
   if now < _project_dirs["expires"]:
     return _project_dirs["dirs"]
   dirs = {}
-  for project in Project.query.all():
+  for project_id, data in storage_settings():
     try:
-      roots = project.storage_roots(user_name=USER_PLACEHOLDER)
+      roots = Project(id=project_id, data=data).storage_roots(user_name=USER_PLACEHOLDER)
     except Exception as e:
-      logger.warning("Could not get the storage of %s: %s", project.id, e)
+      logger.warning("Could not get the storage of %s: %s", project_id, e)
       continue
     for kind in ('outputs', 'artifacts'):
       if roots[kind].is_absolute():
-        dirs.setdefault(normalize(str(roots[kind])), set()).add(project.id)
+        dirs.setdefault(normalize(str(roots[kind])), set()).add(project_id)
   _project_dirs.update(expires=now + PROJECT_DIRS_TTL, dirs=dirs)
   return dirs
 
@@ -156,7 +169,7 @@ def check_read_access(path: str, missing=None):
     if kind == "projects":
       # project roles (backend/access/), and tokens' projects. Folders shared by sub-projects: all of them.
       actor = current_actor()
-      for project_id in sorted(rules):
+      for project_id in sorted(to_decide(actor, 'project.read', rules)):
         # nginx asks for each file: public projects don't need the user's grants
         if (actor is None or actor.token is None) and effective_visibility(project_id)['effective'] == 'public':
           continue

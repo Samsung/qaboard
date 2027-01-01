@@ -9,6 +9,9 @@ change with it.
 ## To fix
 
 ### Server
+- **Results `qa` sends make 8 to 15 small queries each** (`save_output`, `report_output_progress` in `api/outputs.py`), 10 to 20 ms,
+  as much of it in SQLAlchemy as in PostgreSQL. Runs from code send their progress every 10 s: a thousand at once take a CPU.
+  No query stands out: read the project, commit, batch and run in one, or build the queries once like `_token_query` (`actor.py`). [M]
 - **Parameters agents describe** (`backend/params_agents.py`): [S each]
   - `ask` puts a question back in the queue while `claim` takes it (between `_unqueue` and the CLAIMED `_write`): two
     agents can get it. Claim it with one Redis script, or skip the `_queue` when it's asked again.
@@ -139,6 +142,14 @@ change with it.
 ## Known limits
 
 ### Server
+- **Flask and uWSGI stay** (measured in December 2026, 8 processes of 4 threads on 4 cores, 800 projects, 720k runs). Flask takes
+  0.07 ms of a request, our smallest endpoint 1.6 ms of CPU, almost all in SQLAlchemy and PostgreSQL: FastAPI can't make it faster, and next to
+  Flask (uvicorn, a2wsgi) it takes 1.6 GB instead of 0.7, as its workers import the app each on their own. So do Granian's. Gunicorn takes the same memory
+  (`preload_app`, `gc.freeze()`) and answers pages ~10% faster under load, small requests up to 1.8 times when processes outnumber
+  cores (uWSGI goes round them all, Gunicorn keeps using the warm ones), but has no harakiri for threads, no `cap` to copy files as users, no
+  offload threads. If uWSGI has to go (it's in maintenance mode), it's the one to try. Free-threaded Python needs uWSGI, psycopg2, python-ldap,
+  xmlsec and google-re2 to support it. malloc's arenas (`MALLOC_ARENA_MAX`), jemalloc and lazy imports don't save memory: what the
+  master imports is shared. `backend/benchmarks/bench_memory.py` measures it.
 - **The analysis of a whole view of 200 megapixels** (`/output/image/analysis`) takes seconds: every pixel counts. Decided: its
   numbers are exact, never estimates from some of the pixels.
 - Runs sharing a folder (`backend/run_folders.py`): before deleting a run's folder, the server doesn't find runs whose

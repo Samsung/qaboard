@@ -214,15 +214,18 @@ const ParameterCard = ({ test, parameters, total_sets, wanted, moved, onChange, 
         <Icon icon="info-sign" size={12}/> No run of this test has exactly these values: this is the closest, {short_value(values_text(run.params, parameters), 300)}.
       </div>}
     </Controls>
-    <OutputCard
-      key="run"
-      {...card_props}
-      output_type={run.output.output_type}
-      output_new={run.output}
-      output_ref={output_ref}
-      labels={labels ?? card_props?.labels}
-      keep_files
-    />
+    {/* flex: its width is a flex item's, like in the lists of cards */}
+    <div style={{ display: 'flex' }}>
+      <OutputCard
+        key="run"
+        {...card_props}
+        output_type={run.output.output_type}
+        output_new={run.output}
+        output_ref={output_ref}
+        labels={labels ?? card_props?.labels}
+        keep_files
+      />
+    </div>
   </div>;
 };
 

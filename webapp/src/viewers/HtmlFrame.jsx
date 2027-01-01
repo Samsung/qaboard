@@ -6,7 +6,8 @@ import { useEffect, useRef } from "react";
 import { FRAME_SIZE_MESSAGE, OUTPUT_FRAME_SANDBOX, STATIC_FRAME_SANDBOX, has_scripts, html_for_frame, html_with_base } from "./htmlDocument";
 
 
-// The frame grows to fit its document: as high, up to its maxHeight (then it scrolls), and wider if what's in it doesn't fit
+// The frame grows to fit its document: as high, up to its maxHeight (then it scrolls), and wider if what's in it doesn't fit:
+// the box around it scrolls
 const fit = (frame, { width, height }) => {
   if (!Number.isFinite(width) || !Number.isFinite(height) || height < 1) return;
   if (width > frame.clientWidth)

@@ -2006,9 +2006,9 @@ shot('commit/tiles', {
   url: d => d.commitUrl(IQ, 'merge-bilateral', { reference: 'isp-4-1', view: 'output-list', filter: 'linux', query: { layout: 'tiles' } }),
   viewport: { width: 1440, height: 1200 },
   alt: 'The runs of the merge as tiles, an image each, in sections: Miss their targets, in amber, with the slanted edge '
-    + 'whose overshoot is above its 5% target; then the runs that regressed and those that improved, with the metric '
-    + 'that changed most.',
-  caption: 'Tiles: an image per run and why it\'s there. The run that misses a target comes first, then those that '
+    + 'whose overshoot is above its 5% target; then the runs that regressed and those that improved, with their '
+    + 'main metrics and how they changed.',
+  caption: 'Tiles: an image per run, its metrics and how they changed. The run that misses a target comes first, then those that '
     + 'regressed, then those that improved.',
   actions: async ui => {
     await coversLoaded(ui);

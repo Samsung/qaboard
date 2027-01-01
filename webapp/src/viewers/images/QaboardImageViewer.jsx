@@ -1,7 +1,7 @@
 // The image viewer in QA-Board: compares an image of a run with the same image of its reference run, or with another
 // image of the run (e.g. its ground truth) or of its reference run.
 // It maps runs, their files and the site's image servers to the viewer's props (src/image-viewer/README.md).
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Tag } from '@blueprintjs/core';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { create, useStore } from 'zustand';
@@ -16,7 +16,7 @@ import { useInputBuckets, useServerReadsFolders, useSiteConfig, useUser } from '
 import { resolved_selection, set_base } from '../../comparison/references';
 import { updateSelected } from '../../routing/selection';
 import { usePrefsStore } from '../../stores/prefs';
-import { setRunsLayout, useContactSheet } from '../../layouts/layout';
+import { InStripContext, setRunsLayout, sheet_height, useContactSheet } from '../../layouts/layout';
 import { at_most } from '../../utils/atMost';
 import { is_same_data, same_pixels_only } from '../../utils/sameData';
 import { doneAgainInPlace, STALE_WARNING } from '../../utils/attempts';
@@ -495,6 +495,7 @@ const ImageViewerForRuns = ({
   const show_details = usePrefsStore(state => state.imageDetails);
   const setShowDetails = usePrefsStore(state => state.setImageDetails);
   const contact_sheet = useContactSheet();
+  const in_strip = useContext(InStripContext);
   const page_shown = usePageComparisonStore(state => state.shown);
   const setPageShown = usePageComparisonStore(state => state.setShown);
   const reads_folders = useServerReadsFolders();
@@ -673,7 +674,7 @@ const ImageViewerForRuns = ({
     getDiffTile={signed_in ? getDiffTile : undefined}
     imageValuesUnavailable={signed_in ? undefined : SIGN_IN_VALUES}
     onUse={use}
-    maxHeight={height => height - (fullscreen ? 120 : 260)}
+    maxHeight={height => in_strip && !fullscreen ? sheet_height(height) : height - (fullscreen ? 120 : 260)}
     notice={<>
       {label && <span className="qaboard-image-viewer-label">{label}</span>}
       {/* no tooltips: they wouldn't show in full screen */}

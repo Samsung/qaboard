@@ -412,6 +412,41 @@ def test_files_of_private_projects(team, client):
   assert client.get(f'/api/v1/files/authorize?path={path}', headers=bearer(token)).status_code == 403
 
 
+def test_folders_of_projects(app):
+  """The map of who reads which folder is made from a few values of the projects' data: the same as from whole projects"""
+  from backend.database import db_session
+  from backend.models import Project
+  from backend.api.files import invalidate_project_dirs, project_dirs, normalize, USER_PLACEHOLDER
+  configurations = {
+    'nothing': {},
+    'no-storage': {"qatools_config": {"project": {}}},
+    'text': {"qatools_config": {"storage": "/s1", "project": {}}},
+    'folders': {"git": {"path_with_namespace": "dirs/folders"}, "qatools_config": {"storage": {"outputs": "/s2/{user}", "artifacts": "/s3"}}},
+    'folders/sub': {"git": {"path_with_namespace": "dirs/folders"}, "qatools_config": {"storage": {"outputs": "/s2/{user}", "artifacts": "/s3"}}},
+    'old-name': {"qatools_config": {"storage": "/s4", "ci_root": "/s5"}},
+    'only-old-name': {"qatools_config": {"ci_root": "/s5"}},
+    'empty-old-name': {"qatools_config": {"storage": "/s4", "ci_root": None}},
+    'upload': {"git": None, "qatools_config": {"storage": "upload"}},
+    'relative': {"qatools_config": {"storage": "results"}},
+    'outside': {"git": {"path_with_namespace": "../secret"}, "qatools_config": {"storage": "/s6"}},
+  }
+  try:
+    db_session.add_all([Project(id=f"dirs/{name}", data=data) for name, data in configurations.items()])
+    db_session.commit()
+    expected = {}
+    for project in Project.query.all():
+      roots = project.storage_roots(user_name=USER_PLACEHOLDER)
+      for kind in ('outputs', 'artifacts'):
+        expected.setdefault(normalize(str(roots[kind])), set()).add(project.id)
+    invalidate_project_dirs()
+    assert project_dirs() == expected
+    assert expected['/s2/{user}/dirs/folders'] == {'dirs/folders', 'dirs/folders/sub'}
+  finally:
+    Project.query.filter(Project.id.startswith('dirs/')).delete(synchronize_session=False)
+    db_session.commit()
+    invalidate_project_dirs()
+
+
 def test_groups_from_sign_in_claims(team, make_client):
   root = team['root']
   group = root.post('/api/v1/admin/groups', json={"name": "camera-team", "description": "The camera algorithms team"}).get_json()
@@ -544,7 +579,7 @@ def test_projects_no_rule_names_are_decided_once(app, make_user, monkeypatch):
   from backend.actor import Actor
   from backend.api import auth
   from backend.database import db_session
-  from backend.models import Group, GroupMember, RoleGrant
+  from backend.models import Group, GroupMember, RoleGrant, Token, User
   make_projects('open/a', 'open/a/sub', 'open/ab', 'team/x', 'team/y/z', 'hidden/p', 'inside/q')
   alice, bob = make_user('alice'), make_user('bob')
   admin = make_user('root', is_admin=True)
@@ -569,9 +604,34 @@ def test_projects_no_rule_names_are_decided_once(app, make_user, monkeypatch):
         user = {None: None, 'alice': alice, 'bob': bob, 'root': admin}[name]
         expected = (None, None) if project in ('', 'a/../b') else access._role_of(user, project)
         assert role == expected, (name, project)
+      # the same for many projects at once: those it leaves out are allowed, and it doesn't leave it to us to decide the rest
+      for actor in actors:
+        for permission in ('project.read', 'runs.ingest', 'project.access'):
+          for ids in (valid, [*valid, 'a/../b']):
+            left = set(access.to_decide(actor, permission, ids))
+            assert left <= set(ids)
+            for project in set(ids) - left:
+              assert access.authorize(actor, permission, project).allowed, (actor, permission, project)
       return decided
 
+  valid = [project for project in projects if project and project != 'a/../b']
+  bot = User(user_name='bot', kind='service', owner_type='project', owner_id='open/a', data={})
+  db_session.add(bot)
+  db_session.commit()
+  token = lambda user, scopes=('read', 'ingest', 'act'), **limits: Actor(user, Token(user=user, scopes=list(scopes), **limits))
+  actors = [
+    None, Actor(), *(Actor(user) for user in (alice, bob, admin, bot)),
+    token(alice), token(alice, ['ingest']), token(admin, projects=['open/a']), token(admin), token(bot),
+  ]
+
   roles = check()
+  with app.test_request_context('/'):
+    # one decision for all the projects no rule names, one for each of the others
+    assert set(access.to_decide(Actor(bob), 'project.read', valid)) == {'open/a', 'open/a/sub', 'open/a/', 'hidden/p', 'hidden', 'inside/q'}
+    assert not access.to_decide(Actor(bob), 'project.read', ['open/ab', 'team/x'])
+    # nothing is taken for granted for tokens limited to some projects, without the scope, or of a project's service account
+    for actor in (token(admin, projects=['open/a']), token(alice, ['ingest']), token(bot)):
+      assert set(access.to_decide(actor, 'project.read', valid)) == set(valid)
   assert roles['alice', 'team/x'] == ('developer', 'group') and roles['alice', 'teams'] != roles['alice', 'team/x']
   assert roles['bob', 'open/a/sub'] == ('owner', 'grant') and roles['bob', 'open/ab'][0] != 'owner'
   assert roles[None, 'open/ab'] == ('viewer', 'visibility') and roles[None, 'hidden/p'] == (None, None)

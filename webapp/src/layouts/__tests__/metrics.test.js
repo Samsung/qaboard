@@ -1,4 +1,4 @@
-import { list_metrics, metric_cell, metric_width } from '../metrics';
+import { list_metrics, metric_cell, metric_width, run_metrics } from '../metrics';
 import { metric_info, metrics_fill_defaults } from '../../metrics/metricDefinitions';
 
 const available_metrics = metrics_fill_defaults({
@@ -41,4 +41,27 @@ test('without a reference there is only the value; without a value, nothing', ()
 
 test('columns are wide enough for their longest value', () => {
   expect(metric_width(psnr, [run(1, { psnr: 123456.789 })])).toBeGreaterThan(metric_width(psnr, [run(1, { psnr: 1 })]));
+});
+
+describe("a run's metrics in a tile", () => {
+  const available_metrics = metrics_fill_defaults(Object.fromEntries(['a', 'b', 'c', 'd'].map(key => [key, { label: key, smaller_is_better: false }])));
+  const metrics = ['a', 'b', 'c', 'd'].map(key => metric_info(available_metrics, key));
+  const shown = (values, attention, max = 3) => {
+    const { cells, ...rest } = run_metrics({ metrics, available_metrics, max, attention, output: run(1, values), output_ref: run(2, { a: 1, b: 1, c: 1, d: 1 }) });
+    return { keys: cells.map(([{ key }]) => key), ...rest };
+  };
+  const values = { a: 1, b: 1, c: 1, d: 0.5 };
+
+  test('are in the same order in all the tiles, and always have the one that decided', () => {
+    expect(shown(values, { kind: 'regressed', change: { key: 'd' } })).toEqual({ keys: ['a', 'b', 'd'], quiet: false, decides: 'd' });
+    expect(shown(values, { kind: 'regressed', change: { key: 'b' } }).keys).toEqual(['a', 'b', 'c']);
+    expect(shown({ b: 1, d: 0.5 }, { kind: 'improved', change: { key: 'd' } }).keys).toEqual(['b', 'd']);
+  });
+
+  test('are quiet when nothing changed', () => {
+    for (const kind of ['same', 'small', 'uncompared']) expect(shown(values, { kind }).quiet).toBe(true);
+    for (const kind of ['regressed', 'missed', 'improved', 'changed']) expect(shown(values, { kind }).quiet).toBe(false);
+    expect(shown(values, undefined).quiet).toBe(true);
+    expect(shown({}, { kind: 'failed' }).keys).toEqual([]);
+  });
 });

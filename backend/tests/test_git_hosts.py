@@ -438,7 +438,7 @@ def integrations(monkeypatch, tmp_path):
   module.db_session = MagicMock()
   # Without a user, only the Jenkins jobs the projects' qaboard.yaml list can be started
   declared = {"runners": {"jenkins": {"build_url": "http://jenkins/job/x/"}}, "integrations": [{"text": "Build", "jenkins": {"build_url": "http://jenkins:8080/job/${project_name}"}}]}
-  module.db_session.query.return_value.all.return_value = [({"qatools_config": declared},), (None,), ({"qatools_config": {"runners": "invalid"}},)]
+  monkeypatch.setattr(module, "jenkins_configs", lambda: [declared, {"runners": None, "integrations": None}, {"runners": "invalid"}])
   return module
 
 

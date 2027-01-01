@@ -12,6 +12,7 @@ from urllib.parse import unquote
 from typing import Optional
 
 from flask import request, jsonify, make_response, g
+from sqlalchemy.orm import joinedload
 from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import NoResultFound
@@ -22,7 +23,7 @@ from qaboard.manifests import outputs_manifest
 
 from backend.flask_app import app
 from backend.database import db_session, end_transaction
-from ..models import TestInput, CiCommit, Output
+from ..models import Batch, TestInput, CiCommit, Output
 from ..origins import run_origin, run_user, claim_batch
 from ..fs_utils import measure
 from ..storage import check_storage_path, UnsafePathError, shared_folders, shared_paths, NO_SHARED_FOLDERS
@@ -198,7 +199,7 @@ def run_not_found(ref):
   return jsonify({"error": f"There is no run {ref}, or you can't see it.", "reason": "not_found"}), 404
 
 
-def find_output(ref, lock: bool = False):
+def find_output(ref, lock: bool = False, options=()):
   """
   The run whose integer or public id is `ref` (backend/public_ids.py), or None. `lock`: only the run's row
   (Output.test_input is loaded with an outer join, which PostgreSQL can't lock).
@@ -207,6 +208,8 @@ def find_output(ref, lock: bool = False):
   if condition is None:
     return None
   query = Output.query.filter(condition)
+  if options:
+    query = query.options(*options)
   if lock:
     query = query.with_for_update(of=Output)
   try:
@@ -215,9 +218,9 @@ def find_output(ref, lock: bool = False):
     return None
 
 
-def readable_output(ref, lock: bool = False):
+def readable_output(ref, lock: bool = False, options=()):
   """(the run, None) if it exists and the caller can see its project, else (None, the same 404 either way)"""
-  output = find_output(ref, lock)
+  output = find_output(ref, lock, options)
   if output is None:
     return None, run_not_found(ref)
   if refused := hidden_refusal(output.batch.ci_commit.project_id, run_not_found(ref)):
@@ -513,7 +516,8 @@ def report_output_progress(output_id):
   configuration to find or update.
   """
   # who can't see the project doesn't learn whether the run exists
-  found, error = readable_output(output_id)
+  # Thousands of runs send this every few seconds: one query, without the commit's data (its whole configuration)
+  found, error = readable_output(output_id, options=[joinedload(Output.batch).joinedload(Batch.ci_commit).defer(CiCommit.data)])
   if error:
     return error
   project_id = found.batch.ci_commit.project_id

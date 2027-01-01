@@ -139,6 +139,7 @@ def pytest_configure():
     sa_orm = sys.modules.setdefault('sqlalchemy.orm', types.ModuleType('sqlalchemy.orm'))
     sa_orm.selectinload = MagicMock()
     sa_orm.defer = MagicMock()
+    sa_orm.joinedload = MagicMock()
     if not hasattr(sa_orm, 'object_session'):
         sa_orm.object_session = MagicMock(return_value=None)
     if not hasattr(sa_mod, 'select'):

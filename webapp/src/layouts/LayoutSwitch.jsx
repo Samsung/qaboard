@@ -7,8 +7,8 @@ import { setRunsLayout } from "./layout";
 
 const about = {
   cards: ['Cards', "each run's viewers, one after the other"],
-  sheet: ['Sheet', "the same, with each run's images in one row, to compare runs down the page"],
-  tiles: ['Tiles', 'a small image per run, to find those worth a look'],
+  sheet: ['Sheet', "a strip per run: its metrics next to its images, to compare images down the page"],
+  tiles: ['Tiles', 'a small image per run with its main metrics, to find those worth a look'],
   rows: ['Rows', 'a line per run, with what changed and its metrics'],
 };
 const options = layouts => layouts.map(layout => ({ value: layout, label: about[layout][0] }));
