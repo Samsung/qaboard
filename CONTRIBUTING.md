@@ -69,7 +69,7 @@ uv run ty check --project backend
 A pull request to `master` that's easy to merge:
 - does one thing, and says why;
 - comes with tests, and with the docs when it changes how people use QA-Board (`website/docs/`);
-- has a bullet in the release notes if users can see the change: in the newest file of `website/release-notes/` that says
-  `draft: true` ([format](website/release-notes/_template.md)). We're happy to write it for you.
+- has a bullet in the release notes if users can see the change: in the current month's file of
+  `website/release-notes/` ([format](website/release-notes/_template.md)). We're happy to write it for you.
 
 Contributions are under the project's license, [Apache 2.0](LICENSE).
