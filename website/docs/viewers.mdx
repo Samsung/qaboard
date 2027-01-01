@@ -20,32 +20,7 @@ outputs:
       side_by_side: true    # an option of the plot viewer
 ```
 
-The viewer is chosen from the file's name. For a file with another name, set its `type`:
-
-| Files | Viewer | `type` |
-|---|---|---|
-| *.png*, *.jpg*, *.bmp*, *.avif*, *.tiff*, *.pdf* | [Images](#images) | `image/...` |
-| *.mp4*, *.webm*, *.mov*, *.mkv*, *.gif* | [Videos](#videos) | `video/...` |
-| *.plotly.json*, *.plotly.html* | [Plots](#plots) | |
-| *.csv*, *.tsv*, *.xvg* | [Tables and curves](#csv) | `csv` |
-| *.s2p* and other Touchstone files, SPICE's *.raw* | [S-parameters, circuits](#signals) | |
-| *.folded*, *.speedscope.json*, *.pb.gz*, *.cpuprofile* | [Flame graphs](#flame-graphs) | `flame/...` |
-| JUnit XML, `go test -json`, TRX, CTRF, TAP, Allure | [Test reports](#test-reports) | `junit/xml` |
-| *benchmarks.json*, *\*-bench.json* | [Benchmarks](#benchmarks) | `benchmarks` |
-| *series.jsonl*, from `run.log()` | [Logged series](#series) | `series` |
-| *media.jsonl*, from `run.log_image()`... | [Logged media](#media) | `media` |
-| *.wav*, *.mp3*, *.flac*, *.ogg* | [Audio](#audio) | `audio` |
-| *transcript.json* | [Transcripts](#transcripts) | `transcript` |
-| *.txt*, *.json*, *.yaml*, *.log* | [Text](#text) | `text` |
-| *.html* | [HTML reports](#html-reports) | |
-| *.pcd*, *.ply*, *.las*, trajectories | [3D](#point-clouds-and-trajectories) | `6dof/txt` for trajectories |
-| *.npy*, *.nc*, *.fits* | [Fields of numbers](#fields) | `field` |
-| *.nii*, *.mrc*, *.map* | [Volumes](#volumes) | `volume` |
-| *events.jsonl* | [Events](#events) | `events` |
-| *.mcap*, *.rrd* | [Robotics recordings](#recordings) | `recording` |
-| *.bin*, *.dat*, what no other viewer reads | [Binary files](#binary-files) | `binary` |
-
-None fits? [Write your own viewer](#write-your-own-viewer).
+Not sure which viewer your files open in? Look them up by [name and `type`](/docs/visualizations#available-file-viewers).
 
 ## Images {/* #images */}
 **Files:** *.png*, *.jpg*, *.jpeg*, *.bmp*, *.avif*, *.tif*, *.tiff*, *.pdf*, or any file with `type: image/...`. Raw formats

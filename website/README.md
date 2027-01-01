@@ -52,6 +52,24 @@ The build fails on unknown shot ids.
 - The website's docker image is built from the repository's root, and only gets the files listed in
   `Dockerfile.dockerignore`: add a file there before showing it.
 
+### Live viewers
+`<Playground id="flame-graphs" />` shows a viewer that runs in the page, on samples or on the reader's files, which stay in
+their browser. The list is `src/components/Playground/playgrounds.json`; the pages are the web app's own playgrounds, built
+on their own:
+```bash
+cd ../webapp && npm ci && npm run build:playground     # build-playground/, that the website's build picks up
+```
+Without that folder, and in the docs built into the web app, the component shows its children instead: give it the
+`<Shot>` or `<Clip>` of the same viewer. `QABOARD_PLAYGROUND=required` (set in CI) fails the build when the folder is missing.
+To add one: a `playground.jsx` in the viewer's folder, its page in `webapp/vite.playground.config.js`, and its entry in the JSON.
+
+### Generated reference
+`docs/reference/` is made from what the code reads, at build time (`plugins/reference`), so there is nothing to keep in sync:
+- `<SchemaReference>`: qaboard.yaml, batches and metrics, from `qaboard/schemas/`. To explain a key better, edit its `description` there.
+- `<ApiReference>`: the HTTP API, from `backend/backend/openapi.yaml`. A new tag needs its page, the build says so.
+- `<CliReference>`: `qa`, from `reference/qa-cli.json`, which is committed, because the website is built without Python:
+  `uv run tests/scripts/cli_reference.py` after a change to a command or an option (`tests/test_cli_reference.py` checks it).
+
 ### Deployment
 
 The Website workflow (`.github/workflows/website.yml`) deploys `master` to GitHub Pages (repository Settings > Pages >
@@ -92,7 +110,8 @@ build gives search engines and AI assistants what they read (the docs built into
   pages carry breadcrumbs, release notes a `BlogPosting` (Docusaurus's, with the trailing slash added by
   `src/components/structuredData.ts`). Only facts the pages show: no ratings, no prices.
 - `llms.txt` ([llmstxt.org](https://llmstxt.org)) lists every docs page by audience with its `description`, for coding
-  agents (`plugins/llms-txt`). Pages' `description` is also what search results show: one sentence on what the reader
+  agents, and links to each page as Markdown: its address with `.md` instead of the last `/` (`plugins/llms-txt`, from the
+  built HTML). **Copy page** at the top of pages copies the same. Pages' `description` is also what search results show: one sentence on what the reader
   can do, under about 160 characters (results cut the rest).
 - The landing page's tabs keep every tab's text in the HTML, `hidden` until picked: crawlers don't click.
 

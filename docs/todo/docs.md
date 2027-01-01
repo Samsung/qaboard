@@ -23,12 +23,23 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
 - **Release notes**: the drafts run to 2027-09, for features that are on master and mostly released already. The site and
   the landing page show the newest published note, so readers don't see them: publish them, or merge them in fewer notes.
 
+- **Pictures of pages that have none**: the admin's [usage analytics](../../website/docs/backend-admin/usage-analytics.mdx), server actions,
+  notifications, branding and monitoring, and the user guide's local changes. The demo has no data for most of them: a shot that sets
+  its state first, like `admin/audit-log`. [M]
+- **`activity/person`, `storage/quotas`, `project-admin/audit-log`, `admin/audit-log`** are stand-ins, made by their specs on a
+  development server with the demo's database. Run the Docs media workflow on them, then delete the stand-ins. [S]
+- **The HTTP API's reference says little of some endpoints**: `openapi.yaml` has no description for many parameters and answers. [M]
+- **`tsc` fails in `docs-media/shots/`**: `commit.spec.ts` uses the view `artifacts`, that `View` in `lib/demo.ts` doesn't have. No CI job
+  runs it. [S, no change]
+
 ## To decide
 
 ### Docs
+- **Live viewers on servers' own docs**: only the public site has them, servers show pictures. The web app could serve its playgrounds, about
+  a hundred more files in its image. [S, behaviour]
 - **Should the docs of a release be built in strict mode?** `QABOARD_MEDIA_STRICT=1` fails on shots that aren't published yet, but no
   workflow sets it, not even for release tags: a release's docs show placeholders and stand-ins, with a warning. Today it would fail on
-  the one shot that pages show and isn't captured, `commit/events` (see above). [S]
+  the shots that pages show and that aren't captured (see the stand-ins above). [S]
 - **`slides/flame-graphs.jpg`** (blog, June 2020) is the last screenshot from before the overhaul. It shows a
   person's name, an internal branch and project, and class names of internal code, public since 2020: replace it with
   a shot of the demo, or keep it as the post's picture of its time.

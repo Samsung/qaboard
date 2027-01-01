@@ -10,12 +10,14 @@ uv run release-notes/release_notes.py check --strict   # notes' frontmatter, doc
 ```
 - Build once when you add or move links, anchors or pages: a broken one fails several CI jobs (the Docker images build the site
   too). `QABOARD_MEDIA=remote` is for machines without access to the media host.
+- `docs/reference/` is generated from the schemas, openapi.yaml and `qa`'s code: edit their descriptions, not the pages. Guides link
+  to it rather than list every key. Live viewers (`<Playground>`) and how the reference is made: `README.md`.
 - When you move or remove a page, add a redirect in `docusaurus.config.ts`.
 - `.github/workflows/website.yml` deploys `master` to GitHub Pages, then has Algolia crawl it for the search. The crawler skips
   elements marked `data-nosearch`; its config lives in the Algolia dashboard (`README.md`).
 
 ## Docs structure
-- `docs/` has one sidebar per audience (`sidebars.ts`): **User guide** (`docs/user-guide/`, people looking at
+- `docs/` has one sidebar per audience (`sidebars.ts`), and **Reference** for exact names: **User guide** (`docs/user-guide/`, people looking at
   results in the web app), **Project integration** (wrapping code with `qa`, qaboard.yaml, runners, integrations),
   **Admin** (`docs/backend-admin/`, running the server).
 - A change to how people use the web app updates its user-guide page: one page per task; the viewers have their own

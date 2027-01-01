@@ -31,7 +31,7 @@ const withoutDevParts = () => ({
 const withoutEditor = () => ({
   name: 'qaboard-playground-without-editor',
   enforce: 'pre',
-  load: id => (/src\/components\/MonacoEditorImpl\.jsx$/.test(id.replaceAll('\\', '/')) ? 'export default () => null' : null),
+  load: id => (id.replaceAll('\\', '/').endsWith('src/components/MonacoEditorImpl.jsx') ? 'export default () => null' : null),
 });
 
 export default defineConfig({
