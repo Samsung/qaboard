@@ -9,6 +9,9 @@ change with it.
 ## To fix
 
 ### Server
+- **Results `qa` sends make 8 to 15 small queries each** (`save_output`, `report_output_progress` in `api/outputs.py`), 10 to 20 ms,
+  as much of it in SQLAlchemy as in PostgreSQL. Runs from code send their progress every 10 s: a thousand at once take a CPU.
+  No query stands out: read the project, commit, batch and run in one, or build the queries once like `_token_query` (`actor.py`). [M]
 - **Parameters agents describe** (`backend/params_agents.py`): [S each]
   - `ask` puts a question back in the queue while `claim` takes it (between `_unqueue` and the CLAIMED `_write`): two
     agents can get it. Claim it with one Redis script, or skip the `_queue` when it's asked again.

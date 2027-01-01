@@ -288,6 +288,8 @@ def api_files(monkeypatch):
       return Decision(allowed=True, permission=permission, project_id=project_id)
     return Decision(allowed=False, permission=permission, project_id=project_id, reason="missing_role" if user.get("is_authenticated") else "sign_in_required")
   monkeypatch.setattr(api_files, "authorize", authorize)
+  # which projects it leaves out of asking `authorize`: integration_tests/test_access.py
+  monkeypatch.setattr(api_files, "to_decide", lambda actor, permission, project_ids: project_ids)
   api_files.config = config
   return api_files
 

@@ -6,6 +6,7 @@ Sessions slide: they end after `sessions.idle_days` without activity, and anyway
 import logging
 import secrets
 import datetime
+from functools import cache
 from typing import Optional
 
 from flask import session, g, request, has_request_context
@@ -64,15 +65,22 @@ def status(row, now=None) -> str:
   return 'active'
 
 
+@cache
+def _session_query():
+  """Every request of the web app makes it: building it takes longer than PostgreSQL's answer, so we do it once"""
+  from sqlalchemy import bindparam, select
+  from sqlalchemy.orm import joinedload
+  from ..models import UserSession
+  return select(UserSession).options(joinedload(UserSession.user)).where(UserSession.id_hash == bindparam('id_hash'))
+
+
 def current():
   """The session row of the request's cookie, if it's still valid. Else None, and the cookie forgets it."""
   from backend.database import db_session
-  from sqlalchemy.orm import joinedload
-  from ..models import UserSession
   secret = session.get('sid')
   if not secret:
     return None
-  row = UserSession.query.options(joinedload(UserSession.user)).filter(UserSession.id_hash == hash_token(secret)).one_or_none()
+  row = db_session.execute(_session_query(), {'id_hash': hash_token(secret)}).scalar_one_or_none()
   if row is None or status(row) != 'active':
     session.pop('sid', None)
     if row is not None and status(row) in ('expired', 'idle'):

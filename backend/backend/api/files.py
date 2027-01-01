@@ -30,7 +30,7 @@ from ..models import Project, Output, User
 from ..config import files_unix_permissions_roots
 from ..files import normalize, path_from_url, path_from_nginx, is_image_server_url, image_server_path, is_readable, not_readable, longest_prefix, FolderIndex, folder_and_parents, list_directory, unix_account, unix_can_read, USER_PLACEHOLDER
 from .auth import get_current_user, restrictions, matches_rules, is_authorized_user
-from ..access import authorize, current_actor, effective_visibility, regained, groups_hint, hides_projects
+from ..access import authorize, current_actor, effective_visibility, regained, groups_hint, hides_projects, to_decide
 from ..settings import setting
 from .. import bucket_files, bucket_inputs, buckets, data_folders, files_host, image_server, locations, uploads
 from ..storage import shared_folders
@@ -169,7 +169,7 @@ def check_read_access(path: str, missing=None):
     if kind == "projects":
       # project roles (backend/access/), and tokens' projects. Folders shared by sub-projects: all of them.
       actor = current_actor()
-      for project_id in sorted(rules):
+      for project_id in sorted(to_decide(actor, 'project.read', rules)):
         # nginx asks for each file: public projects don't need the user's grants
         if (actor is None or actor.token is None) and effective_visibility(project_id)['effective'] == 'public':
           continue

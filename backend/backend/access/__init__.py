@@ -13,12 +13,12 @@ Tokens never have more than their user, their scopes and their projects allow.
 import datetime
 from backend import clock
 from dataclasses import dataclass, field
-from functools import cached_property
-from typing import TYPE_CHECKING, Dict, Iterable, List, Optional, Tuple
+from functools import cache, cached_property
+from typing import TYPE_CHECKING, Collection, Dict, Iterable, List, Optional, Tuple
 
 from flask import g, has_request_context, jsonify
 
-from .policy import ROLES, VISIBILITIES, RESTRICTIVENESS, required_role, required_scope, highest, allows, prefixes, applies_to, is_valid_project_id
+from .policy import ROLES, VISIBILITIES, RESTRICTIVENESS, required_role, required_scope, highest, allows, prefixes, all_prefixes, applies_to, is_valid_project_id
 
 if TYPE_CHECKING:
   from ..models import User
@@ -61,13 +61,40 @@ class Context:
 def _request_cache() -> dict:
   if not has_request_context():
     return {}
-  if not hasattr(g, '_access'):
-    g._access = {}
-  return g._access
+  # asked for each project of a list: `g` finds the request's object each time we use it
+  request_globals = g._get_current_object()
+  try:
+    return request_globals._access
+  except AttributeError:
+    request_globals._access = {}
+    return request_globals._access
 
 
 def now():
   return clock.utcnow()
+
+
+# Nearly every request makes those two queries. SQLAlchemy takes longer to build a query than PostgreSQL to answer those:
+# we build them once, and read columns, not objects.
+@cache
+def _grants_query():
+  from ..models import GroupMember, RoleGrant
+  from sqlalchemy import and_, bindparam, or_, select
+  user_id = bindparam('user_id')
+  group_ids = select(GroupMember.group_id).where(GroupMember.user_id == user_id)
+  return (select(RoleGrant.resource_type, RoleGrant.resource_id, RoleGrant.role, RoleGrant.subject_type)
+          .where(or_(
+            and_(RoleGrant.subject_type == 'user', RoleGrant.subject_id == user_id),
+            and_(RoleGrant.subject_type == 'group', RoleGrant.subject_id.in_(group_ids)),
+          ))
+          .where(or_(RoleGrant.expires_at.is_(None), RoleGrant.expires_at > bindparam('now'))))
+
+
+@cache
+def _visibility_query():
+  from ..models import ProjectVisibility
+  from sqlalchemy import select
+  return select(ProjectVisibility.path, ProjectVisibility.visibility)
 
 
 def context_of(user) -> Context:
@@ -79,18 +106,9 @@ def context_of(user) -> Context:
     context = Context(user=None)
   else:
     from ..admins import is_admin
-    from ..models import GroupMember, RoleGrant
-    from sqlalchemy import or_, and_, select
-    # one query, nearly every request makes it
-    group_ids = select(GroupMember.group_id).where(GroupMember.user_id == user.id)
-    rows = (RoleGrant.query
-            .filter(or_(
-              and_(RoleGrant.subject_type == 'user', RoleGrant.subject_id == user.id),
-              and_(RoleGrant.subject_type == 'group', RoleGrant.subject_id.in_(group_ids)),
-            ))
-            .filter(or_(RoleGrant.expires_at.is_(None), RoleGrant.expires_at > now()))
-            .all())
-    grants = [(r.resource_type, r.resource_id, r.role, 'grant' if r.subject_type == 'user' else 'group') for r in rows]
+    from ..database import db_session
+    rows = db_session.execute(_grants_query(), {'user_id': user.id, 'now': now()})
+    grants = [(resource_type, resource_id, role, 'grant' if subject_type == 'user' else 'group') for resource_type, resource_id, role, subject_type in rows]
     context = Context(user=user, is_admin=is_admin(user), grants=grants)
   cache[key] = context
   return context
@@ -100,8 +118,8 @@ def visibility_rules() -> dict:
   """{path: visibility}: a small table, read once per request"""
   cache = _request_cache()
   if 'visibility' not in cache:
-    from ..models import ProjectVisibility
-    cache['visibility'] = {r.path: r.visibility for r in ProjectVisibility.query.all()}
+    from ..database import db_session
+    cache['visibility'] = {path: visibility for path, visibility in db_session.execute(_visibility_query())}
   return cache['visibility']
 
 
@@ -140,8 +158,21 @@ def role_of(user, project_id: Optional[str]):
     return None, None
   if not project_id or not has_request_context():
     return _role_of(user, project_id)
-  # Lists of projects, and files in a folder many projects share, ask for hundreds of projects. Users have the same role
-  # on all those that no rule names: what they have without any project. We decide it once per request.
+  unnamed = _role_without_rules(user)
+  if unnamed is not None:
+    named, role = unnamed
+    if named.isdisjoint(prefixes(project_id)):
+      return role
+  return _role_of(user, project_id)
+
+
+def _role_without_rules(user):
+  """
+  (the paths that grants or visibilities name, the user's (role, via) on projects they don't cover), or None if projects
+  that no rule names can still have different roles.
+  Lists of projects, and files in a folder many projects share, ask for hundreds of projects. Users have the same role on
+  all those that no rule names: what they have without any project. We decide it once per request.
+  """
   cache = _request_cache()
   key = ('rules', getattr(user, 'id', None))
   if key not in cache:
@@ -152,11 +183,7 @@ def role_of(user, project_id: Optional[str]):
     else:
       named = {(resource_id or '').strip('/') for resource_type, resource_id, _, _ in context_of(user).grants if resource_type == 'project'}
       cache[key] = (named | set(visibility_rules()), _role_of(user, None))
-  if cache[key] is not None:
-    named, role = cache[key]
-    if named.isdisjoint(prefixes(project_id)):
-      return role
-  return _role_of(user, project_id)
+  return cache[key]
 
 
 def _role_of(user, project_id: Optional[str]):
@@ -215,6 +242,31 @@ def authorize(actor, permission: str, project_id: Optional[str]) -> Decision:
   else:
     decision.reason = 'sign_in_required' if user is None else 'missing_role'
   return decision
+
+
+def to_decide(actor, permission: str, project_ids: Collection[str]) -> Collection[str]:
+  """
+  Those of the projects for which to ask `authorize`: it allows it on the others. For the files of a storage that hundreds
+  of projects share, and lists of projects: users have the same role on all those that no rule names (_role_without_rules),
+  so one decision is enough for them.
+  """
+  if not has_request_context():
+    return project_ids
+  user = actor.user if actor is not None else None
+  if actor is not None and actor.token is not None:
+    from ..service_accounts import project_of
+    if not actor.has_scope(required_scope(permission)) or actor.token.projects or project_of(user) is not None:
+      return project_ids
+  unnamed = _role_without_rules(user)
+  if unnamed is None:
+    return project_ids
+  named, (role, _) = unnamed
+  paths = all_prefixes(frozenset(project_ids))
+  if paths is None or not allows(role, permission):
+    return project_ids
+  if named.isdisjoint(paths):
+    return ()
+  return [project_id for project_id in project_ids if not named.isdisjoint(prefixes(project_id))]
 
 
 def current_actor():
