@@ -7,8 +7,8 @@ description: "What to check before you upgrade qa or the server: numbers and def
 What to check when you upgrade, for people who read results, for projects and for admins. The newest versions come first.
 For what's new, read the [release notes](/release-notes). For how to upgrade a server, see [Upgrading](/docs/backend-admin/deployment#upgrading).
 
-## January 2027, `qa` 2.2.0 and later {/* #january-2027 */}
-Look at results in the web app? Read the [first section](#web-app). [Projects](#qa) check `qa` and their [gates](#gates).
+## January 2027 {/* #january-2027 */}
+What changed for `qa` is in 2.2.0, unless it says that it's in a newer version. Look at results in the web app? Read the [first section](#web-app). [Projects](#qa) check `qa` and their [gates](#gates).
 Admins start with [the server](#server) and the [security fixes](#security).
 
 ### In the web app {/* #web-app */}
@@ -33,19 +33,20 @@ Admins start with [the server](#server) and the [security fixes](#security).
 - Did an earlier upgrade of `qaboard` fail runs in progress? Set `is_failed` to `false` in their *metrics.json*, then `qa sync --input`. Upgrade `qa` too where scripts read links to the Runs page: older versions can read every run of the page, not those ticked.
 
 ### Quality gate and bit accuracy {/* #gates */}
-Verdicts can change both ways. Check these in the projects whose CI runs `qa gate` or `qa check-bit-accuracy`:
+Verdicts can change both ways. Check these in the projects whose CI runs `qa gate` or `qa check-bit-accuracy`. How runs are compared changes
+with versions of `qa` newer than 2.2.0:
 - Write `5%` where you wrote `0.05`: plain numbers in limits on changes are now in the metric's unit. `qa gate` warns about them ([rules](/docs/quality-gate#rules)).
-- Run `qa gate --backtest 20` with the new `qa` before you require the check. Each run is now compared with the same test's, a value that is gone or NaN fails (unless `missing_values: ignore`), renamed inputs are undecidable, failed runs don't count in medians, and changes from a value close to 0 are no longer underestimated.
+- Run `qa gate --backtest 20`, with a `qa` newer than 2.2.0, before you require the check. Each run is now compared with the same test's, a value that is gone or NaN fails (unless `missing_values: ignore`), renamed inputs are undecidable, failed runs don't count in medians, and changes from a value close to 0 are no longer underestimated.
 - Upgrade `qa` in your CI: with older versions, a commit could pass your project's rules by turning around which way is better, or by lowering a target. Owners: reload **Admin → Quality** before you save there.
 - `qa check-bit-accuracy` now compares a branch with the commit it started from. `bit_accuracy.compare_with: latest` in *qaboard.yaml* keeps the old behavior ([which reference](/docs/bit-accuracy#which-reference)).
 - Files without a hash no longer count as identical, and a reference whose manifest lists no file fails the check: if a job turns red for that, run the reference again ([files without a hash](/docs/bit-accuracy#files-without-a-hash)).
 - On GitLab, `qa gate` no longer sends its token when the server redirects: set `GITLAB_HOST` if yours moved. Jobs of merge requests don't get *protected* variables ([which token to give them](/docs/quality-gate-pull-requests#gitlab-tokens)).
 
 ### Before you upgrade the server {/* #server */}
-- Deploy the backend and nginx together: this closes a leak of private projects' files, and nginx no longer drops some files over 1 MB that runs send (redo those runs). With your own nginx configuration, take the new `snippets/qaboard-files.conf`, and include `qaboard-files-server.conf` in the same `server`, else missing files answer 500 ([upgrade note](/docs/backend-admin/uploads#buckets)).
+- Deploy the backend and nginx together: this closes a leak of private projects' files, and nginx no longer drops some files over 1 MB that runs send (redo those runs). With your own nginx configuration, take the new `snippets/qaboard-files.conf`, and include `qaboard-files-server.conf` in the same `server`, else missing files answer 500. Include *snippets/qaboard-app-headers.conf* too, to keep settings pages out of search engines ([upgrade note](/docs/backend-admin/uploads#buckets)).
 - Restart PostgreSQL after the upgrade: `max_connections` goes from 250 to 320, 500 in the Helm chart. *production.yml* starts 8 uWSGI processes per replica: to keep 16, set `QABOARD_UWSGI_PROCESSES` and raise `max_connections`. If you set `QABOARD_DB_MAX_OVERFLOW`, lower it by one ([database settings](/docs/backend-admin/deployment#database-settings)).
-- Turn on `git.clones`, now off by default, if projects set `project.milestones` in *qaboard.yaml* (else cleanups skip them) or restore artifacts from the source code ([clones](/docs/backend-admin/git-hosts#clones)).
-- Check how long results are kept before the next cleanup. Owners now choose it in **Admin → Retention**: the migration copies each project's `storage.garbage` there, which is no longer read after, and the longest *By default, older than* of your *Delete old results* schedules to `retention.default`. Projects whose settings can't be read keep their results forever. Cleanups now also delete old runs of commits whose artifacts were deleted or whose branch isn't known ([retention](/docs/storage/deleting-old-data#retention)).
+- Turn on `git.clones`, now off by default, if projects set `project.milestones` in *qaboard.yaml* (else cleanups skip them) or restore artifacts from the source code. Only the repository a project is named after is cloned ([clones](/docs/backend-admin/git-hosts#clones)).
+- Check how long results are kept before the next cleanup. Owners now choose it in **Admin → Retention**: the migration copies each project's `storage.garbage` there, which is no longer read after, and the longest *By default, older than* of your *Delete old results* schedules to `retention.default`. Projects whose settings can't be read keep their results forever. Cleanups now also delete old runs of commits whose artifacts were deleted or whose branch isn't known, and old commits with no batches or artifacts ([retention](/docs/storage/deleting-old-data#retention)).
 - The server image runs Python 3.14: if you installed compiled packages in it, install them again.
 - With the Helm chart and your own `secret.existingSecret`, add `QABOARD_REDIS_PASSWORD` to it: Redis has no password otherwise ([what runs](/docs/backend-admin/kubernetes#what-runs)).
 - If QA-Board's nginx serves HTTPS, clients need TLS 1.2 or later. The image server's admin page is off. pgAdmin's volume was empty and is gone: `docker volume rm <compose project>_pgadmin`.
@@ -62,12 +63,12 @@ Verdicts can change both ways. Check these in the projects whose CI runs `qa gat
 - The token of a batch the server starts only reads its own project, not what the person who started it reads elsewhere.
 - Projects' webhooks are only sent by people who can act on the project's runs, at most 30 a minute each, and never to cloud metadata services. Jenkins credentials only go to jobs' URLs (`…/job/<name>`). People change their own milestones only where their role lets them save some.
 - New local accounts must confirm their email, when the server sends emails and `QABOARD_URL` is set ([local sign-up](/docs/backend-admin/sign-in#local-sign-up)).
-- The server only starts the GitLab jobs that *qaboard.yaml* lists, and `recreate_artifacts` only calls hosts named in the reference branch's. Trust GitHub's and GitLab's jobs by repository: `sub` patterns for other CIs are refused for them ([CI without secrets](/docs/ci-integration#ci-without-secrets)).
+- The server only starts the GitLab jobs that *qaboard.yaml* lists, in the repository the project is named after, and `recreate_artifacts` only calls hosts named in the reference branch's. Trust GitHub's and GitLab's jobs by repository: `sub` patterns for other CIs are refused for them ([CI without secrets](/docs/ci-integration#ci-without-secrets)).
 - New servers start with safer settings that the upgrade doesn't turn on, like `QABOARD_DATA_ROOTS` and `projects.configuration_from: verified`: see [how to get them](/docs/backend-admin/settings#new-servers).
 
 ### Settings, scripts and emails {/* #settings */}
 - Admins now get emails for the requests they decide, and for what people send with the web app's new **Feedback** button: change it in **Admin → Settings → Notifications**. `auth.access_request_webhook` became a rule there. Replace `QABOARD_ACCESS_REQUEST_WEBHOOK`, which is deprecated, with one ([notifications](/docs/backend-admin/notifications#upgrading-the-access-requests-webhook)).
-- In the HTTP API, read a commit's `artifacts_deleted`: `deleted` is deprecated. To list a run's files again, `POST` to `/api/v1/output/<id>/manifest`: `?refresh=true` is ignored ([HTTP API](/docs/http-api#run-files)).
+- In the HTTP API, read a commit's `artifacts_deleted`: `deleted` is deprecated. To list a run's files again, `POST` as a developer of the project to `/api/v1/output/<id>/manifest`: `?refresh=true` is ignored ([HTTP API](/docs/http-api#run-files)).
 - Remove `--use-cache` from `qaboard_clean_untracked_artifacts` and `qaboard_clean_untracked_outputs`.
 - The backend logs a line per request, in place of uWSGI's: `UWSGI_REQUEST_LOGS=1` brings those back ([logs](/docs/backend-admin/logs)).
 - Behind a load balancer, set `QABOARD_TRUSTED_PROXY_HOPS` for the proxy too, so that the sign-in's limit counts each user ([limits per client](/docs/backend-admin/deployment#limits-per-client)).

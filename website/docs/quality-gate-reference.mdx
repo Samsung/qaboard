@@ -52,7 +52,7 @@ runs alone, and don't need a reference.
   pass. The gate only says that a change is *within tolerance*.
 
 :::warning[`0.05` was 5%]
-Until June 2027, `max_regression: 0.05` meant 5%, unless the metric had `change: absolute`. Write `5%` instead. `qa gate` warns
+Before `qa` 2.2.0, `max_regression: 0.05` meant 5%, unless the metric had `change: absolute`. Write `5%` instead. `qa gate` warns
 about plain numbers under 1 in limits on changes, as they may have been written before.
 :::
 

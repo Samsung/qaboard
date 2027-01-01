@@ -309,7 +309,7 @@ Four names aren't metrics: `is_failed` ([failed runs](#failed-runs)), `missed` (
 `params` ([parameters](#metrics-shown-as-a-run-time-configuration)) and `compute_time`, that `qa` measures.
 `run.log()` keeps NaN in its series, not in the metric. You can't add tags to a run that already ended.
 
-Until June 2027, dicts of numbers and texts of any length were kept as they were: scripts that read such a metric from
+Before 2.2.0, dicts of numbers and texts of any length were kept as they were: scripts that read such a metric from
 the API find `latency/p99` instead of `latency`.
 
 ### Texts and tags {/* #rich-metrics */}

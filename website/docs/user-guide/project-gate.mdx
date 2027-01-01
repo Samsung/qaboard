@@ -139,8 +139,9 @@ metric with a rule on regressions. Your project rules don't follow such changes:
 ## Good to know
 - For project rules, which way is better comes from your choice on this page, else from the reference commit's code.
 - Project rules need a version of `qa` that reads them, in your CI: older versions ignore them. Rules for some
-  batches or labels, and batches to wait for, need a version from November 2026, and the other rules of this page 2.2.0 or
-  later. Older ones stop with an error, rather than check part of the rules. Before 2.2.0, each commit could also choose its
+  batches or labels, and batches to wait for, need a version from November 2026. Percentiles, geometric means, sums,
+  limits on changes and rules for some inputs need 2.2.0. The other rules and options of this page need a version newer than
+  2.2.0. Older ones stop with an error, rather than check part of the rules. Before 2.2.0, each commit could also choose its
   targets and which way is better.
 - Versions of `qa` before 2.2.0 read plain numbers in limits on regressions as fractions, `0.05` for 5%. Newer ones
   read them [in the metric's unit](/docs/quality-gate#rules). Write `5%` or `1 dB`: all versions with units agree on it.
