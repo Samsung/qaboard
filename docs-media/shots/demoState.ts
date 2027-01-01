@@ -74,6 +74,11 @@ export async function setProjectGate(manager: APIRequestContext, project: string
   await json(await manager.post('/api/v1/project/settings/gate', { data: { project, gate } }), `set the gate rules of ${project}`);
 }
 
+/** Sets a storage limit in bytes (Admin → Storage), or removes it with null: the default applies again */
+export async function setQuota(admin: APIRequestContext, quota: { subject: string; scope: string; user_name: string; place: string }, limit: number | null) {
+  await json(await admin.post('/api/v1/storage/quotas', { data: limit === null ? { ...quota, remove: true } : { ...quota, limit } }), `set the quota of ${quota.subject} ${quota.scope} ${quota.user_name}`);
+}
+
 /**
  * Rebuilds the storage usage of every batch (the "storage_usage" job, Admin → Jobs) and waits until it's done.
  * The jobs worker only computes it in full when it first starts on a database, and that's on the empty database seed.py

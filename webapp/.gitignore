@@ -13,6 +13,8 @@ junit.xml
 /build
 # npm run build:image-viewer
 /build-image-viewer
+# npm run build:playground
+/build-playground
 
 # misc
 .DS_Store

@@ -11,7 +11,7 @@ language. This page shows how to authenticate, get everything about one commit, 
 | Your server's | Address |
 |---|---|
 | API | `<your-qaboard>/api/v1` |
-| API reference, to browse and try requests | [`<your-qaboard>/api/v1/docs`](#reference) |
+| API reference, to try requests on your server | [`<your-qaboard>/api/v1/docs`](#reference) |
 | OpenAPI document | `<your-qaboard>/api/v1/openapi.json` |
 
 `<your-qaboard>` is the address of your QA-Board, the one you open in a browser, like `https://qaboard.example.com`.
@@ -627,7 +627,9 @@ What stays out of the API, on purpose:
   server is deployed.
 
 ## API reference {/* #reference */}
-Your server describes its API at:
+Every endpoint, with its parameters, body, answers and a request to paste, is in these docs: [HTTP API reference](/docs/reference/api/overview).
+
+Your server describes its own version at:
 
 - **`<your-qaboard>/api/v1/docs`**: the reference, to browse the endpoints, their parameters and answers, and try
   them. If you're signed in to QA-Board in the same browser, requests use your session; otherwise click

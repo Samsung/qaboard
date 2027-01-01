@@ -1,0 +1,33 @@
+---
+id: playground
+title: Try the viewers in your browser
+sidebar_label: Try the viewers
+description: "Compare images, videos, flame graphs, test reports, benchmarks, tables and LLM conversations in QA-Board's viewers, in this page, without installing anything."
+hide_table_of_contents: true
+---
+These are the viewers of the web app, with made-up data: a new run next to its reference, as on a commit's page. Pick
+one, click **Try it**, and look for what changed.
+
+<PlaygroundGallery />
+
+**Your own files:** the viewers that read a file on their own open yours. Pick the new one, then its reference. They stay in
+your browser: this page sends nothing.
+
+## What a server adds {/* #with-a-server */}
+Here you open one file at a time. With a QA-Board server, every commit's runs get there by themselves, next to the
+reference's, with their metrics, their logs and a link to share.
+
+<Cards>
+  <Card title="Quickstart" to="/docs/get-started/quickstart" eyebrow="A few commands">
+    A server on your computer, with demo projects to review.
+  </Card>
+  <Card title="Your first review" to="/docs/user-guide/first-review" eyebrow="User guide">
+    One commit of a demo project, step by step, from its metrics to its images.
+  </Card>
+  <Card title="What each viewer can do" to="/docs/user-guide/other-viewers" eyebrow="User guide">
+    Plots, tables, flame graphs, test reports, benchmarks, audio, point clouds, recordings...
+  </Card>
+  <Card title="What each viewer reads" to="/docs/viewers" eyebrow="Project integration">
+    File formats, and the options in *qaboard.yaml*.
+  </Card>
+</Cards>

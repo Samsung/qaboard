@@ -7,12 +7,15 @@ description: Save what perf, py-spy, async-profiler, Go's pprof or Node.js recor
 
 Record a profile in your runs, and see where the time went against the reference: the web app draws the new run's
 profile as a [differential flame graph](https://www.brendangregg.com/blog/2014-11-09/differential-flame-graphs.html),
-colored by how each function changed, with a table of the top functions. Most profilers' files work as they are.
+colored by how each function changed, with a table of the top functions. Most profilers' files work as they are:
+try one of yours here.
 
-<Shot
-  id="commit/flame-top-functions"
-  caption="Rendering responses under the shared cache's lock is new (orange); the model's forward pass runs less (blue): cache hits skip it."
-/>
+<Playground id="flame-graphs">
+  <Shot
+    id="commit/flame-top-functions"
+    caption="Rendering responses under the shared cache's lock is new (orange); the model's forward pass runs less (blue): cache hits skip it."
+  />
+</Playground>
 
 ## Show a profile next to the reference's {/* #quick-start */}
 :::tip[From a CI job, without code]

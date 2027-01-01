@@ -13,6 +13,7 @@ const sections = [
   {sidebarId: 'start', label: 'Get started', description: 'Where to start, try it, use cases'},
   {sidebarId: 'userGuide', label: 'User guide', description: 'Look at results your team produced'},
   {sidebarId: 'docs', label: 'Project integration', description: "Send your project's results: qa, CI, agents"},
+  {sidebarId: 'reference', label: 'Reference', description: 'Every key, option and endpoint'},
   {sidebarId: 'admin', label: 'Admin', description: 'Run the server for your team'},
 ]
 
@@ -25,6 +26,7 @@ function Section({sidebarId, label, description, active}: (typeof sections)[numb
       <Link
         to={sidebar.link!.path}
         className={clsx(styles.section, active && styles.active)}
+        title={description}
         aria-current={active ? 'true' : undefined}
         // The search results are grouped by section: the Algolia crawler's config, in website/README.md
         data-section={label}

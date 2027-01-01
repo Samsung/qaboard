@@ -1322,6 +1322,23 @@ shots:
     needs: the demo stack's admin (QABOARD_ADMINS in docs-media/compose.demo.yml); the specs set and undo the state they need (shots/demoState.ts)
     phase: 3
     status: published
+  - id: activity/person
+    kind: still
+    project: null
+    shows: 'Ines''s page, as a colleague sees it: what she ran lately, each batch with its runs and average PSNR, and the project she works on.'
+    pages: [user-guide/people]
+    needs: the batches of Ines in kitefin/camera-isp
+    phase: 3
+    status: planned
+    standin:
+      # the spec run on the web app of a development server (tests/scripts/dev.py) with the demo's database: no results
+      # files. The capture shows the same, except the times, hidden
+      light: standins/activity/person.webp
+      dark: standins/activity/person-dark.webp
+      width: 1336
+      height: 313
+      alt: 'The page of Ines Marchetti: what she ran lately, a tuning of 60 runs and a batch of 5 on isp/bilateral-denoise, each with its average PSNR, and her project, kitefin/camera-isp.'
+      caption: 'What a colleague ran lately, and the projects they work on.'
   - id: storage/batches
     kind: still
     project: null
@@ -1354,6 +1371,23 @@ shots:
     needs: the demo stack's admin (QABOARD_ADMINS in docs-media/compose.demo.yml); the specs set and undo the state they need (shots/demoState.ts)
     phase: 3
     status: published
+  - id: storage/quotas
+    kind: still
+    project: null
+    shows: 'Storage usage, the Quotas tab, as Ines: a bar for each limit that applies to her, over all projects, hers in kitefin/camera-isp, and everyone''s there.'
+    pages: [user-guide/storage-quotas]
+    needs: the demo stack's admin (QABOARD_ADMINS in docs-media/compose.demo.yml); the spec sets and undoes the state it needs (shots/demoState.ts)
+    phase: 3
+    status: planned
+    standin:
+      # the spec run on the web app of a development server (tests/scripts/dev.py) with the demo's database: no results
+      # files. The capture shows the same, except the sizes, if the demo world changed
+      light: standins/storage/quotas.webp
+      dark: standins/storage/quotas-dark.webp
+      width: 1136
+      height: 386
+      alt: 'Storage usage, the Quotas tab, as Ines. All her runs together use 125 MB of 1 GB, 13%. In kitefin/camera-isp, hers use 125 MB of 250 MB, 50%, and everyone''s 377 MB of 5 GB, 8%. Two limits have a button to ask for more.'
+      caption: 'Each limit that applies to you, and how much of it is used.'
   - id: account/create-token
     kind: still
     project: null
@@ -1558,6 +1592,23 @@ shots:
     needs: admin.spec.ts creates the account before the shot and deletes it after (it stays, disabled)
     phase: 3
     status: published
+  - id: admin/audit-log
+    kind: still
+    project: null
+    shows: 'Admin → Audit, filtered to Users and groups: two groups created and people added to them, each event with who did it and from which address.'
+    pages: [backend-admin/audit-log]
+    needs: the demo stack's admin (QABOARD_ADMINS in docs-media/compose.demo.yml); the spec sets and undoes the state it needs (shots/demoState.ts)
+    phase: 3
+    status: planned
+    standin:
+      # the spec run on the web app of a development server (tests/scripts/dev.py) with the demo's database: no results
+      # files. The capture shows the same, except the addresses people came from
+      light: standins/admin/audit-log.webp
+      dark: standins/admin/audit-log-dark.webp
+      width: 1104
+      height: 412
+      alt: 'Admin → Audit, with only the category Users and groups: Adaeze created the groups camera and platform and added three people to them. Each event says who did it and from which address, and has Details.'
+      caption: 'Filter by what was done, by whom, about what and when. Export downloads the events that match.'
   - id: admin/scheduled-job
     kind: still
     project: null
@@ -1584,6 +1635,23 @@ shots:
     phase: 3
     status: published
     experimental: true
+  - id: project-admin/audit-log
+    kind: still
+    project: image-quality
+    shows: 'The audit log of kitefin/camera-isp, as its owner: the filters, then who asked for access, changed the gate''s rules and gave roles.'
+    pages: [user-guide/project-audit-log]
+    needs: the demo stack's admin (QABOARD_ADMINS in docs-media/compose.demo.yml); the spec sets and undoes the state it needs (shots/demoState.ts)
+    phase: 3
+    status: planned
+    standin:
+      # the spec run on the web app of a development server (tests/scripts/dev.py) with the demo's database: no results
+      # files. The capture shows the same, except the times, hidden
+      light: standins/project-admin/audit-log.webp
+      dark: standins/project-admin/audit-log-dark.webp
+      width: 1052
+      height: 369
+      alt: 'The audit log of kitefin/camera-isp: filters by category, action, person, target and dates, then the events, the latest first. Tobias asked for access, Adaeze changed the project''s settings, with each old and new value, and gave two roles.'
+      caption: 'Who changed what in the project, the latest first. Details says the rest: who got which role.'
   - id: inputs/annotated-inputs
     kind: still
     project: detection-eval

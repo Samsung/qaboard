@@ -1,4 +1,5 @@
 // A page with the image viewer alone, with generated images: npm start, then open /image-viewer.html
+// ?only for the first viewer alone, ?dark for the dark theme
 // ?images=5 for more images than two: the tiles compared with an anchor
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -288,7 +289,7 @@ const jsonParam = name => {
 const App = () => {
   const [images, setImages] = useState(null);
   const [mode, setMode] = useState(PARAMS.get('mode') ?? 'side-by-side');
-  const [theme, setTheme] = useState('light');
+  const [theme, setTheme] = useState(PARAMS.has('dark') ? 'dark' : 'light');
   useEffect(() => {
     Promise.all([
       makeImage(960, 640, false),
@@ -335,9 +336,9 @@ const App = () => {
     ],
   }];
   return <div style={{ padding: 16, fontFamily: 'system-ui, sans-serif', background: theme === 'dark' ? '#252a31' : '#fff', minHeight: '100vh' }}>
-    <p>
+    {!PARAMS.has('only') && <p>
       <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme} theme</button>
-    </p>
+    </p>}
     <ImageViewer
       image={{ url: images.a, label: 'new', name: 'chart.png' }}
       reference={{ url: images.b, label: 'reference', name: 'chart.png', detail: 'The same file in the reference run' }}
@@ -363,6 +364,7 @@ const App = () => {
       theme={theme}
       style={{ maxWidth: 1200 }}
     />
+    {!PARAMS.has('only') && <>
     <h4 style={{ color: theme === 'dark' ? '#fff' : '#000' }}>Raw images: Tetra GRBG, 10-bit (the new one without metadata)</h4>
     <ImageViewer
       className="playground-raw"
@@ -378,6 +380,7 @@ const App = () => {
     <ImageViewer image={images.b} syncKey="chart" theme={theme} style={{ maxWidth: 600 }} />
     <h4 style={{ color: theme === 'dark' ? '#fff' : '#000' }}>Editable regions</h4>
     <Editable image={images.a} theme={theme} />
+    </>}
   </div>;
 };
 

@@ -75,7 +75,7 @@ createRoot(document.getElementById('root')).render(
     <QueryClientProvider client={new QueryClient()}>
       <div style={{ padding: 16, maxWidth: 1180, margin: '0 auto', background: 'var(--qa-background)', minHeight: '100vh' }}>
         <h3 style={{ marginTop: 0 }}>{params.get('name') || 'pytest.benchmarks.json'}</h3>
-        <BenchmarksReport text={text} ref_text={ref_text} path="pytest.benchmarks.json" labels={{ new: params.get('new_label') || 'agent/faster-codec', reference: params.get('ref_label') || 'main', colors: { new: side_color(0), reference: side_color(1) } }}/>
+        <BenchmarksReport text={text} ref_text={ref_text} path={params.get('name') || 'pytest.benchmarks.json'} labels={{ new: params.get('new_label') || 'agent/faster-codec', reference: params.get('ref_label') || 'main', colors: { new: side_color(0), reference: side_color(1) } }}/>
       </div>
     </QueryClientProvider>
   </StrictMode>,

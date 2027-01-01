@@ -9,6 +9,11 @@ change with it.
 ## To fix
 
 ### Server
+- **Upgrading a database older than migration c1e3a5b7d9f0 fails** (`column "missed" does not exist`): importing the app creates
+  `batch_run_counts` and its triggers with today's function (`backend/run_counts.py`), then that migration updates `outputs`, and the
+  trigger reads `outputs.missed`, which c8e0a2b4d6f9 adds later. Seen with a database at a7c9e1b3d5f8 (1.2.0). Dropping the three
+  `outputs_counts_*` triggers before `alembic upgrade head` works: a later migration creates them again. Create these triggers only in
+  migrations, or drop them at the start of c1e3a5b7d9f0. [S]
 - **Results `qa` sends make 8 to 15 small queries each** (`save_output`, `report_output_progress` in `api/outputs.py`), 10 to 20 ms,
   as much of it in SQLAlchemy as in PostgreSQL. Runs from code send their progress every 10 s: a thousand at once take a CPU.
   No query stands out: read the project, commit, batch and run in one, or build the queries once like `_token_query` (`actor.py`). [M]

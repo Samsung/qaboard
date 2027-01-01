@@ -191,3 +191,8 @@
     gap: 0.5rem;
   }
 }
+
+.tryIt {
+  display: inline-block;
+  margin-top: 1rem;
+}

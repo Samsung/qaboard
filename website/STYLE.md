@@ -168,6 +168,11 @@ in the present tense. The landing page only claims Shipped and Experimental item
 - Put the shot right after the paragraph it illustrates. One shot per idea; a clip when the point is a motion (sync,
   hover, live updates), a still otherwise.
 
+### Live viewers
+- **`<Playground id="...">`** lets readers try a viewer in the page (ids: `src/components/Playground/playgrounds.json`). One per
+  viewer, on its page, in the place of its first picture. Put that `<Shot>` or `<Clip>` inside: servers' docs show it instead.
+- Keep a picture when the point is what QA-Board found in a real project: playgrounds run on samples.
+
 ## Links
 - To a doc page: `[text](/docs/page-id)`, with the page's id (its frontmatter `id`, prefixed by its folder:
   `/docs/user-guide/commit-page`, `/docs/visualizations`). Add `#heading-id` for a section.

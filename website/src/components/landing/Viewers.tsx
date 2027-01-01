@@ -292,6 +292,7 @@ export default function Viewers() {
           ))}
         </ul>
       </div>
+      <Link to="/docs/get-started/playground" className={styles.tryIt}>Try the viewers in your browser, with your files too →</Link>
     </div>
   );
 }

@@ -534,8 +534,9 @@ files and its `standin:` key in the same pull request.
       caption: ...
 ```
 
-Those left, the list of events and the conversation with an LLM, come from a script, [`standins/make.py`](standins/make.py), that
-takes pictures of the viewers' playgrounds.
+The list of events and the conversation with an LLM come from a script, [`standins/make.py`](standins/make.py), that takes
+pictures of the viewers' playgrounds. The pages that don't show results files (people, quotas, audit logs) come from their
+own specs, run on the web app of a development server whose database is the demo's: `DEMO_BASE_URL=http://localhost:3000`.
 
 Say in a comment how it was made and how it differs from the capture (other numbers, mocked data). Stand-ins follow
 the same rules as captures: the demo world only, real outputs and measurements, never a made-up number.

@@ -18,7 +18,8 @@ Inputs are paths relative to your [database](/docs/inputs#the-database), `inputs
 folders and wildcards like `profiles/*.yaml`: `qa` finds the inputs in them with
 [`inputs.globs`](/docs/inputs#identifying-inputs).
 
-Batches are in `qa/batches.yaml`, or in the files that `inputs.batches` lists in *qaboard.yaml*.
+Batches are in `qa/batches.yaml`, or in the files that `inputs.batches` lists in *qaboard.yaml*. Every key a batch
+takes: [Batch files reference](/docs/reference/batches-yaml).
 
 ## Run a batch {/* #run-a-batch */}
 To see what a batch would run, without running anything, use `--dryrun`. It prints the `qa run` command of each run,

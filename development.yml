@@ -126,6 +126,9 @@ services:
     - ./examples:/examples:ro
     - ./docs-media/shots.yaml:/docs-media/shots.yaml:ro
     - ./docs-media/standins:/docs-media/standins:ro
+    # what the reference pages are generated from (website/plugins/reference)
+    - ./qaboard/schemas:/qaboard/schemas:ro
+    - ./backend/backend/openapi.yaml:/backend/backend/openapi.yaml:ro
     # your site's docs, with QABOARD_SITE (website/docusaurus.config.ts)
     - ${QABOARD_SITE_DIR:-./deployments}:/qaboard-site:ro
     environment:

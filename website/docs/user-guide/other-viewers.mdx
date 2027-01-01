@@ -93,6 +93,8 @@ Projects choose how each plot compares by default, and can add a ground truth: s
 Tables that a run saved as text, like *.csv* or *.tsv* files. They open as curves or as a table, depending on what's in them. Switch with
 **Curves**, **Table** and **Text** above the file: it changes for all the runs, and the page's link keeps it.
 
+<Playground id="tables" />
+
 **Curves** are for what was logged over time, or step by step: a battery's voltage and current, a solver's residuals. Each column is a
 curve, and the references' are dashed on the same axes. They zoom, hide and show side by side like [plots](#plots).
 - **X axis** picks the column the others are drawn along.
@@ -185,6 +187,8 @@ The page's link keeps the step and the sample you opened: send it to show someon
 ## Audio {/* #audio */}
 Sound files (*.wav*, *.mp3*, *.flac*, *.ogg*...) open in the audio viewer: the new run's above the reference run's, on
 the same time axis.
+
+<Playground id="audio" />
 
 - **Hear the difference**: play, then press <kbd>a</kbd> and <kbd>b</kbd> to switch between new and reference. The sound goes on
   at the same position in the other file.
@@ -300,7 +304,9 @@ To follow benchmarks over the commits, see [Trends](/docs/user-guide/trends#benc
 When a run saves a conversation with an LLM, its card shows it message by message, aligned with the reference
 run's: what the user asked, what the assistant answered, the tools it called and what they returned.
 
-<Shot id="commit/transcript" />
+<Playground id="transcripts">
+  <Shot id="commit/transcript" />
+</Playground>
 
 1. **Read the scores**: each scorer's verdict next to the reference's, in bold when it flipped.
 2. **Click First difference.** Messages that are the same on both sides show once. A message that changed shows twice, new on
@@ -458,10 +464,12 @@ reads (NIfTI, MRC) and their largest size.
 When a run says what happened and when, like a robot's collisions, its planner's errors or a lidar's timeouts, its card starts
 with what changed: the events that are **new**, those that are **gone** since the reference, and the errors that **changed**.
 
-<Shot
-  id="commit/events"
-  caption="After a change of the planner, no path was found, then the robot hit a pallet. The lidar's timeout is gone, and the robot didn't dock."
-/>
+<Playground id="events">
+  <Shot
+    id="commit/events"
+    caption="After a change of the planner, no path was found, then the robot hit a pallet. The lidar's timeout is gone, and the robot didn't dock."
+  />
+</Playground>
 
 - **Click an event** to see it: the [recording](#recordings) and the reference's go to that time, paused, and so does the line on the plots of
   the recording's topics. Click it again to go back there. The page's link keeps it: send it to show someone what you mean.
@@ -509,6 +517,8 @@ errors of a robot's log](/docs/robot-recordings).
 Files that no other viewer reads, like *depth.bin*, open too. QA-Board says **what the file may be** and why it thinks so, then **what changed**
 since the reference, in a sentence: *Only the field hits changed, of 6*, *22 bytes were added at 0x9C40, the rest is the same*,
 *The same 16-bit numbers in the other byte order*.
+
+<Playground id="binary" />
 
 A matrix of numbers opens as an image, in the [image viewer](/docs/user-guide/image-viewer): side by side, wipe, difference, zoom.
 Each tab is another way to look at the same bytes:

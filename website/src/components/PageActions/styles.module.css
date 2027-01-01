@@ -1,0 +1,36 @@
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.9rem;
+  font-size: 0.8rem;
+}
+
+.actions a,
+.actions button {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--ifm-color-emphasis-700);
+  cursor: pointer;
+}
+
+.actions a:hover,
+.actions button:hover {
+  color: var(--ifm-link-color);
+  text-decoration: underline;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  margin-bottom: 0.8rem;
+}
+
+.row nav {
+  margin-bottom: 0;
+}

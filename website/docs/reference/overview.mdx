@@ -1,0 +1,51 @@
+---
+id: overview
+title: Reference
+sidebar_label: Overview
+description: "Every key of qaboard.yaml and the batch files, every option of the qa command line, every endpoint of the HTTP API: look up the exact name, type and default."
+---
+Look up an exact name, type or default. To learn how to do something, start from
+[Project integration](/docs/introduction) instead: its pages explain when to use what, and link here.
+
+## Files of your project {/* #files */}
+<Cards>
+  <Card title="qaboard.yaml" to="/docs/reference/qaboard-yaml" eyebrow="Your project">
+    Every key: the project, its inputs, outputs, artifacts, storage, runners, gate and integrations.
+  </Card>
+  <Card title="Batch files" to="/docs/reference/batches-yaml" eyebrow="What to run">
+    Every key of a batch: inputs, configurations, matrix, pipelines, and the options of each runner.
+  </Card>
+  <Card title="Metrics file" to="/docs/reference/metrics-yaml" eyebrow="What's good">
+    Every key of a metric: label, unit, target, which way is better, and the metrics shown first.
+  </Card>
+  <Card title="Quality gate rules" to="/docs/quality-gate-reference" eyebrow="What may ship">
+    The keys of `gate:`, each rule's conditions, and how the verdict is computed. Experimental.
+  </Card>
+</Cards>
+
+## Commands and APIs {/* #commands */}
+<Cards>
+  <Card title="qa command line" to="/docs/reference/qa-cli" eyebrow="Shell">
+    Every command, its options and examples.
+  </Card>
+  <Card title="HTTP API" to="/docs/reference/api/overview" eyebrow="Any language">
+    Every endpoint, with its parameters, body, answers and a request to paste.
+  </Card>
+  <Card title="Viewers and file formats" to="/docs/viewers" eyebrow="Output files">
+    What each viewer reads, and its options in *qaboard.yaml*.
+  </Card>
+  <Card title="Server settings" to="/docs/backend-admin/settings#every-setting" eyebrow="Admin">
+    Every setting of the server, its environment variable and its default.
+  </Card>
+</Cards>
+
+## For editors and agents {/* #machine-readable */}
+The same descriptions as files. Editors complete and check the YAML files with the schemas
+([set up your editor](/docs/project-init)); `qa api --describe <path>` reads the API's from the shell.
+
+| What | File |
+|---|---|
+| *qaboard.yaml* | [qaboard.schema.json](https://samsung.github.io/qaboard/qaboard.schema.json) |
+| Batch files | [batches.schema.json](https://samsung.github.io/qaboard/batches.schema.json) |
+| Metrics file | [metrics.schema.json](https://samsung.github.io/qaboard/metrics.schema.json) |
+| HTTP API | `<your-qaboard>/api/v1/openapi.json`, from your server |

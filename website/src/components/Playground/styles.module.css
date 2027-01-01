@@ -1,0 +1,163 @@
+.playground {
+  margin-bottom: var(--ifm-leading);
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--ifm-background-surface-color);
+}
+
+.intro {
+  padding: 0.7rem 1rem;
+  border-bottom: 1px solid var(--ifm-color-emphasis-300);
+  font-size: 0.92rem;
+}
+
+.intro p {
+  margin: 0;
+}
+
+.tryThis {
+  color: var(--ifm-color-emphasis-700);
+}
+
+.frame {
+  position: relative;
+  background: var(--ifm-color-emphasis-100);
+}
+
+.frame iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* The preview: a click anywhere on it starts the viewer */
+.start {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  border: 0;
+  background: rgb(0 0 0 / 4%);
+  cursor: pointer;
+}
+
+.start > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 1.2rem;
+  border-radius: 999px;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--qb-on-primary);
+  background: var(--ifm-color-primary);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+}
+
+.start:hover > span {
+  background: var(--ifm-color-primary-light);
+}
+
+.start:focus-visible {
+  outline: 3px solid var(--ifm-color-primary);
+  outline-offset: -3px;
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 1rem;
+  padding: 0.5rem 1rem;
+  border-top: 1px solid var(--ifm-color-emphasis-300);
+  font-size: 0.85rem;
+}
+
+.files {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  color: var(--ifm-color-emphasis-700);
+}
+
+.fileButton {
+  cursor: pointer;
+}
+
+/* still there for the keyboard and screen readers */
+.fileButton input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.fileButton span {
+  display: inline-block;
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  padding: 0.1rem 0.6rem;
+  border: 1px solid var(--ifm-color-emphasis-400);
+  border-radius: 999px;
+  color: var(--ifm-font-color-base);
+}
+
+.fileButton:hover span,
+.choices button:hover {
+  border-color: var(--ifm-color-primary);
+}
+
+.fileButton input:focus-visible + span {
+  outline: 2px solid var(--ifm-color-primary);
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ifm-link-color);
+  cursor: pointer;
+}
+
+.fullPage {
+  margin-left: auto;
+}
+
+.elsewhere {
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 8px;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+
+.choices button {
+  padding: 0.25rem 0.8rem;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: 999px;
+  background: var(--ifm-background-surface-color);
+  color: var(--ifm-font-color-base);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.choices button[aria-pressed='true'] {
+  border-color: var(--ifm-color-primary);
+  background: var(--ifm-color-primary);
+  color: var(--qb-on-primary);
+}

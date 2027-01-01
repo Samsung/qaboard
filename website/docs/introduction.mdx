@@ -4,6 +4,8 @@ title: How a project integrates QA-Board
 sidebar_label: Start here
 description: How QA-Board runs your code and where its results go, then the steps to add it to a project, from qa init to CI, with what you get after each.
 ---
+import FromCodeToReview from '@site/static/img/concepts/from-code-to-review.svg';
+
 This guide is for whoever sends a project's results to QA-Board. You wrap your code with `qa`, and the web app shows
 every commit's outputs and metrics next to a reference's. This page shows what you can get, how the pieces fit
 together, and the steps in order. Looking at results that someone else set up? Read the
@@ -49,21 +51,9 @@ Your integration decides what the web app shows. Each row links to the page that
 
 ## How it works {/* #how-it-works */}
 
-```text
-  Where your code runs: your computer, a CI runner, a cluster
-  ┌───────────────────────────────────────────────────────────┐
-  │ qa batch ci                                               │
-  │  └─ for each input and configuration of the batch:        │
-  │       run(context) in qa/main.py ──► your code            │
-  └────────────────────────────┬──────────────────────────────┘
-                               │ output files, metrics, status, commit
-                               ▼
-  ┌───────────────────────────────────────────────────────────┐
-  │ QA-Board server: files, database, API, web app            │
-  └────────────────────────────┬──────────────────────────────┘
-                               ▼
-             people: each commit next to its reference
-```
+<figure className="qb-diagram">
+  <FromCodeToReview role="img" />
+</figure>
 
 - **`qa` runs your code where you start it.** It's a command line, in Python. For each run (one input, one
   configuration) it calls the `run(context)` function of your *qa/main.py*, which calls your code: a Python function,

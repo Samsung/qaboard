@@ -50,6 +50,16 @@ const mediaRemark = require('./plugins/media/remark');
 // Repository files in code blocks (<RepoFile path="...">): see plugins/snippets/
 const repoFileRemark = require('./plugins/snippets/remark');
 
+// The reference pages made from the schemas, `qa` and openapi.yaml (<SchemaReference>, <CliReference>, <ApiReference>)
+const referenceRemark = require('./plugins/reference/remark');
+
+// The viewers that <Playground> shows, when they were built: `npm ci && npm run build:playground` in webapp/. Without
+// them, the pages link to the public site's. The Website workflow sets QABOARD_PLAYGROUND=required
+const playgrounds_dir = path.resolve(__dirname, '..', 'webapp', 'build-playground');
+const has_playgrounds = fs.existsSync(path.join(playgrounds_dir, 'playground'));
+if (!has_playgrounds && process.env.QABOARD_PLAYGROUND === 'required')
+  throw new Error(`QABOARD_PLAYGROUND=required: no ${playgrounds_dir}, run \`npm ci && npm run build:playground\` in webapp/`);
+
 // Docs URLs, relative to the baseUrl. For the web app, the docs are served at the root of the /docs/ baseUrl
 const docsPath = (id: string) => is_for_webapp ? `/${id}` : `/docs/${id}`
 
@@ -85,7 +95,7 @@ const logo = {
 /** @type {import('@docusaurus/types').Config} */
 let config: Config = {
   title: 'QA-Board',
-  customFields: {is_for_webapp, contact, ...(site ? {site: {id: site.id, name: site.name, label: site.label}} : {})},
+  customFields: {is_for_webapp, contact, has_playgrounds, ...(site ? {site: {id: site.id, name: site.name, label: site.label}} : {})},
   tagline: "Tests tell you it runs. QA-Board shows you it's better.",
   url: 'https://samsung.github.io',
   // GitHub Pages redirects /docs/page to /docs/page/ (its folder): use that URL in links, canonical URLs and the sitemap,
@@ -99,6 +109,8 @@ let config: Config = {
     ...(is_public_site ? [{tagName: 'link', attributes: {rel: 'describedby', type: 'text/markdown', href: '/qaboard/llms.txt'}}] : []),
   ],
   onBrokenLinks: 'throw',
+  onBrokenAnchors: 'throw',
+  onDuplicateRoutes: 'throw',
   future: {
     // Docusaurus Faster: Rspack, SWC and LightningCSS (@docusaurus/faster), the default in Docusaurus v4
     faster: true,
@@ -129,7 +141,7 @@ let config: Config = {
   deploymentBranch: 'gh-pages',
   // In local mode (builds), the media downloaded from website/media.json, served at <baseUrl>media/
   // The JSON schemas of qaboard.yaml and the batch files, for editors: <baseUrl>qaboard.schema.json, <baseUrl>batches.schema.json
-  staticDirectories: ['static', '../qaboard/schemas', ...mediaStaticDirectories()],
+  staticDirectories: ['static', '../qaboard/schemas', ...(has_playgrounds ? [playgrounds_dir] : []), ...mediaStaticDirectories()],
 
   presets: [
     [
@@ -138,6 +150,8 @@ let config: Config = {
           // In the web app (at /docs) the docs are the site's root
           routeBasePath: is_for_webapp ? '/' : 'docs',
           sidebarPath: './sidebars.ts',
+          // Before the plugin that makes the table of contents: it gets the headings these pages are made of
+          beforeDefaultRemarkPlugins: [referenceRemark],
           remarkPlugins: [mediaRemark, repoFileRemark],
           // Please change this to your repo.
           editUrl: 'https://github.com/Samsung/qaboard/edit/master/website/docs',
@@ -176,6 +190,8 @@ let config: Config = {
     ['./plugins/media', {png: ['landing/social-card']}],
     // Checks the stack picker's tabs (src/components/stack.ts)
     './plugins/stack',
+    // The reference pages: a page per tag of the API, rebuilt when what they're made from changes
+    './plugins/reference',
     // `import text from '<file>?raw'`, for <RepoFile>
     './plugins/snippets',
     // The latest release note's highlights, for the landing page
@@ -186,13 +202,14 @@ let config: Config = {
       summary: "QA-Board is an open-source (Apache 2.0), self-hosted quality tracking platform. Every change runs on a test set, and QA-Board puts its outputs (images, videos, point clouds, plots, flame graphs, benchmarks, test reports, logs) and metrics next to a reference's, for the people and the coding agents who review it.",
       details: [
         'The `qa` command line (the `qaboard` Python package) wraps your code, runs it on batches of inputs, locally, on clusters or in CI, and saves the results. The server (Docker Compose or a Helm chart) stores them, and its web app compares every commit with the reference branch or a milestone.',
-        'Coding agents: to set up QA-Board or integrate a project, read [Integrate with a coding agent](https://samsung.github.io/qaboard/docs/agents/) first, then the quickstart. The source code is at https://github.com/Samsung/qaboard. The JSON schemas of qaboard.yaml and the batch files are under Optional.',
+        'Coding agents: to set up QA-Board or integrate a project, read [Integrate with a coding agent](https://samsung.github.io/qaboard/docs/agents/) first, then the quickstart. Each page is also Markdown: replace the last `/` of its address with `.md`. The source code is at https://github.com/Samsung/qaboard. The JSON schemas of qaboard.yaml and the batch files are under Optional.',
       ],
       // The sidebars, one per audience (sidebars.ts), as in the navbar
       sections: [
         {sidebar: 'start', label: 'Get started: where to start, try it, use cases'},
         {sidebar: 'userGuide', label: 'User guide: reviewing results in the web app'},
         {sidebar: 'docs', label: "Project integration: sending a project's results with qa, qaboard.yaml, runners, CI"},
+        {sidebar: 'reference', label: 'Reference: every key, option and endpoint'},
         {sidebar: 'admin', label: 'Admin: running the server'},
       ],
       optional: [
@@ -232,6 +249,8 @@ let config: Config = {
   themeConfig: {
       // The social card (docs-media/shots/landing.spec.ts: landing/social-card) once it's published, else the old one
       image: socialCardImage(__dirname) ?? "img/share-github.png",
+      // Readers whose system is dark get the dark theme, until they pick one
+      colorMode: {respectPrefersColorScheme: true},
       docs: {
         sidebar: {hideable: true},
       },
@@ -252,6 +271,7 @@ let config: Config = {
             items: [
               {type: 'docSidebar', sidebarId: 'userGuide', label: 'User guide: look at results'},
               {type: 'docSidebar', sidebarId: 'docs', label: "Project integration: send your project's results"},
+              {type: 'docSidebar', sidebarId: 'reference', label: 'Reference: every key, option and endpoint'},
               {type: 'docSidebar', sidebarId: 'admin', label: 'Admin: run the server'},
             ],
           },
@@ -285,6 +305,7 @@ let config: Config = {
               {label: 'Quickstart', to: '/docs/get-started/quickstart'},
               {label: 'Your project on QA-Board', to: '/docs/get-started/tutorial'},
               {label: 'Your first review', to: '/docs/user-guide/first-review'},
+              {label: 'Try the viewers', to: '/docs/get-started/playground'},
               {label: 'Use cases', to: '/docs/use-cases'},
             ],
           },
@@ -294,7 +315,8 @@ let config: Config = {
               {label: 'User guide', to: '/docs/user-guide/overview'},
               {label: 'Project integration', to: '/docs/introduction'},
               {label: 'With a coding agent', to: '/docs/agents'},
-              {label: 'Server admin', to: '/docs/deploy'},
+              {label: 'Reference', to: '/docs/reference/overview'},
+              {label: 'Server admin', to: '/docs/backend-admin/overview'},
             ],
           },
           {
@@ -340,7 +362,7 @@ let config: Config = {
         copyright: "Made with ❤️ at Samsung. Apache 2.0 License. Built with Docusaurus.",
       },
       prism: {
-        additionalLanguages: ['nginx', 'bash', 'python', 'matlab'],
+        additionalLanguages: ['nginx', 'bash', 'python', 'matlab', 'toml', 'ini', 'docker', 'groovy', 'diff'],
         theme: prismThemes.github,
         darkTheme: prismThemes.dracula,
       },

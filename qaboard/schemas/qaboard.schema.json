@@ -452,7 +452,7 @@
 
     "integrations": {
       "type": ["array", "null"],
-      "description": "Links and buttons in the web app, e.g. to start CI jobs. Docs: https://samsung.github.io/qaboard/docs/triggering-external-ci-tools",
+      "description": "Links and buttons in the web app, e.g. to start CI jobs. Docs: https://samsung.github.io/qaboard/docs/triggering-third-party-tools",
       "items": {
         "type": "object",
         "description": "Other keys are passed to the menu item (text, href, icon, label, intent...).",

@@ -56,7 +56,7 @@ function Playground() {
       <h3 style={{ margin: 0 }}>Tuning analysis</h3>
       {PRESETS.map(([name, search]) => <a key={search} href={`${search}${dark ? '&dark' : ''}`}>{name}</a>)}
       <span style={{ flex: 1 }}/>
-      <Switch checked={dark} onChange={e => setDark(e.target.checked)} label="Dark" style={{ margin: 0 }}/>
+      <Switch checked={dark} onChange={e => setDark(e.target.checked)} label="Dark" style={{ margin: 0 }} data-dev/>
     </div>
     <div style={{ padding: 12, background: 'var(--qa-surface)', border: '1px solid var(--qa-border)', borderRadius: 4 }}>
       <ParallelCoordinates
