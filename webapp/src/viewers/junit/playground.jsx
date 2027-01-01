@@ -1,6 +1,6 @@
 // A page with the JUnit viewer alone, with generated reports: npm start, then open /junit-viewer.html
 // ?tests=50000 for a bigger report, ?dark for the dark theme, ?new=<url>&ref=<url> for your own reports
-// (e.g. files in webapp/public/)
+// (e.g. files in webapp/public/), with ?name=, ?new_label= and ?ref_label= for the title and the runs' names
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Classes } from '@blueprintjs/core';
@@ -63,8 +63,8 @@ createRoot(document.getElementById('root')).render(
   <StrictMode>
     <QueryClientProvider client={new QueryClient()}>
       <div style={{ padding: 16, maxWidth: 1180, margin: '0 auto', background: 'var(--qa-background)', minHeight: '100vh' }}>
-        <h3 style={{ marginTop: 0 }}>junit.xml</h3>
-        <JunitReport xml={xml} ref_xml={ref_xml} path="junit.xml" labels={{ new: 'agent/fix-ci', reference: 'main', colors: { new: side_color(0), reference: side_color(1) } }}/>
+        <h3 style={{ marginTop: 0 }}>{params.get('name') || 'junit.xml'}</h3>
+        <JunitReport xml={xml} ref_xml={ref_xml} path="junit.xml" labels={{ new: params.get('new_label') || 'agent/fix-ci', reference: params.get('ref_label') || 'main', colors: { new: side_color(0), reference: side_color(1) } }}/>
       </div>
     </QueryClientProvider>
   </StrictMode>,

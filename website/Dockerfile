@@ -47,6 +47,8 @@ COPY docs-media/shots.yaml /docs-media/shots.yaml
 # the pictures shown until planned shots are captured (docs-media/README.md, "Stand-ins"): the shot list names them
 COPY docs-media/standins/ /docs-media/standins/
 COPY qaboard/schemas/ /qaboard/schemas/
+# the HTTP API's reference is made from it (plugins/reference)
+COPY backend/backend/openapi.yaml /backend/backend/openapi.yaml
 COPY website/ ./
 
 # On the website we have algolia for the search, but the baseURL (/qaboard) is different than

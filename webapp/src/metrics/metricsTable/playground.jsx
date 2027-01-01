@@ -103,10 +103,10 @@ const Page = () => {
     input: <div className={Classes.INPUT} style={{ height: 30, lineHeight: '30px', color: 'var(--qa-text-muted)' }}>Choose metrics…</div>,
   };
   return <>
-    <header style={{ position: 'fixed', top: 0, left: 0, right: 0, height: 64, zIndex: 20, background: 'var(--qa-sider-background)', color: '#fff', display: 'flex', alignItems: 'center', padding: '0 24px' }}>
+    {params.get('sticky') !== '0' && <header style={{ position: 'fixed', top: 0, left: 0, right: 0, height: 64, zIndex: 20, background: 'var(--qa-sider-background)', color: '#fff', display: 'flex', alignItems: 'center', padding: '0 24px' }}>
       Fixed page header (64px): the tables' headers stay under it
-    </header>
-    <div style={{ padding: '88px 24px 600px', maxWidth: 1180, margin: '0 auto' }}>
+    </header>}
+    <div style={{ padding: params.get('sticky') === '0' ? 24 : '88px 24px 600px', maxWidth: 1180, margin: '0 auto' }}>
       {view !== 'kpi' && <>
         <h2 className={Classes.HEADING}>Metrics diff</h2>
         <section style={{ overflow: 'hidden', marginBottom: 32 }}><Card><TableCompare {...props}/></Card></section>

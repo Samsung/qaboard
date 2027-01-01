@@ -317,6 +317,43 @@ function nextWeekly(t0: Date, minute: number, hour: number, weekday: number, cou
   return runs;
 }
 
+// The audit log of the whole server, filtered: the newest events are those of these groups, in the same order each time
+test.describe('the audit log', () => {
+  const GROUPS: DemoGroup[] = [
+    { name: 'camera', description: 'The camera ISP team', members: ['ines', 'mira'], rules: [] },
+    { name: 'platform', description: 'The inference gateway and the fleet SDK', members: ['kaito'], rules: [] },
+  ];
+  const withAdmin = async (change: (admin: Awaited<ReturnType<typeof apiAs>>) => Promise<unknown>) => {
+    const admin = await apiAs(demo(), ADMIN);
+    try {
+      await change(admin);
+    } finally {
+      await admin.dispose();
+    }
+  };
+  test.beforeAll(() => withAdmin(admin => setGroups(admin, GROUPS)));
+  test.afterAll(() => withAdmin(admin => deleteGroups(admin, GROUPS.map(group => group.name))));
+
+  const log = (page: Page) => page.getByRole('region', { name: 'Audit log' });
+  shot('admin/audit-log', {
+    project: null,
+    login: ADMIN,
+    url: d => `${d.baseUrl}/admin/audit?category=users`,
+    alt: 'Admin → Audit, with only the category Users and groups: Adaeze created the groups camera and platform, and added '
+      + 'Ines, Mira and Kaito to them, each event with the address it came from, and Details.',
+    caption: 'Filter by what was done, by whom, about what and when. Export downloads the events that match.',
+    viewport: { width: 1440, height: 1100 },
+    actions: async ui => {
+      await log(ui.page).getByRole('listitem').nth(4).waitFor();
+      await ui.cursor.moveTo(away);
+      await ui.settle();
+    },
+    target: page => between(log(page).getByLabel('Category'), log(page).getByRole('listitem').nth(4), log(page)),
+    // the server's clock: the time of the capture
+    mask: page => [log(page).locator('.when')],
+  });
+});
+
 shot('admin/scheduled-job', {
   project: null,
   login: ADMIN,

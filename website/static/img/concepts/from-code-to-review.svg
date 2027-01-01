@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" width="1000" height="300" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+  <title>From your code to a review</title>
+  <desc>Three boxes, left to right. 1, where your code runs: your computer, a CI runner or a cluster. The command "qa batch ci" calls run(context), in qa/main.py, for each input and configuration of the batch, and run calls your code. An arrow labeled "files, metrics, status, commit" goes to 2, the QA-Board server, which keeps the files and a database, and serves the API and the web app. An arrow goes to 3, the review: people and coding agents see each commit next to its reference.</desc>
+  <style>
+    .qbd-flow-panel { fill: var(--qb-dg-panel, #f4f6f9); stroke: var(--qb-dg-line, #d0d5dd); }
+    .qbd-flow-card { fill: var(--qb-dg-card, #ffffff); stroke: var(--qb-dg-line, #d0d5dd); }
+    .qbd-flow-n { fill: var(--qb-dg-new, #1f6feb); font-size: 15px; font-weight: 700; }
+    .qbd-flow-t { fill: var(--qb-dg-text, #1c1e21); font-size: 18px; font-weight: 700; }
+    .qbd-flow-m { fill: var(--qb-dg-muted, #5c6470); font-size: 14px; }
+    .qbd-flow-c { fill: var(--qb-dg-text, #1c1e21); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+    .qbd-flow-line { fill: none; stroke: var(--qb-dg-strong, #8a929e); stroke-width: 2; }
+    .qbd-flow-head { fill: var(--qb-dg-strong, #8a929e); }
+    .qbd-flow-new { fill: var(--qb-dg-new-bg, #e3eefe); stroke: var(--qb-dg-new, #1f6feb); stroke-width: 2; }
+    .qbd-flow-newt { fill: var(--qb-dg-new, #1f6feb); font-size: 13px; font-weight: 700; }
+    .qbd-flow-ref { fill: var(--qb-dg-ref-bg, #fdeadf); stroke: var(--qb-dg-ref, #c2410c); stroke-width: 2; }
+    .qbd-flow-reft { fill: var(--qb-dg-ref, #c2410c); font-size: 13px; font-weight: 700; }
+  </style>
+  <rect class="qbd-flow-panel" x="10" y="10" width="350" height="280" rx="10"/>
+  <text class="qbd-flow-n" x="28" y="40">1</text><text class="qbd-flow-t" x="46" y="41">Where your code runs</text>
+  <text class="qbd-flow-m" x="28" y="66">Your computer, a CI runner, a cluster</text>
+  <rect class="qbd-flow-card" x="28" y="84" width="314" height="34" rx="6"/>
+  <text class="qbd-flow-c" x="42" y="106">qa batch ci</text>
+  <path class="qbd-flow-line" d="M 52 118 L 52 186"/><path class="qbd-flow-head" d="M 52 194 L 47 184 L 57 184 Z"/>
+  <text class="qbd-flow-m" x="68" y="151">for each input and configuration</text>
+  <text class="qbd-flow-m" x="68" y="171">of the batch</text>
+  <rect class="qbd-flow-card" x="28" y="196" width="314" height="76" rx="6"/>
+  <text class="qbd-flow-c" x="42" y="220">run(context)</text><text class="qbd-flow-m" x="150" y="220">in qa/main.py, calls</text>
+  <rect class="qbd-flow-new" x="42" y="232" width="286" height="28" rx="5"/>
+  <text class="qbd-flow-newt" x="185" y="251" text-anchor="middle">your code</text>
+
+  <path class="qbd-flow-line" d="M 360 150 L 472 150"/><path class="qbd-flow-head" d="M 482 150 L 471 144 L 471 156 Z"/>
+  <text class="qbd-flow-m" x="420" y="119" text-anchor="middle">files, metrics,</text>
+  <text class="qbd-flow-m" x="420" y="138" text-anchor="middle">status, commit</text>
+
+  <rect class="qbd-flow-panel" x="484" y="10" width="200" height="280" rx="10"/>
+  <text class="qbd-flow-n" x="502" y="40">2</text><text class="qbd-flow-t" x="520" y="41">Your server</text>
+  <text class="qbd-flow-m" x="502" y="66">QA-Board, self-hosted</text>
+  <rect class="qbd-flow-card" x="502" y="84" width="164" height="40" rx="6"/><text class="qbd-flow-m" x="584" y="109" text-anchor="middle">Output files</text>
+  <rect class="qbd-flow-card" x="502" y="134" width="164" height="40" rx="6"/><text class="qbd-flow-m" x="584" y="159" text-anchor="middle">Database</text>
+  <rect class="qbd-flow-card" x="502" y="184" width="164" height="40" rx="6"/><text class="qbd-flow-m" x="584" y="209" text-anchor="middle">API</text>
+  <rect class="qbd-flow-card" x="502" y="234" width="164" height="40" rx="6"/><text class="qbd-flow-m" x="584" y="259" text-anchor="middle">Web app</text>
+
+  <path class="qbd-flow-line" d="M 684 150 L 736 150"/><path class="qbd-flow-head" d="M 746 150 L 735 144 L 735 156 Z"/>
+
+  <rect class="qbd-flow-panel" x="748" y="10" width="242" height="280" rx="10"/>
+  <text class="qbd-flow-n" x="766" y="40">3</text><text class="qbd-flow-t" x="784" y="41">Review</text>
+  <text class="qbd-flow-m" x="766" y="66">Each commit, next to</text>
+  <text class="qbd-flow-m" x="766" y="85">its reference</text>
+  <rect class="qbd-flow-new" x="766" y="102" width="98" height="84" rx="6"/><text class="qbd-flow-newt" x="815" y="149" text-anchor="middle">new</text>
+  <rect class="qbd-flow-ref" x="874" y="102" width="98" height="84" rx="6"/><text class="qbd-flow-reft" x="923" y="149" text-anchor="middle">reference</text>
+  <text class="qbd-flow-m" x="766" y="218">By people in the web app,</text>
+  <text class="qbd-flow-m" x="766" y="238">and by CI, scripts and</text>
+  <text class="qbd-flow-m" x="766" y="258">coding agents over the API</text>
+</svg>

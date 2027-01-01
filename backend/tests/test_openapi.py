@@ -26,6 +26,24 @@ def source_routes():
   return routes
 
 
+def test_no_key_is_written_twice():
+  """PyYAML keeps the last one without a word, and hides the other's parameters. Other parsers refuse the document"""
+  twice = []
+
+  def visit(node):
+    if isinstance(node, yaml.MappingNode):
+      keys = [key.value for key, _ in node.value]
+      twice.extend(f"{key.value}, line {key.start_mark.line + 1}" for i, (key, _) in enumerate(node.value) if key.value in keys[:i])
+      for _, value in node.value:
+        visit(value)
+    elif isinstance(node, yaml.SequenceNode):
+      for value in node.value:
+        visit(value)
+
+  visit(yaml.compose((BACKEND / 'openapi.yaml').read_text(encoding='utf-8')))
+  assert not twice, f"Written twice in backend/openapi.yaml: {twice}"
+
+
 def test_the_document_is_valid_openapi():
   validator = pytest.importorskip('openapi_spec_validator')
   validator.validate(load())

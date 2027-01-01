@@ -46,8 +46,76 @@ blockquote {
 }
 
 
-a {
+/* Text links stand out by their weight too. Not those of the menus: when everything is bold, nothing is */
+.markdown a,
+article footer a {
   font-weight: 600;
+}
+
+/* Titles: a step between each level, and a page's first screen for its content rather than its title */
+.markdown {
+  --ifm-h1-vertical-rhythm-bottom: 0.9;
+}
+.markdown > h1:first-child,
+.markdown header > h1:first-child {
+  --ifm-h1-font-size: 2.3rem;
+}
+.markdown > h2 {
+  --ifm-h2-font-size: 1.6rem;
+}
+.markdown > h3 {
+  --ifm-h3-font-size: 1.25rem;
+}
+.markdown > h4 {
+  --ifm-h4-font-size: 1.05rem;
+}
+
+/* The sidebar: groups, then their pages */
+.theme-doc-sidebar-menu {
+  font-size: 0.92rem;
+}
+.theme-doc-sidebar-item-category-level-1 > .menu__list-item-collapsible > .menu__link {
+  font-weight: 600;
+  color: var(--ifm-font-color-base);
+}
+.theme-doc-sidebar-menu .menu__link--active:not(.menu__link--sublist) {
+  font-weight: 600;
+}
+/* Pages about features that may change: `sidebar_class_name: sidebar-experimental` in their front matter */
+.sidebar-experimental > .menu__link::after,
+.sidebar-experimental > .menu__list-item-collapsible > .menu__link::after {
+  content: 'Experimental';
+  flex: none;
+  align-self: center;
+  margin-left: 0.5rem;
+  padding: 0 0.4rem;
+  border: 1px solid var(--ifm-color-warning-dark);
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--ifm-color-warning-darkest);
+  background: none;
+  transform: none;
+  min-width: 0;
+  width: auto;
+  height: auto;
+}
+html[data-theme='dark'] .sidebar-experimental .menu__link::after {
+  color: var(--ifm-color-warning-light);
+}
+
+/* A title that is code (a key, a command) is a title first */
+.markdown :is(h1, h2, h3, h4) > code,
+.table-of-contents code {
+  padding: 0;
+  border: none;
+  background: none;
+}
+
+/* Columns of text read from the left */
+.markdown th {
+  text-align: left;
 }
 .admonition-content a {
   text-decoration: underline;

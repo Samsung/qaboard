@@ -1,9 +1,12 @@
 // llms.txt (https://llmstxt.org): the docs pages, one section per sidebar (audience), each with its frontmatter
 // `description`, for coding agents and other LLM tools that read the docs. Written to <baseUrl>llms.txt at build time,
 // from the docs plugin's own data, so it can't drift: a new page with a `description` is in it.
+// Each page is also written as Markdown, next to it (docs/inputs/ => docs/inputs.md): what llms.txt links to, and what the
+// pages' "Copy page" copies (src/components/PageActions).
 // Only for the public site (docusaurus.config.ts): the web app's docs build doesn't add it.
 const fs = require('fs');
 const path = require('path');
+const {toMarkdown} = require('./markdown');
 
 // The doc ids of a sidebar, in order: docs, and categories' own pages. Links to other sidebars are skipped.
 function sidebarDocIds(items) {
@@ -28,7 +31,9 @@ module.exports = function llmsTxtPlugin(context, options) {
   const {title, summary, details = [], sections, optional = []} = options;
   // The URLs the site serves and its canonical links use (siteConfig.trailingSlash)
   const absoluteUrl = permalink => siteConfig.url + (siteConfig.trailingSlash && !permalink.endsWith('/') ? `${permalink}/` : permalink);
+  const markdownUrl = permalink => `${siteConfig.url}${permalink.replace(/\/$/, '')}.md`;
   let text = null;
+  let pages = [];
 
   return {
     name: 'qaboard-llms-txt',
@@ -38,8 +43,9 @@ module.exports = function llmsTxtPlugin(context, options) {
       if (!version)
         throw new Error('[qaboard-llms-txt] no docs found');
       const docs = new Map(version.docs.filter(doc => !doc.unlisted && !doc.draft).map(doc => [doc.id, doc]));
+      pages = [...docs.values()];
       const listed = new Set();
-      const item = doc => `- [${oneLine(doc.title)}](${absoluteUrl(doc.permalink)})${doc.description ? `: ${oneLine(doc.description)}` : ''}`;
+      const item = doc => `- [${oneLine(doc.title)}](${markdownUrl(doc.permalink)})${doc.description ? `: ${oneLine(doc.description)}` : ''}`;
 
       const lines = [`# ${title}`, '', `> ${oneLine(summary)}`, ''];
       for (const paragraph of details)
@@ -68,8 +74,20 @@ module.exports = function llmsTxtPlugin(context, options) {
       text = lines.join('\n') + '\n';
     },
     async postBuild() {
-      if (text)
-        fs.writeFileSync(path.join(outDir, 'llms.txt'), text);
+      if (!text)
+        return;
+      fs.writeFileSync(path.join(outDir, 'llms.txt'), text);
+      await Promise.all(pages.map(async ({permalink, description}) => {
+        const route = decodeURIComponent(permalink.slice(siteConfig.baseUrl.length)).replace(/\/$/, '');
+        const html = await fs.promises.readFile(path.join(outDir, route, 'index.html'), 'utf8');
+        const url = absoluteUrl(permalink);
+        const markdown = await toMarkdown(html, url);
+        if (!markdown)
+          throw new Error(`[qaboard-llms-txt] no content found in ${route}/index.html: did the theme's markup change?`);
+        // under the title: what the page is about, and its address
+        const about = `${description ? `> ${oneLine(description)}\n>\n` : ''}> ${url}\n`;
+        await fs.promises.writeFile(path.join(outDir, `${route}.md`), markdown.replace(/^(# .*\n)?\n?/, (_, h1 = '') => `${h1}${h1 && '\n'}${about}\n`));
+      }));
     },
   };
 };

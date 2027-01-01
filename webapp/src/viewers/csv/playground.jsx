@@ -1,5 +1,6 @@
 // The CSV viewer's table alone, with a generated list of detections: npm start, then open /csv-viewer.html
 // ?rows=1000000 for a bigger one, ?single without a reference, ?all to show the rows that are the same, ?dark for the dark theme.
+// ?new=<url>&ref=<url> for your own files (e.g. files in webapp/public/).
 // It says how long reading and comparing took.
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -32,7 +33,8 @@ const Playground = () => {
   const [state, setState] = useState(null);
   useEffect(() => {
     const make = async () => {
-      const texts = [detections(false), ...(params.has('single') ? [] : [detections(true)])];
+      const own = ['new', 'ref'].filter(side => params.has(side)).map(side => fetch(params.get(side)).then(r => r.text()));
+      const texts = own.length ? await Promise.all(own) : [detections(false), ...(params.has('single') ? [] : [detections(true)])];
       const start = performance.now();
       const [table, ref] = await Promise.all(texts.map(text => read_table(text)));
       const read = performance.now();

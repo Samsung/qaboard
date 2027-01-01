@@ -26,10 +26,13 @@ browser.
 </Cards>
 
 ## I want to try QA-Board {/* #try-it */}
-Start a server on your computer with demo projects, then save the results of an example project to it. It takes a
+Open the viewers in your browser: nothing to install. Then start a server on your computer with demo projects, then save the results of an example project to it. It takes a
 few commands, with Docker Compose or a kind cluster.
 
 <Cards>
+  <Card title="Try the viewers" to="/docs/get-started/playground" eyebrow="In your browser">
+    Images, flame graphs, test reports, benchmarks, LLM conversations: with sample data, or your files.
+  </Card>
   <Card title="Quickstart" to="/docs/get-started/quickstart" eyebrow="A few commands">
     A server on your computer, an example project, and its results in the web app.
   </Card>
@@ -65,7 +68,7 @@ benchmark files? See [Log from your code](/docs/log-from-code) and [Upload resul
 
 ## I run the server for my team {/* #run-a-server */}
 Set up QA-Board on your machines with Docker Compose or Kubernetes, then add single sign-on, project roles, backups
-and monitoring when you need them. Read the **[Admin](/docs/deploy)** section.
+and monitoring when you need them. Read the **[Admin](/docs/backend-admin/overview)** section.
 
 <Cards>
   <Card title="Set up a server" to="/docs/deploy" eyebrow="Admin">
@@ -75,6 +78,11 @@ and monitoring when you need them. Read the **[Admin](/docs/deploy)** section.
     The Helm chart: a quickstart on your laptop, then a real cluster.
   </Card>
 </Cards>
+
+## I need an exact name {/* #reference */}
+The **[Reference](/docs/reference/overview)** lists every key of [qaboard.yaml](/docs/reference/qaboard-yaml), every option
+of the [`qa` commands](/docs/reference/qa-cli) and every endpoint of the [HTTP API](/docs/reference/api/overview), generated from
+the code.
 
 The words used across the docs (batch, run, configuration, reference, milestone) are explained in
 [Key concepts](/docs/get-started/concepts).

@@ -51,7 +51,7 @@ JOBS: Dict[str, List[str]] = {
     "**",
     "!webapp/**", "webapp/src/api/schema.d.ts",
     "!charts/**", "charts/qaboard/values.yaml", "charts/qaboard/files/**",
-    "!website/**", "website/docs/**", "website/release-notes/**", "website/media.json",
+    "!website/**", "website/docs/**", "website/reference/**", "website/release-notes/**", "website/media.json",
     "!.github/**", ".github/scripts/check_migrations.py", ".github/scripts/shuffled_tests.py",
     ".github/scripts/validate_chart.py",
   ],

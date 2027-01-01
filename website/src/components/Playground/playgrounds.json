@@ -1,0 +1,80 @@
+[
+  {
+    "id": "images", "page": "image-viewer", "query": "only", "height": 400, "title": "Images",
+    "what": "A test chart and its reference: a red patch and the text's edges differ.",
+    "tryThis": "Pick Difference, then zoom with the mouse wheel: both images follow."
+  },
+  {
+    "id": "videos", "page": "video-viewer", "query": "", "height": 430, "title": "Videos",
+    "what": "Two encodes of a test pattern: a box moves in only one of them.",
+    "tryThis": "Click Differences, then jump to the frame that differs the most."
+  },
+  {
+    "id": "plots", "page": "plotly-viewer", "query": "only=one+curve", "height": 480, "title": "Plots",
+    "what": "A training's loss over the reference's.",
+    "tryThis": "Switch between Overlay and Side by side, and hover a curve to read both values."
+  },
+  {
+    "id": "flame-graphs", "page": "flame-graph-viewer", "query": "", "height": 640, "title": "Flame graphs",
+    "what": "A server's CPU profile: red frames take more time than the reference's, blue ones less.",
+    "tryThis": "Click a frame to zoom into it, or a function of the table to find it in the graph.",
+    "files": {"accept": "", "formats": "a folded stacks, pprof, speedscope or .cpuprofile file"}
+  },
+  {
+    "id": "test-reports", "page": "junit-viewer", "query": "", "height": 640, "title": "Test reports",
+    "what": "3,000 tests against the reference's report: new failures first, then what is flaky, fixed or slower.",
+    "tryThis": "Click new failures to only see them, then a test to read its error.",
+    "files": {"accept": ".xml", "formats": "a JUnit XML report"}
+  },
+  {
+    "id": "benchmarks", "page": "benchmark-viewer", "query": "", "height": 640, "title": "Benchmarks",
+    "what": "400 benchmarks: 18 changed beyond their noise, the others are within it.",
+    "tryThis": "Turn on Only changed, and hover a row's bar.",
+    "files": {"accept": ".json,.txt", "formats": "results of pytest-benchmark, Google Benchmark, hyperfine..."}
+  },
+  {
+    "id": "tables", "page": "csv-viewer", "query": "", "height": 600, "title": "Tables",
+    "what": "An object detector's boxes, matched row by row with the reference's: changed, added and removed.",
+    "tryThis": "Sort by score, or filter the class column.",
+    "files": {"accept": ".csv,.tsv", "formats": "a CSV or TSV file"}
+  },
+  {
+    "id": "transcripts", "page": "transcript-viewer", "query": "", "height": 680, "title": "LLM conversations",
+    "what": "An assistant reboots a robot without asking. The reference asked first.",
+    "tryThis": "Click First difference to see where the two conversations part.",
+    "files": {"accept": ".json", "formats": "an Inspect log or promptfoo results, as JSON"}
+  },
+  {
+    "id": "events", "page": "events-viewer", "query": "", "height": 320, "title": "Events",
+    "what": "A robot's mission: the collision is new, and the lidar's timeout is gone.",
+    "tryThis": "Turn on Warnings.",
+    "files": {"accept": ".jsonl,.json", "formats": "an events.jsonl file"}
+  },
+  {
+    "id": "binary", "page": "binary-viewer", "query": "", "height": 680, "title": "Binary files",
+    "what": "A raw frame without a header: the viewer guesses 16-bit values, 640 pixels wide.",
+    "tryThis": "Open Bytes, Numbers or Map, or pick another file at the top.",
+    "files": {"accept": "", "formats": "any file"}
+  },
+  {
+    "id": "audio", "page": "audio-viewer", "query": "", "height": 460, "title": "Audio",
+    "what": "A chirp and a louder, clipped reference. Match loudness makes them fair to compare by ear.",
+    "tryThis": "Play, press B to switch to the reference, then show the Spectrogram.",
+    "files": {"accept": "audio/*", "formats": "a sound your browser plays"}
+  },
+  {
+    "id": "metrics", "page": "metrics-table", "query": "view=diff&sticky=0&runs=40&metrics=6", "height": 640, "title": "Metrics diff",
+    "what": "40 runs against the reference's: green got better, red got worse, darker when it changed more.",
+    "tryThis": "Turn on Only runs that changed, and click a metric's name to sort."
+  },
+  {
+    "id": "trends", "page": "trends", "query": "only=report", "height": 680, "title": "Trends",
+    "what": "60 commits of a branch: its tests, the failing ones, and its benchmarks.",
+    "tryThis": "Hover a commit's bar, or click a failing test to see since when."
+  },
+  {
+    "id": "tuning", "page": "parallel-coordinates", "query": "", "height": 660, "title": "Tuning analysis",
+    "what": "300 iterations of an automated tuning, a line each, from its parameters to its metrics.",
+    "tryThis": "Drag along an axis to only keep the best runs, and see which parameters they share."
+  }
+]

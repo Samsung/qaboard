@@ -1,0 +1,19 @@
+---
+id: batches-yaml
+title: Batch files
+sidebar_label: Batch files
+description: "Every key of a batch file: inputs, configurations, database, matrix, aliases, pipelines, and the options of each runner."
+---
+A batch file, like *qa/batches.yaml*, names the lists of inputs and configurations that `qa batch <name>` runs. This page
+lists every key. To write your first ones, read [Batches of inputs](/docs/batches-running-on-multiple-inputs).
+
+<details>
+<summary>A complete example: the camera ISP demo project</summary>
+
+<RepoFile path="examples/image-quality/qa/batches.yaml" />
+
+</details>
+
+Each top-level key is a batch, by its name. The others are defaults for the whole file.
+
+<SchemaReference file="batches.schema.json" />

@@ -1,0 +1,43 @@
+---
+id: overview
+title: Running a QA-Board server
+sidebar_label: Overview
+description: "Where to start when you run a QA-Board server: install it, connect your git host, sign-in and storage, let people start batches, then keep it backed up, upgraded and monitored."
+---
+For the people who install QA-Board and keep it running. To only try it on your computer, the
+[quickstart](/docs/get-started/quickstart) needs none of these pages.
+
+## Set up a server {/* #set-up */}
+<Cards>
+  <Card title="One Linux host" to="/docs/deploy" eyebrow="Docker Compose">
+    From an empty folder to your team's first results. Start here unless you already run Kubernetes.
+  </Card>
+  <Card title="Kubernetes" to="/docs/backend-admin/kubernetes" eyebrow="Helm chart">
+    On your laptop first, then on a cluster with its storage, database and ingress.
+  </Card>
+</Cards>
+
+Then, before you invite people:
+
+1. **Connect your git host**, so that commits get their messages, authors and branches: [Git hosts](/docs/backend-admin/git-hosts).
+2. **Choose how people sign in**, and who gets an account: [Sign-in and SSO](/docs/backend-admin/sign-in).
+3. **Check that the server accepts results**, and choose where their files go:
+   [Accepting results over HTTP](/docs/backend-admin/uploads).
+4. **Back up the database and the encryption key**: [Upgrades and rollbacks](/docs/backend-admin/deployment),
+   [the encryption key](/docs/backend-admin/settings#secrets-and-the-encryption-key).
+5. **Read the security review** if people you don't know can reach the server: [Security review](/docs/backend-admin/security).
+
+## Find the page for your task {/* #tasks */}
+| You want to... | Page |
+|---|---|
+| Change a setting, or find where its value comes from | [Settings](/docs/backend-admin/settings) |
+| Decide who sees a project, and who can change it | [Project access](/docs/backend-admin/project-access) |
+| Make someone an admin, create a token or a service account | [User management](/docs/backend-admin/user-management) |
+| Let people start batches from the web app | [Batches from the web app](/docs/backend-admin/runners), or [agents](/docs/backend-admin/agents) when the server doesn't reach your compute |
+| Turn off what the server does on people's behalf | [Server actions](/docs/backend-admin/server-actions) |
+| Free disk space, or limit what projects store | [Cleaning the storage](/docs/backend-admin/storage), [storage quotas](/docs/backend-admin/storage-quotas) |
+| Know who deleted or changed something | [Audit log](/docs/backend-admin/audit-log) |
+| Upgrade, or go back to the previous version | [Upgrades and rollbacks](/docs/backend-admin/deployment) |
+| Get alerts when something breaks | [Monitoring](/docs/backend-admin/monitoring), [notifications](/docs/backend-admin/notifications) |
+| Fix a server that doesn't answer | [Troubleshooting](/docs/backend-admin/troubleshooting) |
+| Ask for help | [Getting help](/docs/backend-admin/support) |

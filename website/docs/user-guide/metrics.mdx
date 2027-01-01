@@ -100,6 +100,8 @@ One row per run, and for each metric `new − ref`, then the change in percent. 
 nothing: you see what it changed from instead, e.g. `1.5 (from 0.02)`. Under each metric's name, a bar counts the runs that
 got better and worse. Click a row to [see the run's outputs](#run-pane).
 
+<Playground id="metrics" />
+
 - **"could be chance"** under *4 better, 3 worse* means that coin tosses would often split as unevenly: don't conclude from the counts
   alone. It's an exact two-sided sign test on the runs that changed, shown when chance would do it 5% of the time or more. It only
   counts runs, not by how much they changed, so look at the largest changes too. When fewer than 6 runs changed, it says nothing:

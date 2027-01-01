@@ -1,0 +1,17 @@
+---
+id: overview
+title: HTTP API endpoints
+sidebar_label: All endpoints
+description: "Every endpoint of QA-Board's HTTP API on one page, by subject: results, batches, milestones, annotations, projects, administration."
+---
+Every endpoint, by subject. To authenticate and make your first request, read the [HTTP API guide](/docs/http-api). To try
+requests on your own data, open `<your-qaboard>/api/v1/docs`: your server serves this reference too, for its own version.
+
+The requests of these pages read two variables:
+
+```bash
+export QABOARD_URL=https://qaboard.example.com
+export QABOARD_TOKEN=$(qa auth token)
+```
+
+<ApiIndex />

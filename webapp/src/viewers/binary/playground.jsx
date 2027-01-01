@@ -68,7 +68,7 @@ const Page = ({ start }) => {
 };
 
 const name = params.get('case') ?? 'image';
-const start = params.has('new') ? { path: params.get('new'), first: await fetched(params.get('new')), second: params.has('ref') ? await fetched(params.get('ref')) : null }
+const start = params.has('new') ? { path: params.get('name') ?? params.get('new'), first: await fetched(params.get('new')), second: params.has('ref') ? await fetched(params.get('ref')) : null }
   : name === 'huge' ? { path: 'recording.bin', first: huge(true), second: huge(false) }
   : { path: CASES[name][0], first: bytes_source(CASES[name][1]()), second: params.has('alone') ? null : bytes_source(CASES[name][2]()) };
 createRoot(document.getElementById('root')).render(<StrictMode><Page start={start}/></StrictMode>);

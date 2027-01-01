@@ -1,0 +1,18 @@
+---
+id: qaboard-yaml
+title: qaboard.yaml
+sidebar_label: qaboard.yaml
+description: "Every key of qaboard.yaml, with its type and default: project, inputs, outputs, artifacts, storage, runners, gate, integrations."
+---
+*qaboard.yaml*, at the root of your repository, tells `qa` how to run your code and QA-Board how to show the results.
+`qa init` writes one. This page lists every key, from the schema that `qa` and editors use. A subproject's
+*qaboard.yaml* is merged on top of its parents' ([monorepos](/docs/monorepo-subprojects)).
+
+<details>
+<summary>A complete example: the camera ISP demo project</summary>
+
+<RepoFile path="examples/image-quality/qaboard.yaml" />
+
+</details>
+
+<SchemaReference file="qaboard.schema.json" first="project,inputs,outputs,runners,artifacts,storage,pipelines,gate" />

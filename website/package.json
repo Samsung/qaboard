@@ -25,7 +25,12 @@
     "js-yaml": "^4.1.0",
     "prism-react-renderer": "^2.4.1",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "rehype-parse": "^9",
+    "rehype-remark": "^10",
+    "remark-gfm": "^4",
+    "remark-stringify": "^11",
+    "unified": "^11"
   },
   "devDependencies": {
     "@docusaurus/module-type-aliases": "3.10.2",

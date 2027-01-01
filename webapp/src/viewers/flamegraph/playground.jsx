@@ -22,8 +22,8 @@ const get = url => fetch(url).then(r => r.ok ? r.arrayBuffer() : Promise.reject(
 let text_new, text_ref;
 let path = 'cpu.folded';
 if (params.has('new')) {
-  path = params.get('new');
-  [text_new, text_ref] = await Promise.all([get(path), params.has('ref') ? get(params.get('ref')) : undefined]);
+  path = params.get('name') ?? params.get('new');
+  [text_new, text_ref] = await Promise.all([get(params.get('new')), params.has('ref') ? get(params.get('ref')) : undefined]);
 } else {
   const t0 = performance.now();
   text_new = generateFolded({ stacks });

@@ -11,6 +11,7 @@
 !docs-media/shots.yaml
 !docs-media/standins/
 !qaboard/schemas/
+!backend/backend/openapi.yaml
 website/node_modules/
 website/build/
 website/.docusaurus/

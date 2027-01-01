@@ -9,7 +9,7 @@
 import { test } from '@playwright/test';
 import { shot, type Locator, type Page } from './lib';
 import { demo } from './lib/demo';
-import { ADMIN, apiAs, removeMembers, setMembers } from './demoState';
+import { ADMIN, apiAs, removeMembers, setMembers, setQuota } from './demoState';
 
 const ISP = 'kitefin/camera-isp';
 // where the demo's results are, as the server sees them (docs-media/compose.demo.yml)
@@ -124,4 +124,43 @@ shot('storage/folders', {
     await ui.settle();
   },
   target: page => [page.getByRole('tablist'), rows(page).last()],
+});
+
+// The demo has no quotas: limits for the shot, in round numbers, removed afterwards
+test.describe('quotas', () => {
+  const GB = 1_000_000_000;
+  const LIMITS = [
+    { subject: 'member', scope: ISP, user_name: 'ines', limit: 0.25 * GB },
+    { subject: 'user', scope: '', user_name: 'ines', limit: 1 * GB },
+    { subject: 'project', scope: ISP, user_name: '', limit: 5 * GB },
+  ];
+  const set = async (remove: boolean) => {
+    const admin = await apiAs(demo(), ADMIN);
+    try {
+      for (const { limit, ...subject } of LIMITS)
+        await setQuota(admin, { ...subject, place: 'server' }, remove ? null : limit);
+    } finally {
+      await admin.dispose();
+    }
+  };
+  test.beforeAll(() => set(false));
+  test.afterAll(() => set(true));
+
+  shot('storage/quotas', {
+    project: null,
+    login: 'ines',
+    url: d => `${d.baseUrl}/storage/quotas`,
+    alt: 'Storage usage, the Quotas tab, as Ines: a bar for each limit, what is used of it. All her '
+      + 'runs together, then in kitefin/camera-isp, hers, the closest to full, and everyone\'s.',
+    caption: 'Each limit that applies to you, and how much of it is used.',
+    viewport: VIEWPORT,
+    mask: updated,
+    actions: async ui => {
+      await ui.page.getByRole('tab', { name: 'Quotas' }).waitFor();
+      await ui.page.getByText('kitefin/camera-isp').first().waitFor();
+      await ui.cursor.moveTo({ x: 1180, y: 1080 });
+      await ui.settle();
+    },
+    target: page => page.getByRole('tabpanel', { name: 'Quotas' }),
+  });
 });

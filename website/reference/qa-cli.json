@@ -1,0 +1,1876 @@
+{
+ "name": "qa",
+ "help": "Run your code on inputs, and see the results in QA-Board.\n\n\b\nExamples:\n  qa run --input images/a.jpg       # one run\n  qa batch my-batch                 # the inputs of a batch, from batches.yaml\n  qa --offline batch my-batch       # results stay in output/, not sent to QA-Board\n  qa runs <commit page url>         # where a commit's results are\n  qa doctor                         # check your setup\n\nDocs: https://samsung.github.io/qaboard/docs/",
+ "options": [
+  {
+   "names": [
+    "--version"
+   ],
+   "help": "Print qa's version (qa version --json for more)."
+  },
+  {
+   "names": [
+    "--platform"
+   ],
+   "type": "text",
+   "help": "The platform the runs are for, e.g. linux or windows. Default: this computer's.",
+   "default": "linux"
+  },
+  {
+   "names": [
+    "--configuration",
+    "--config",
+    "-c"
+   ],
+   "type": "text",
+   "help": "A configuration given to run() (context.configs). Repeat it for several.",
+   "multiple": true
+  },
+  {
+   "names": [
+    "--label",
+    "-l"
+   ],
+   "type": "text",
+   "help": "A name for these results, e.g. a tuning experiment: QA-Board shows them as their own batch.",
+   "default": "default"
+  },
+  {
+   "names": [
+    "--tuning"
+   ],
+   "type": "text",
+   "help": "Parameters given to run() (context.params), as JSON, e.g. '{\"threshold\": 0.5}'.",
+   "multiple": true
+  },
+  {
+   "names": [
+    "--tuning-filepath"
+   ],
+   "type": "path",
+   "help": "A JSON file of parameters, like --tuning.",
+   "multiple": true
+  },
+  {
+   "names": [
+    "--annotations"
+   ],
+   "type": "text",
+   "help": "For `qa run`: its context.annotations, that `qa batch` gives the runs of a batch with `annotations`. JSON, or the path of a JSON file."
+  },
+  {
+   "names": [
+    "--dryrun"
+   ],
+   "help": "Only show what would be done."
+  },
+  {
+   "names": [
+    "--database"
+   ],
+   "type": "path",
+   "help": "The folder your inputs live in: input paths are relative to it. Default: inputs.database in qaboard.yaml."
+  },
+  {
+   "names": [
+    "--type"
+   ],
+   "type": "text",
+   "help": "The type of the inputs (inputs.types in qaboard.yaml)."
+  },
+  {
+   "names": [
+    "--offline"
+   ],
+   "help": "Never contact QA-Board: results stay in output/."
+  },
+  {
+   "names": [
+    "--verbose",
+    "-v"
+   ],
+   "help": "Say more: -v what qa does, what it sends to QA-Board and errors' tracebacks (like QA_VERBOSE=1), -vv debug logs (each request...), -vvv other libraries' logs too. Or $QA_LOG_LEVEL."
+  },
+  {
+   "names": [
+    "--log-file"
+   ],
+   "type": "file",
+   "help": "Also write debug logs to this file. Or $QA_LOG_FILE."
+  }
+ ],
+ "commands": [
+  {
+   "name": "qa agent",
+   "help": "Run the batches people start from QA-Board, and write their exports, on your machines.",
+   "commands": [
+    {
+     "name": "qa agent run",
+     "help": "Ask QA-Board for the batches people start in your projects, and run them here with `qa batch`.\n\nThe agent's token is a service account's, with the \"agent\" scope (a project's or a folder's Access page).\nIt runs code of your repositories with what this machine reaches: start it as an account, or in a container,\nthat only reaches what batches need. Docs: /docs/backend-admin/agents\n\nWith --export-to, it also writes the exports people send to this machine from the web app: copies of runs'\nfiles, in a new folder inside the folder you give. The web app offers it once the server's admins add \"agent\" to\nits Export destinations (storage.export_destinations).",
+     "options": [
+      {
+       "names": [
+        "--repos"
+       ],
+       "type": "text",
+       "help": "Repositories this agent runs code of, as host/path with wildcards: 'github.com/acme/*'. Repeat it for several. A project of another repository is refused. Needed to run batches.",
+       "multiple": true
+      },
+      {
+       "names": [
+        "--refs"
+       ],
+       "type": "text",
+       "help": "Branches whose commits it runs, with wildcards: main, 'release/*'. Repeat it. Default: the repository's default branch.",
+       "multiple": true
+      },
+      {
+       "names": [
+        "--all-branches"
+       ],
+       "help": "Run commits of any branch of the repositories. Anyone who can push a branch there then chooses what runs on this machine: only where that is already true (your CI's runners). Pull requests from forks are never fetched."
+      },
+      {
+       "names": [
+        "--projects"
+       ],
+       "type": "text",
+       "help": "QA-Board projects it runs batches of, with wildcards: 'acme/camera/*'. Repeat it. Default: every project its token covers. Its own list: the token's is set on the server.",
+       "multiple": true
+      },
+      {
+       "names": [
+        "--server-batches",
+        "--commit-batches-only"
+       ],
+       "help": "Also run the batches people keep in QA-Board, or send with a batch, besides those of the commit's own batch files. A batch chooses its runner, its options and where inputs are: with them, whoever may start batches in the project chooses what runs on this machine, not only who pushes to its branches. --commit-batches-only: the commit's files alone."
+      },
+      {
+       "names": [
+        "--artifacts"
+       ],
+       "type": "any | trusted | none",
+       "help": "The commit's saved artifacts (what its CI built: `qa save-artifacts`) are added to its working copy, except over files git tracks. trusted: only those sent by the project's CI (a service account) or an owner. none: never, the commit builds with agent.setup.",
+       "default": "any"
+      },
+      {
+       "names": [
+        "--clone-url"
+       ],
+       "type": "text",
+       "help": "How to clone a project's repository, when its qaboard.yaml has no project.url: 'git@github.com:{path}.git'. Still checked against --repos."
+      },
+      {
+       "names": [
+        "--workdir"
+       ],
+       "type": "directory",
+       "help": "Where it keeps its clones, the batches' working copies and their logs. Default: ~/.cache/qaboard/agent."
+      },
+      {
+       "names": [
+        "--token-file"
+       ],
+       "type": "file",
+       "help": "A file with the agent's token. Default: $QABOARD_AGENT_TOKEN."
+      },
+      {
+       "names": [
+        "--pass-env"
+       ],
+       "type": "text",
+       "help": "An environment variable of the agent that batches get too (e.g. a license server's address). Repeat it. They get PATH, HOME and the locale; not the agent's token.",
+       "multiple": true
+      },
+      {
+       "names": [
+        "--once"
+       ],
+       "help": "Run one batch and exit (0 if it succeeded), for agents started by a CI job."
+      },
+      {
+       "names": [
+        "--timeout"
+       ],
+       "type": "float",
+       "help": "With --once: exit after this many seconds without a batch to run.",
+       "default": "120"
+      },
+      {
+       "names": [
+        "--interval"
+       ],
+       "type": "float",
+       "help": "Seconds between two questions to the server.",
+       "default": "5"
+      },
+      {
+       "names": [
+        "--jobs"
+       ],
+       "type": "integer range",
+       "help": "How many batches it runs at the same time: a long one, like an automated tuning, doesn't keep the others waiting. They share this machine and this account.",
+       "default": "4"
+      },
+      {
+       "names": [
+        "--keep-builds"
+       ],
+       "type": "integer range",
+       "help": "How many commits' working copies it keeps: each is checked out and built once (agent.setup), and shared by the batches on that commit, with their runs' files.",
+       "default": "5"
+      },
+      {
+       "names": [
+        "--keep-days"
+       ],
+       "type": "float",
+       "help": "Days it keeps the logs and searches of batches that ended, in its work folder. 0: forever.",
+       "default": "30"
+      },
+      {
+       "names": [
+        "--databases"
+       ],
+       "type": "text",
+       "help": "Folders that runs to redo may read their inputs from, besides where the commit's qaboard.yaml says the project's inputs are: '/data/shared/*'. Repeat it.",
+       "multiple": true
+      },
+      {
+       "names": [
+        "--run-as-command"
+       ],
+       "type": "text",
+       "help": "Run each batch as who started it, with this command put before `qa batch`: 'sudo -n -E -u {user}'. {user} is their QA-Board user name, which must be an account here. The batch keeps its environment only if your command keeps it (sudo -E). Needs --run-as-users."
+      },
+      {
+       "names": [
+        "--run-as-users"
+       ],
+       "type": "text",
+       "help": "With --run-as-command: the users batches may run as, with wildcards ('*' for any but root). Repeat it. Batches of others are refused.",
+       "multiple": true
+      },
+      {
+       "names": [
+        "--export-to"
+       ],
+       "type": "text",
+       "help": "Also write the exports people send to this machine, from the web app's export dialog, in a new folder inside FOLDER: 'results=/data/qaboard-exports'. People see NAME. Repeat it for several. Without --repos, the agent only writes exports. The server's admins must offer team machines: 'agent' in Export destinations (Admin → Settings → Storage).",
+       "multiple": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "qa annotations",
+   "help": "The regions people and tools marked on inputs, in QA-Board.",
+   "commands": [
+    {
+     "name": "qa annotations import",
+     "help": "Save the boxes of a COCO file in a set of annotations, made if there's none: `qa annotations import labels/road-users labels.json --images /mnt/data/street`.\nRun it again when the file changes: boxes are added, updated and deleted to follow it, except what people changed in QA-Board. For\nother formats: qaboard.annotations.save().",
+     "arguments": [
+      {
+       "names": [
+        "SET"
+       ],
+       "type": "text",
+       "required": true
+      },
+      {
+       "names": [
+        "FILE"
+       ],
+       "type": "file",
+       "required": true
+      }
+     ],
+     "options": [
+      {
+       "names": [
+        "--images"
+       ],
+       "type": "text",
+       "help": "The folder of the file's images, from the current folder. Default: the file's own folder."
+      },
+      {
+       "names": [
+        "--allow-missing"
+       ],
+       "help": "Also when the images aren't on this machine: only the server has them."
+      },
+      {
+       "names": [
+        "--project"
+       ],
+       "type": "text",
+       "help": "Default: the project of the current qaboard.yaml."
+      },
+      {
+       "names": [
+        "--visibility"
+       ],
+       "type": "everyone | project | personal",
+       "help": "Who sees the set, when it's made. Default: everyone."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "qa api",
+   "help": "Call QA-Board's HTTP API with your sign-in, and print its answer. PATH is under /api/v1/.\n\nFields go in the query string of GET and DELETE requests, else in a JSON body. Exits with 1 when the server\nanswers an error (the answer is still printed on stdout).\n\n\b\nExamples:\n  qa api --list admin                       # the admin endpoints\n  qa api --describe /project/storage        # one endpoint: its parameters, body and answers\n  qa api admin/settings                     # every server setting, with its value and where it comes from\n  qa api admin/settings -F tokens.cli_idle_expiry_days=90 -F 'auth.allowed_email_domains=[\"example.com\"]'\n  qa api project/storage -f project=team/isp\n  qa api -X DELETE admin/data-folders -f path=/mnt/datasets\n  qa api project/storage --input bucket.json\n\nThe admin endpoints need a token with the \"admin\" scope: `qa auth login --scope admin`\n(`qa api` uses it, other commands keep using your sign-in). Docs: https://samsung.github.io/qaboard/docs/http-api",
+   "arguments": [
+    {
+     "names": [
+      "[PATH]"
+     ],
+     "type": "text"
+    },
+    {
+     "names": [
+      "[WORDS]..."
+     ],
+     "type": "text",
+     "multiple": true
+    }
+   ],
+   "options": [
+    {
+     "names": [
+      "-X",
+      "--method"
+     ],
+     "type": "GET | POST | PUT | PATCH | DELETE",
+     "help": "The HTTP method. Default: GET, or POST with fields or --input."
+    },
+    {
+     "names": [
+      "-f",
+      "--field"
+     ],
+     "type": "text",
+     "help": "A field, as text. Repeat it.",
+     "multiple": true
+    },
+    {
+     "names": [
+      "-F",
+      "--typed-field"
+     ],
+     "type": "text",
+     "help": "A field as JSON: numbers, true, false, null, [lists], {objects}; @file for a file's content (- for stdin), else text.",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--input"
+     ],
+     "type": "filename",
+     "help": "The JSON body, from a file (- for stdin). Fields are added to it."
+    },
+    {
+     "names": [
+      "-H",
+      "--header"
+     ],
+     "type": "text",
+     "help": "An HTTP header. Repeat it.",
+     "multiple": true
+    },
+    {
+     "names": [
+      "-i",
+      "--include"
+     ],
+     "help": "Print the answer's status and headers, on stderr."
+    },
+    {
+     "names": [
+      "--compact"
+     ],
+     "help": "Print JSON answers on one line."
+    },
+    {
+     "names": [
+      "--list"
+     ],
+     "help": "List the endpoints whose method, path, summary or tag has all the words of PATH, e.g. `qa api --list admin bucket`."
+    },
+    {
+     "names": [
+      "--describe"
+     ],
+     "help": "Print the endpoints whose path is PATH, or that match its words: parameters, body and answers, as JSON."
+    },
+    {
+     "names": [
+      "--server"
+     ],
+     "type": "text",
+     "help": "The QA-Board server. Default: the one qa sends results to."
+    }
+   ]
+  },
+  {
+   "name": "qa auth",
+   "help": "Sign in to QA-Board, so that runs you send are signed as yours.\n\n\b\nExamples:\n  qa auth login\n  qa auth login --server https://qaboard.example.com\n  qa auth login --scope admin    # for `qa api` on the admin API, for a day\n  echo \"$TOKEN\" | qa auth login --with-token\n  qa auth status\n  curl -H \"Authorization: Bearer $(qa auth token)\" ...\n\nIn CI, set QABOARD_TOKEN instead.",
+   "commands": [
+    {
+     "name": "qa auth login",
+     "help": "Sign in with a browser (it can be on another computer), and save a token for the server: SERVER (like --server),\ne.g. `qa auth login https://qa.example`, else the server qa sends results to.",
+     "arguments": [
+      {
+       "names": [
+        "[SERVER]"
+       ],
+       "type": "text"
+      }
+     ],
+     "options": [
+      {
+       "names": [
+        "--server"
+       ],
+       "type": "text",
+       "help": "The QA-Board server, e.g. https://qa.example. By default, the server qa sends results to."
+      },
+      {
+       "names": [
+        "--with-token"
+       ],
+       "help": "Read a token from stdin instead of signing in with a browser, e.g. `echo \"$TOKEN\" | qa auth login --with-token`."
+      },
+      {
+       "names": [
+        "--no-browser"
+       ],
+       "help": "Don't try to open a browser, only print where to sign in."
+      },
+      {
+       "names": [
+        "--scope"
+       ],
+       "type": "admin",
+       "help": "Also ask for this scope. `admin`: the admin API, for `qa api` (admins approve it). Saved next to your sign-in, not instead of it, and it expires after a day (the server's tokens.cli_admin_lifetime_hours).",
+       "multiple": true
+      }
+     ]
+    },
+    {
+     "name": "qa auth logout",
+     "help": "Forget the token saved for the server, and revoke it if `qa auth login` created it.",
+     "options": [
+      {
+       "names": [
+        "--server"
+       ],
+       "type": "text",
+       "help": "The QA-Board server, e.g. https://qa.example. By default, the server qa sends results to."
+      },
+      {
+       "names": [
+        "--revoke"
+       ],
+       "help": "Also revoke a token you gave with --with-token. By default, qa only revokes the tokens `qa auth login` created."
+      },
+      {
+       "names": [
+        "--admin"
+       ],
+       "help": "Only forget (and revoke) the token of `qa auth login --scope admin`, keep your sign-in."
+      }
+     ]
+    },
+    {
+     "name": "qa auth status",
+     "help": "Show who you are signed in as, and the token qa uses. Exits with 1 if you are not signed in.",
+     "options": [
+      {
+       "names": [
+        "--server"
+       ],
+       "type": "text",
+       "help": "The QA-Board server, e.g. https://qa.example. By default, the server qa sends results to."
+      },
+      {
+       "names": [
+        "--json"
+       ],
+       "help": "Print as JSON: server, server_from, signed_in, token_from, user, token, error, reason, fix, other_logins, admin. Exits with 1 if you are not signed in."
+      }
+     ]
+    },
+    {
+     "name": "qa auth token",
+     "help": "Print the token qa uses for the server, for scripts.\n\nFor instance: curl -H \"Authorization: Bearer $(qa auth token)\" ...",
+     "options": [
+      {
+       "names": [
+        "--server"
+       ],
+       "type": "text",
+       "help": "The QA-Board server, e.g. https://qa.example. By default, the server qa sends results to."
+      },
+      {
+       "names": [
+        "--admin"
+       ],
+       "help": "The token `qa api` uses: of `qa auth login --scope admin`, if any."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "qa batch",
+   "help": "Run your code on the inputs of batches, with a runner (local, LSF, Celery, Kubernetes...).\n\n\b\nExamples:\n  qa batch my-batch                     # a batch of batches.yaml (inputs.batches in qaboard.yaml)\n  qa batch my-batch other-batch\n  qa batch my-batch --list              # the runs it would do, as JSON\n  qa batch my-batch --runner lsf --no-wait\n  qa --label tuning --tuning '{\"threshold\": 0.5}' batch my-batch\n  qa batch --commit main --label nightly my-batch   # QA-Board starts it, on a pushed commit\n\nExits with 1 if a run failed. Batches: https://samsung.github.io/qaboard/docs/batches-running-on-multiple-inputs",
+   "arguments": [
+    {
+     "names": [
+      "[BATCH_NAMES]..."
+     ],
+     "type": "text",
+     "multiple": true
+    }
+   ],
+   "options": [
+    {
+     "names": [
+      "--run-on"
+     ],
+     "type": "text",
+     "help": "With --commit, on a server that runs batches itself: have an agent of the project run it instead (`qa agent run`, e.g. on another site's cluster): any (agent), or one by name (agent:korea)."
+    },
+    {
+     "names": [
+      "--commit"
+     ],
+     "type": "text",
+     "help": "Have QA-Board start the batch on this pushed commit (id, branch, tag), as from its web app, from the commit's artifacts. Batches come from the commit's inputs.batches, then your shared and private batches in QA-Board, then the --batches-file you send (read last, they win). Needs --label. Prints the batch's page and returns."
+    },
+    {
+     "names": [
+      "--batch",
+      "-b"
+     ],
+     "type": "text",
+     "help": "A batch to run, like the BATCH_NAMES arguments. Repeat it for several.",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--batches-file"
+     ],
+     "type": "path",
+     "help": "A YAML file of batches (inputs, configurations, database). Repeat it for several. Default: inputs.batches in qaboard.yaml.",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--runs-file"
+     ],
+     "type": "path",
+     "help": "Instead of batches, a JSON file listing the runs to do, e.g. to redo runs: {\"runs\": [{\"input_path\", \"database\", \"type\", \"platform\", \"configurations\", \"extra_parameters\", \"job_options\"}]}. Runs are done with the runner and job options they list, unless you give a --runner."
+    },
+    {
+     "names": [
+      "--tuning-search"
+     ],
+     "type": "text",
+     "help": "The tuning parameters to explore, as JSON."
+    },
+    {
+     "names": [
+      "--tuning-search-file"
+     ],
+     "type": "path",
+     "help": "A JSON or YAML file of tuning parameters to explore, like --tuning-search."
+    },
+    {
+     "names": [
+      "--no-wait"
+     ],
+     "help": "Return once the runs are started, without waiting for them to end."
+    },
+    {
+     "names": [
+      "--list"
+     ],
+     "help": "Print as JSON details about each run we would do, with --action-on-existing: where the runs we would start would be saved, where those we would skip are (\"skipped\": true)."
+    },
+    {
+     "names": [
+      "--list-output-dirs"
+     ],
+     "help": "Only print where the results of each run are saved now (their latest attempt)."
+    },
+    {
+     "names": [
+      "--save-runs"
+     ],
+     "type": "path",
+     "help": "Once the runs are started (and done, without --no-wait), write to this JSON file the details of each, as --list prints them: where they were saved, and whether they were skipped. For scripts that read the results next."
+    },
+    {
+     "names": [
+      "--list-inputs"
+     ],
+     "help": "Print to stdout a JSON with a list of the inputs we would call qa run on."
+    },
+    {
+     "names": [
+      "--runner"
+     ],
+     "type": "text",
+     "help": "Where runs run: local, lsf, celery, dask, kubernetes, or a runner of your site package. Default: runners.default in qaboard.yaml, else the first runner under runners:, else local."
+    },
+    {
+     "names": [
+      "--local-concurrency"
+     ],
+     "type": "integer",
+     "help": "How many runs run at the same time (joblib's n_jobs): 1=one at a time (if not set), 2=2 at a time, -1=one per CPU, -2=all CPUs but one"
+    },
+    {
+     "names": [
+      "--local-timeout"
+     ],
+     "type": "integer",
+     "help": "Stop local runs after this many seconds. 0=no timeout"
+    },
+    {
+     "names": [
+      "--lsf-max-threads"
+     ],
+     "type": "integer",
+     "help": "How many threads each job may use. 0=no limit"
+    },
+    {
+     "names": [
+      "--lsf-max-memory"
+     ],
+     "type": "integer",
+     "help": "How much memory (MB) each job may use. 0=no limit"
+    },
+    {
+     "names": [
+      "--lsf-queue"
+     ],
+     "type": "text",
+     "help": "LSF queue (-q)"
+    },
+    {
+     "names": [
+      "--lsf-resources"
+     ],
+     "type": "text",
+     "help": "LSF resource requirements (-R)"
+    },
+    {
+     "names": [
+      "--lsf-priority"
+     ],
+     "type": "integer",
+     "help": "LSF priority (-sp)"
+    },
+    {
+     "names": [
+      "--lsf-options"
+     ],
+     "type": "text",
+     "help": "Other bsub options, as one string, e.g. '-W 24:00'. Added after the others."
+    },
+    {
+     "names": [
+      "--lsf-concurrency"
+     ],
+     "type": "integer",
+     "help": "How many LSF jobs of this batch run at the same time. 0=no limit"
+    },
+    {
+     "names": [
+      "--dask-concurrency"
+     ],
+     "type": "integer",
+     "help": "How many runs of this batch run at the same time on dask workers."
+    },
+    {
+     "names": [
+      "--action-on-existing"
+     ],
+     "type": "run | postprocess | sync | skip | assert-exists",
+     "help": "When there are already finished successful runs, whether to do run / postprocess (only) / sync (re-read metrics from output dir) / skip / assert-exists"
+    },
+    {
+     "names": [
+      "--action-on-pending"
+     ],
+     "type": "wait | sync | skip | run",
+     "help": "When there are already pending runs, whether to do wait (then run) / sync (use those runs' results) / skip (don't run) / run (run as usual, can cause races)"
+    },
+    {
+     "names": [
+      "--prefix-outputs-path"
+     ],
+     "type": "path",
+     "help": "Save the runs under this folder instead: $prefix/$output_path"
+    },
+    {
+     "names": [
+      "--list-batches"
+     ],
+     "help": "Print the batches and aliases of the batches files, one per line (with --json: {\"batches\": [{\"name\", \"kind\": batch|alias, \"file\"}]})."
+    },
+    {
+     "names": [
+      "--list-params"
+     ],
+     "help": "Print as JSON the parameters the project describes for the tuning form: the entrypoint's params(context), called once per configuration of the batch's tests. Nothing runs."
+    },
+    {
+     "names": [
+      "--json"
+     ],
+     "help": "Print a summary as JSON on stdout once the batch is done (or started, with --no-wait): its runs as --list describes them, the exit code, the batch's page... What the runs print goes to stderr. --list already prints JSON."
+    }
+   ],
+   "extra_arguments": true
+  },
+  {
+   "name": "qa check-bit-accuracy",
+   "help": "Check that the runs of this commit have the same files as the reference's, bit for bit.",
+   "options": [
+    {
+     "names": [
+      "--reference"
+     ],
+     "type": "text",
+     "help": "Branch, tag or commit used as reference. Default: project.reference_branch in qaboard.yaml, else the repository's default branch, else main."
+    },
+    {
+     "names": [
+      "--compare-with"
+     ],
+     "type": "merge-base | latest",
+     "help": "When the reference is a branch: the commit of it you started from (merge-base), or its latest commit. Default: bit_accuracy.compare_with in qaboard.yaml, else merge-base."
+    },
+    {
+     "names": [
+      "--batch",
+      "-b"
+     ],
+     "type": "text",
+     "help": "Only check bit-accuracy for those batches of inputs+configs+database.",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--batches-file"
+     ],
+     "type": "path",
+     "help": "YAML file listing batches of inputs+config+database selected from the database.",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--strict"
+     ],
+     "help": "By default only files existing in current/ref runs are checked. This files ensure we fail if some files exist in one run and not the other."
+    },
+    {
+     "names": [
+      "--reference-label"
+     ],
+     "type": "text",
+     "help": "Compare against another label on the same batch"
+    },
+    {
+     "names": [
+      "--reference-platform"
+     ],
+     "type": "text",
+     "help": "Compare against a difference platform."
+    },
+    {
+     "names": [
+      "--reference-match"
+     ],
+     "type": "exact | closest",
+     "help": "Compare with the reference's run with the same configurations, platform and tuning parameters, or with the closest one on the same input, like the web app.",
+     "default": "exact"
+    }
+   ]
+  },
+  {
+   "name": "qa check-bit-accuracy-manifest",
+   "help": "Check that the runs of this commit match the manifests saved next to their inputs, file by file.",
+   "options": [
+    {
+     "names": [
+      "--batch",
+      "-b"
+     ],
+     "type": "text",
+     "help": "Only check bit-accuracy for this batch of inputs+configs+database.",
+     "required": true,
+     "multiple": true
+    },
+    {
+     "names": [
+      "--batches-file"
+     ],
+     "type": "path",
+     "help": "YAML file listing batches of inputs+config+database selected from the database.",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--strict"
+     ],
+     "help": "By default only files existing in current/ref runs are checked. This files ensure we fail if some files exist in one run and not the other."
+    }
+   ]
+  },
+  {
+   "name": "qa collections",
+   "help": "Collections of inputs saved in QA-Board.",
+   "commands": [
+    {
+     "name": "qa collections show",
+     "help": "Print the inputs of a collection, one \"database<TAB>path\" per line, e.g. `qa collections show night/hard-cases@2`.\nRegions of inputs also have \"<TAB>labels, and their time, size and position\". REF: name (the latest version), name@3, name@latest, or project:name@3.",
+     "arguments": [
+      {
+       "names": [
+        "REF"
+       ],
+       "type": "text",
+       "required": true
+      }
+     ],
+     "options": [
+      {
+       "names": [
+        "--project"
+       ],
+       "type": "text",
+       "help": "The project to resolve the name from. Default: the project of the current qaboard.yaml."
+      },
+      {
+       "names": [
+        "--json"
+       ],
+       "help": "Print the collection as JSON: {id, ref, project, name, version, inputs: [{id, database, path}]}"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "qa completion",
+   "help": "Shell completion: complete qa's commands, options, batch names, --input paths, --platform...\n\n\b\nCompletion reads qaboard.yaml and the batches files, never QA-Board: it works offline.\nIt needs the shell to find `qa` (in your PATH).\n\n\b\nExamples:\n  qa completion install          # for your shell ($SHELL), then open a new shell\n  qa completion install zsh\n  qa completion bash > ~/.qa-completion.bash   # the script, to load it yourself",
+   "commands": [
+    {
+     "name": "qa completion bash",
+     "help": "Print the bash completion script, to load it yourself."
+    },
+    {
+     "name": "qa completion fish",
+     "help": "Print the fish completion script, to load it yourself."
+    },
+    {
+     "name": "qa completion install",
+     "help": "Install completion for your shell (bash, zsh, fish, powershell). Default: $SHELL's.\n\n\b\nIt writes the script in qa's configuration folder (fish: ~/.config/fish/completions/qa.fish),\nand loads it from ~/.bashrc, ~/.zshrc or your PowerShell $PROFILE, once. Doing it again updates the script.",
+     "arguments": [
+      {
+       "names": [
+        "[bash|zsh|fish|powershell]"
+       ],
+       "type": "bash | zsh | fish | powershell"
+      }
+     ],
+     "options": [
+      {
+       "names": [
+        "--json"
+       ],
+       "help": "Print what was installed as JSON: shell, script, startup_file, startup_file_changed."
+      }
+     ]
+    },
+    {
+     "name": "qa completion powershell",
+     "help": "Print the powershell completion script, to load it yourself."
+    },
+    {
+     "name": "qa completion zsh",
+     "help": "Print the zsh completion script, to load it yourself."
+    }
+   ]
+  },
+  {
+   "name": "qa doctor",
+   "help": "Check that you can run batches, and say how to fix what's wrong.\n\n\b\nIt checks, and says what to do about each problem:\n- qa and qaboard.yaml: version, configuration, entrypoint, batches, git\n- the QA-Board server: reachable, signed in, your role in the project\n- the storage: the results' folder is writable and the server sees it, the inputs are there\n- the runner: e.g. for LSF that bsub works and the queue exists, for Celery that workers answer\n\n\b\nIt checks what runs whose results show in QA-Board need, like `qa batch`.\nWith `qa --offline doctor`, only what local runs need. Exits with 1 if something must be fixed.\n\n\b\nExamples:\n  qa doctor\n  qa doctor --runner lsf --test-job",
+   "options": [
+    {
+     "names": [
+      "--runner"
+     ],
+     "type": "text",
+     "help": "The runner to check: local, lsf, celery, dask... By default, the one `qa batch` uses."
+    },
+    {
+     "names": [
+      "--test-job"
+     ],
+     "help": "Also start a small job with the runner, to check that it runs, where, as who, and what it can access. It can take a few minutes, e.g. waiting for a slot."
+    },
+    {
+     "names": [
+      "--json"
+     ],
+     "help": "Print the checks as JSON on stdout (ok, exit_code, errors, warnings, next_step, checks: section, name, status, message, fix); only the summary line goes to stderr."
+    }
+   ]
+  },
+  {
+   "name": "qa fetch-artifacts",
+   "help": "Download a commit's artifacts from QA-Board, once, and print their folder: cd \"$(qa fetch-artifacts --project P --commit C)\".\nThey are a copy, in $QABOARD_ARTIFACTS_CACHE. With --file, only some, in the cache of runs' files, or where they are\nwhen their storage is on this machine: read those, don't change them.",
+   "options": [
+    {
+     "names": [
+      "--project"
+     ],
+     "type": "text",
+     "help": "The project's id on QA-Board, like group/repo/subproject.",
+     "required": true
+    },
+    {
+     "names": [
+      "--commit"
+     ],
+     "type": "text",
+     "help": "A commit's id, a branch (its latest commit with artifacts) or a milestone (its label, or #12). Default: the reference branch."
+    },
+    {
+     "names": [
+      "--file"
+     ],
+     "type": "text",
+     "help": "Download only this artifact, a file or a folder, and print its path. Can be repeated.",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--root"
+     ],
+     "help": "Print the folder of the repository, not the project's."
+    }
+   ]
+  },
+  {
+   "name": "qa gate",
+   "help": "Fail when quality regresses vs a reference (experimental).\n\nExit codes: 0 pass, 1 fail, 2 undecidable. The rules are under `gate:` in qaboard.yaml.\n\n\b\nStart:\n  qa gate --init >> qaboard.yaml           # rules from your results\n  qa gate --explain                        # what they do, what's wrong with them\n  qa gate --backtest 20                    # which of the last commits they'd have failed\n\n\b\nCheck:\n  qa gate                                  # this commit's results vs the reference branch's\n  qa gate --label my-change --reference-label default   # your own runs vs the CI's\n  qa gate --wait --post-comment github     # in CI, once the batches ran\n  qa gate --format markdown >> report.md",
+   "options": [
+    {
+     "names": [
+      "--reference"
+     ],
+     "type": "text",
+     "help": "Compare with this branch, milestone (its name, or #<number> from its link) or commit. Default: gate.reference in qaboard.yaml, else project.reference_branch."
+    },
+    {
+     "names": [
+      "--label"
+     ],
+     "type": "text",
+     "help": "The label of the results, as `qa --label` sets it (repeat for several). Default: gate.labels, else the CI's (default).",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--reference-label"
+     ],
+     "type": "text",
+     "help": "The label of the reference's results, when it differs, e.g. `default` (the CI's)."
+    },
+    {
+     "names": [
+      "--commit"
+     ],
+     "type": "text",
+     "help": "Default: the current commit."
+    },
+    {
+     "names": [
+      "--init"
+     ],
+     "help": "Write a first `gate:` section from your results: qa gate --init >> qaboard.yaml"
+    },
+    {
+     "names": [
+      "--explain"
+     ],
+     "help": "Say what each rule does, and what's wrong with it. Works offline. Exits with 1 if there are errors."
+    },
+    {
+     "names": [
+      "--backtest"
+     ],
+     "type": "integer range",
+     "help": "Try the rules on the reference branch's last N commits, each against the one before, to choose limits."
+    },
+    {
+     "names": [
+      "--wait"
+     ],
+     "help": "While the verdict is undecidable (e.g. the reference is still running), check again until --timeout."
+    },
+    {
+     "names": [
+      "--timeout"
+     ],
+     "type": "float",
+     "help": "With --wait, give up after this many seconds.",
+     "default": "1800"
+    },
+    {
+     "names": [
+      "--interval"
+     ],
+     "type": "float",
+     "help": "With --wait, seconds between checks.",
+     "default": "30"
+    },
+    {
+     "names": [
+      "--post-status"
+     ],
+     "type": "github | gitlab",
+     "help": "Post a commit status that links to the Metrics diff."
+    },
+    {
+     "names": [
+      "--post-comment"
+     ],
+     "type": "github | gitlab",
+     "help": "Comment on the commit's open pull request (merge request), or update the comment posted before."
+    },
+    {
+     "names": [
+      "--allow-undecidable"
+     ],
+     "help": "Exit with 0 when it can't decide (no reference yet, server down...). The verdict still says undecidable."
+    },
+    {
+     "names": [
+      "--format"
+     ],
+     "type": "text | markdown | json",
+     "default": "text"
+    },
+    {
+     "names": [
+      "--json"
+     ],
+     "help": "Same as --format json."
+    },
+    {
+     "names": [
+      "--junit"
+     ],
+     "type": "file",
+     "help": "Also write a JUnit XML report, for your CI's tests page: a test per check."
+    },
+    {
+     "names": [
+      "--server"
+     ],
+     "type": "text",
+     "help": "The QA-Board URL, e.g. http://localhost:5151. Default: from QABOARD_URL or your site's settings."
+    }
+   ]
+  },
+  {
+   "name": "qa get",
+   "help": "Print the value of a variable, e.g. commit_id or output_dir. Mostly for debugging.",
+   "arguments": [
+    {
+     "names": [
+      "VARIABLE"
+     ],
+     "type": "text",
+     "required": true
+    }
+   ],
+   "options": [
+    {
+     "names": [
+      "-i",
+      "--input"
+     ],
+     "type": "path",
+     "help": "Path of the input/recording/test we should work on, relative to the database directory."
+    },
+    {
+     "names": [
+      "-o",
+      "--output"
+     ],
+     "type": "path",
+     "help": "Custom output directory path."
+    },
+    {
+     "names": [
+      "--json"
+     ],
+     "help": "Print the value as JSON, e.g. a string in quotes or a list (paths as strings)."
+    }
+   ]
+  },
+  {
+   "name": "qa init",
+   "help": "Start a project: write a sample qaboard.yaml, an entrypoint and batches.\n\n\b\nExamples:\n  qa init\n  qa --dryrun init      # show what it would write"
+  },
+  {
+   "name": "qa inputs",
+   "help": "Inputs in QA-Board, before any run uses them.",
+   "commands": [
+    {
+     "name": "qa inputs add",
+     "help": "Add to QA-Board the inputs `qa batch` would run on, without running: batch names, or paths (with globs) relative\nto the database, e.g. `qa inputs add night-captures` or `qa inputs add 'night/*.raw'`. The project's Inputs page\nlists them, and collections can have them. They get the metadata your entrypoint's metadata() returns, like when\nthey run: add them again to update it. With `qa --dryrun`, only prints them.",
+     "arguments": [
+      {
+       "names": [
+        "[BATCH_NAMES]..."
+       ],
+       "type": "text",
+       "multiple": true
+      }
+     ],
+     "options": [
+      {
+       "names": [
+        "--batch",
+        "-b"
+       ],
+       "type": "text",
+       "help": "A batch whose inputs to add, like `qa batch --batch`.",
+       "multiple": true
+      },
+      {
+       "names": [
+        "--batches-file"
+       ],
+       "type": "path",
+       "help": "YAML files listing batches. Default: qaboard.yaml's inputs.batches.",
+       "multiple": true
+      },
+      {
+       "names": [
+        "--project"
+       ],
+       "type": "text",
+       "help": "Default: the project of the current qaboard.yaml."
+      },
+      {
+       "names": [
+        "--no-metadata"
+       ],
+       "help": "Don't call your entrypoint's metadata(): faster when it's slow, and inputs in a bucket aren't downloaded for it."
+      }
+     ],
+     "extra_arguments": true
+    }
+   ]
+  },
+  {
+   "name": "qa mcp",
+   "help": "Serve QA-Board to coding agents and chat clients, over MCP (stdio). Experimental, read-only.\n\n\b\n    claude mcp add qaboard -- qa mcp\n\b\n    claude mcp add qaboard -- qa mcp --files ~/results\n\b\nUses your credentials (`qa auth login`, or QABOARD_TOKEN: a \"read\" token is enough).\nWith --http, serves remote clients next to the server instead, each with their own token, never yours.\nSee https://samsung.github.io/qaboard/docs/mcp",
+   "options": [
+    {
+     "names": [
+      "--server"
+     ],
+     "type": "text",
+     "help": "The QA-Board server, e.g. https://qaboard.example.com. Default: the one qa uses (QABOARD_URL, your site's settings). With --http, it can be an internal address, e.g. http://proxy."
+    },
+    {
+     "names": [
+      "--files"
+     ],
+     "type": "directory",
+     "help": "A folder of this computer whose files `compare_files` may read, and give to the model. Can be repeated. Default: the folder it starts in, unless it's / or your home. Hidden files are never read.",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--http"
+     ],
+     "help": "Serve remote clients over Streamable HTTP at /mcp, as an OAuth protected resource: each request needs a QA-Board token with the \"read\" scope, and is answered with it."
+    },
+    {
+     "names": [
+      "--host"
+     ],
+     "type": "text",
+     "help": "With --http: the address to listen on. Default: 127.0.0.1."
+    },
+    {
+     "names": [
+      "--port"
+     ],
+     "type": "integer",
+     "help": "With --http: the port to listen on. Default: 8000."
+    },
+    {
+     "names": [
+      "--public-url"
+     ],
+     "type": "text",
+     "help": "With --http: QA-Board's URL as users and clients see it, e.g. https://qaboard.example.com: links and the OAuth metadata name it, and clients reach this server at <public URL>/mcp. Default: --server."
+    }
+   ]
+  },
+  {
+   "name": "qa optimize",
+   "help": "Search for the parameters that optimize your metrics.\nEach evaluation runs `qa batch` with the label <label>|iter<N>, the best one's runs end up in <label>.",
+   "arguments": [
+    {
+     "names": [
+      "[FORWARDED_ARGS]..."
+     ],
+     "type": "text",
+     "multiple": true
+    }
+   ],
+   "options": [
+    {
+     "names": [
+      "--run-on"
+     ],
+     "type": "text",
+     "help": "With --commit, on a server that runs batches itself: have an agent of the project run it instead (`qa agent run`, e.g. on another site's cluster): any (agent), or one by name (agent:korea)."
+    },
+    {
+     "names": [
+      "--commit"
+     ],
+     "type": "text",
+     "help": "Have QA-Board run the optimization on this pushed commit (id, branch, tag), as from its web app, from the commit's artifacts. Batches come from the commit's inputs.batches, then your shared and private batches in QA-Board, then the --batches-file you send (read last, they win). Needs --label. Prints the batch's page and returns."
+    },
+    {
+     "names": [
+      "--batch",
+      "-b"
+     ],
+     "type": "text",
+     "help": "Use the inputs+configs+database in those batches",
+     "required": true,
+     "multiple": true
+    },
+    {
+     "names": [
+      "--batches-file"
+     ],
+     "type": "text",
+     "help": "YAML file listing batches of inputs+config+database selected from the database.",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--config-file"
+     ],
+     "type": "path",
+     "help": "YAML file with the search space, the objective and the number of evaluations.",
+     "required": true
+    },
+    {
+     "names": [
+      "--checkpoint"
+     ],
+     "type": "path",
+     "help": "Where to save the search, to resume it if it's interrupted. Default: in the batch's directory."
+    },
+    {
+     "names": [
+      "--parallel-param-sampling"
+     ],
+     "type": "integer",
+     "help": "How many parameter sets to evaluate at the same time (default: `parallel_sampling` in the config, or 1)."
+    }
+   ],
+   "extra_arguments": true
+  },
+  {
+   "name": "qa postprocess",
+   "help": "Run only the post-processing, assuming results already exist.\n\nPrints the metrics as JSON on the last line of stdout. Exits with 1 if the run failed.",
+   "arguments": [
+    {
+     "names": [
+      "[FORWARDED_ARGS]..."
+     ],
+     "type": "text",
+     "multiple": true
+    }
+   ],
+   "options": [
+    {
+     "names": [
+      "-i",
+      "--input"
+     ],
+     "type": "path",
+     "help": "Path of the input/recording/test we should work on, relative to the database directory.",
+     "required": true
+    },
+    {
+     "names": [
+      "-o",
+      "--output"
+     ],
+     "type": "path",
+     "help": "Custom output directory path."
+    }
+   ],
+   "extra_arguments": true
+  },
+  {
+   "name": "qa project",
+   "help": "Create projects on QA-Board before their first results, and archive them.",
+   "commands": [
+    {
+     "name": "qa project archive",
+     "help": "Hide PROJECT from lists, and refuse its new results (owners). `qa project unarchive` undoes it.",
+     "arguments": [
+      {
+       "names": [
+        "[PROJECT]"
+       ],
+       "type": "text"
+      }
+     ],
+     "options": [
+      {
+       "names": [
+        "--server"
+       ],
+       "type": "text",
+       "help": "The QA-Board server. Default: the one qa sends results to."
+      }
+     ]
+    },
+    {
+     "name": "qa project check",
+     "help": "Say whether PROJECT exists, else whether you can create it, and whom to ask if you can't.",
+     "arguments": [
+      {
+       "names": [
+        "[PROJECT]"
+       ],
+       "type": "text"
+      }
+     ],
+     "options": [
+      {
+       "names": [
+        "--server"
+       ],
+       "type": "text",
+       "help": "The QA-Board server. Default: the one qa sends results to."
+      }
+     ]
+    },
+    {
+     "name": "qa project create",
+     "help": "Create PROJECT (default: the project of the current qaboard.yaml), with you as its owner.\n\n\b\nExamples:\n  qa project create                    # the project of ./qaboard.yaml\n  qa project create camera-algo/isp --visibility private",
+     "arguments": [
+      {
+       "names": [
+        "[PROJECT]"
+       ],
+       "type": "text"
+      }
+     ],
+     "options": [
+      {
+       "names": [
+        "--display-name"
+       ],
+       "type": "text",
+       "help": "A name for people, e.g. \"Image pipeline\"."
+      },
+      {
+       "names": [
+        "--visibility"
+       ],
+       "type": "public | internal | private",
+       "help": "Who sees it. Default: the server's default visibility."
+      },
+      {
+       "names": [
+        "--repository"
+       ],
+       "type": "text",
+       "help": "The project's git repository (clone or web URL). Default: project.url in qaboard.yaml."
+      },
+      {
+       "names": [
+        "--server"
+       ],
+       "type": "text",
+       "help": "The QA-Board server. Default: the one qa sends results to."
+      },
+      {
+       "names": [
+        "--json"
+       ],
+       "help": "Print the created project as JSON."
+      }
+     ]
+    },
+    {
+     "name": "qa project unarchive",
+     "help": "Show PROJECT again, and take its results (owners).",
+     "arguments": [
+      {
+       "names": [
+        "[PROJECT]"
+       ],
+       "type": "text"
+      }
+     ],
+     "options": [
+      {
+       "names": [
+        "--server"
+       ],
+       "type": "text",
+       "help": "The QA-Board server. Default: the one qa sends results to."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "qa restore",
+   "help": "Make a branch with the code a local run ran: its commit, and its uncommitted changes.\n\n\b\n    qa restore 1234\n    qa restore \"https://qaboard/my/project/commit/abc123?filter=id:1234\"\n\nThe run must have saved its local changes (outputs.local_changes: patch, the default). Run it in a clone of the\nrun's repository, without uncommitted changes.",
+   "arguments": [
+    {
+     "names": [
+      "RUN"
+     ],
+     "type": "text",
+     "required": true
+    }
+   ],
+   "options": [
+    {
+     "names": [
+      "--server"
+     ],
+     "type": "text",
+     "help": "The QA-Board server, when the run's address doesn't say (e.g. served under a path prefix)."
+    },
+    {
+     "names": [
+      "--branch"
+     ],
+     "type": "text",
+     "help": "The branch to create. Default: qa-restore/<run id>."
+    },
+    {
+     "names": [
+      "--download"
+     ],
+     "help": "Only save the run's patches in this folder: don't change the repository."
+    }
+   ]
+  },
+  {
+   "name": "qa run",
+   "help": "Run your code on one input, and save its outputs and metrics.\n\n\b\nExamples:\n  qa run --input images/a.jpg\n  qa run -i images/a.jpg --threshold 0.5    # what follows the input is given to run() (context.forwarded_args)\n  qa -c fast --tuning '{\"threshold\": 0.5}' run -i images/a.jpg\n  qa --offline run -i images/a.jpg          # results stay in output/\n\nIt calls the run() function of the entrypoint in qaboard.yaml (project.entrypoint). The last line it prints on\nstdout is the run's metrics, as JSON. Exits with 1 if the run failed.",
+   "arguments": [
+    {
+     "names": [
+      "[FORWARDED_ARGS]..."
+     ],
+     "type": "text",
+     "multiple": true
+    }
+   ],
+   "options": [
+    {
+     "names": [
+      "-i",
+      "--input"
+     ],
+     "type": "path",
+     "help": "Path of the input/recording/test we should work on, relative to the database directory.",
+     "required": true
+    },
+    {
+     "names": [
+      "-o",
+      "--output"
+     ],
+     "type": "path",
+     "help": "Custom output directory path."
+    },
+    {
+     "names": [
+      "--keep-previous"
+     ],
+     "help": "Don't clean previous outputs before the run."
+    },
+    {
+     "names": [
+      "--no-postprocess"
+     ],
+     "help": "Don't do the postprocessing."
+    },
+    {
+     "names": [
+      "--save-manifests-in-database"
+     ],
+     "help": "Save the input and outputs manifests in the database."
+    }
+   ],
+   "extra_arguments": true
+  },
+  {
+   "name": "qa runs",
+   "help": "List the runs a web app page shows, from its URL: their folders, one per line, or everything with --json.\n\n    qa runs \"https://qaboard/my/project/commit/abc123?batch=ci&filter=night\"\n    qa runs \"https://qaboard/my/project/runs/backbone/lr-sweep\"\n    qa runs --project my/project --experiment backbone/lr-sweep --since 7 --json\n\nIt doesn't run anything, and works outside a project (give `runs` first: `qa runs ...`).\nFrom Python: `qaboard.runs(url)`.",
+   "arguments": [
+    {
+     "names": [
+      "[URL]"
+     ],
+     "type": "text"
+    }
+   ],
+   "options": [
+    {
+     "names": [
+      "--project"
+     ],
+     "type": "text",
+     "help": "The project, when not giving a URL, e.g. group/repo"
+    },
+    {
+     "names": [
+      "--commit"
+     ],
+     "type": "text",
+     "help": "A commit id, branch or tag. Default: the latest commit with results, or what the URL says."
+    },
+    {
+     "names": [
+      "--batch"
+     ],
+     "type": "text",
+     "help": "The batch of runs. Default: what the URL says, or 'default'."
+    },
+    {
+     "names": [
+      "--filter"
+     ],
+     "type": "text",
+     "help": "Keep the runs matching a filter, like the web app's filter box."
+    },
+    {
+     "names": [
+      "--side"
+     ],
+     "type": "new | reference",
+     "help": "Which runs of the URL: the compared ones (new), or those of the reference bar (?reference=&batch_ref=).",
+     "default": "new"
+    },
+    {
+     "names": [
+      "--server"
+     ],
+     "type": "text",
+     "help": "The QA-Board server, when the URL doesn't say (e.g. served under a path prefix)."
+    },
+    {
+     "names": [
+      "--json"
+     ],
+     "help": "Print the runs as JSON: input, configs, params, metrics, output_dir..."
+    },
+    {
+     "names": [
+      "--include-deleted"
+     ],
+     "help": "Also list runs whose files were deleted."
+    },
+    {
+     "names": [
+      "--include-hidden"
+     ],
+     "help": "Also list runs the web app doesn't show with the batch, like qa optimize's iterations."
+    },
+    {
+     "names": [
+      "--experiment"
+     ],
+     "type": "text",
+     "help": "Runs across commits, like the Runs page: this experiment's and those under it, e.g. backbone/lr-sweep."
+    },
+    {
+     "names": [
+      "--since"
+     ],
+     "type": "integer range",
+     "help": "Runs across commits, from the last days (default: 30)."
+    },
+    {
+     "names": [
+      "--mine"
+     ],
+     "help": "Runs across commits: only yours."
+    }
+   ]
+  },
+  {
+   "name": "qa save-artifacts",
+   "help": "Save what runs QA-Board starts itself (tuning, runs done again) need: qaboard.yaml, the batch files, and the\n`artifacts` of qaboard.yaml, e.g. binaries. In the commit's folder of the storage, or, without a storage shared with\nthe server (`storage: upload`), on the server.",
+   "arguments": [
+    {
+     "names": [
+      "[GROUPS]..."
+     ],
+     "type": "text",
+     "multiple": true
+    }
+   ],
+   "options": [
+    {
+     "names": [
+      "--file",
+      "-f"
+     ],
+     "type": "text",
+     "help": "Save specific files instead of artifacts indicated by yaml file. Supports python-glob-style wildcards - if calling from a shell wrap with single quotes.",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--exclude"
+     ],
+     "type": "text",
+     "help": "Exclude specific artifact groups",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--out",
+      "-o"
+     ],
+     "type": "text",
+     "help": "Path to save artifacts in case of specified files"
+    }
+   ]
+  },
+  {
+   "name": "qa sync",
+   "help": "Send the runs QA-Board didn't get: runs from code whose server was away, or refused them.\n\n\b\nExamples:\n  qa sync                         # the runs in output/ the server doesn't have\n  qa sync output/ /scratch/runs   # those under these folders, or these run folders\n  qa --dryrun sync                # list them, with why they weren't sent\n  qa sync --input images/a.jpg    # send a run's metrics.json again, e.g. after editing it\n\nA run keeps everything in its folder when the server is away, or refuses it, and says how to send it: from any\nmachine that has the folder and can reach the server, signed in as you. Also when it is killed while it sends its files.\nIf the same run was started again since, QA-Board keeps the newer results.\nDocs: https://samsung.github.io/qaboard/docs/log-from-code#send-later",
+   "arguments": [
+    {
+     "names": [
+      "[FOLDERS]..."
+     ],
+     "type": "text",
+     "multiple": true
+    }
+   ],
+   "options": [
+    {
+     "names": [
+      "-i",
+      "--input"
+     ],
+     "type": "path",
+     "help": "Instead: send again the metrics.json of the run of this input (its path relative to the database), e.g. after editing it."
+    },
+    {
+     "names": [
+      "-o",
+      "--output"
+     ],
+     "type": "path",
+     "help": "With --input: custom output directory path."
+    },
+    {
+     "names": [
+      "--server"
+     ],
+     "type": "text",
+     "help": "The server to send the runs to. Default: the one they were meant for, else QABOARD_URL or the one you signed in to."
+    }
+   ],
+   "extra_arguments": true
+  },
+  {
+   "name": "qa upload",
+   "help": "Save files as a run in QA-Board, without a run() function: test reports, benchmark files, profiles, any file.\n\n\b\n    qa upload junit.xml\n    qa --label nightly upload --input unit-tests junit.xml pytest.benchmarks.json coverage/\n    qa upload --each 'build/test-results/*.xml'\n    qa -c O3 upload --input codec cpu.folded -m throughput_mbps=812.5\n    qa upload --each-row results.csv --input-from scene\n\nA file keeps its name in the run, a folder its name and content. The web app opens files with the viewer their\nname picks, next to the reference run's: junit.xml, *.trx, go-test.json, ctrf-report.json and *.tap are test reports, *.benchmarks.json benchmark\nfiles, *.folded flame graphs... Test reports and benchmark files also give the run its metrics. Allure's\nallure-results/ folder is saved with its results in one file too, allure-results.json, that the test viewer opens.\nRobots' recordings (.mcap, .bag, .db3) give the errors and warnings in their logs.\npromptfoo's results (`promptfoo eval -o results.json`) become a run per test, with its conversation.\n\nThe run is identified like those of `qa run`: the project, the commit, the batch (`qa --label`), its input (--input)\nand configurations (`qa --configuration`). Uploading the same again replaces it.\n\nFiles need a token: `qa auth login --server <url>` once on your machine (it also says which server), QABOARD_URL\nand QABOARD_TOKEN or the CI's ID token in CI. The server must accept files, else the project needs a storage shared\nwith it (`storage` in qaboard.yaml). Outside a project, `qa upload` writes nothing in the current folder.\n`qa --dryrun upload` says what it would send, without a server.",
+   "arguments": [
+    {
+     "names": [
+      "PATHS..."
+     ],
+     "type": "text",
+     "required": true,
+     "multiple": true
+    }
+   ],
+   "options": [
+    {
+     "names": [
+      "-i",
+      "--input"
+     ],
+     "type": "text",
+     "help": "The run's name: what it tested. Default: the path's name without its extension; in a CI job, the job's name first (unit-tests/junit), or alone with several paths."
+    },
+    {
+     "names": [
+      "--each"
+     ],
+     "help": "One run per path, named after it, instead of one run with everything."
+    },
+    {
+     "names": [
+      "--each-row"
+     ],
+     "help": "One run per row of the table given, a CSV or TSV file with a header: its number columns are the run's metrics."
+    },
+    {
+     "names": [
+      "--input-from"
+     ],
+     "type": "text",
+     "help": "With --each-row: the columns that name each run's input, like scene or Subset,Type (joined with /).",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--config-from"
+     ],
+     "type": "text",
+     "help": "With --each-row: the columns that are each run's configuration, like lr,seed.",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--metadata-from"
+     ],
+     "type": "text",
+     "help": "With --each-row: number columns that describe the input rather than measure it, like age. Text columns do by default.",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--where"
+     ],
+     "type": "text",
+     "help": "With --each-row: keep the rows with this value. Repeat it for more columns, or for other values of a column.",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--as"
+     ],
+     "type": "text",
+     "help": "Save the only file (or folder) given under this name in the run, e.g. --as junit.xml so that the test viewer opens it."
+    },
+    {
+     "names": [
+      "--batch"
+     ],
+     "type": "text",
+     "help": "A group name shown on the run's card, e.g. unit-tests, like `qa batch <batch>`. Not the web app's batch: that is `qa --label <label> upload`."
+    },
+    {
+     "names": [
+      "-m",
+      "--metric"
+     ],
+     "type": "text",
+     "help": "A metric of the run. Repeat it for more.",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--metrics"
+     ],
+     "type": "file",
+     "help": "A JSON file with metrics of the run, like {\"accuracy\": 0.93}, or the metrics.json of a `qa run`."
+    },
+    {
+     "names": [
+      "--metadata"
+     ],
+     "type": "text",
+     "help": "What describes the input, e.g. --metadata device=watch-6, to group runs in the web app. Repeat it for more. It doesn't identify the run: all the runs of the input show it.",
+     "multiple": true
+    },
+    {
+     "names": [
+      "--no-read"
+     ],
+     "help": "Save the files as they are: don't read metrics from test reports and benchmark files, nor events from recordings."
+    },
+    {
+     "names": [
+      "--failed"
+     ],
+     "help": "The run failed: what made these files couldn't finish."
+    },
+    {
+     "names": [
+      "--project"
+     ],
+     "type": "text",
+     "help": "The project, like group/repo. Default: the qaboard.yaml's, or in CI the repository's."
+    },
+    {
+     "names": [
+      "--commit"
+     ],
+     "type": "text",
+     "help": "The commit the files are about. Default: the git HEAD, or the CI's commit."
+    }
+   ]
+  },
+  {
+   "name": "qa version",
+   "help": "Print qa's version (also: qa --version).",
+   "options": [
+    {
+     "names": [
+      "--json"
+     ],
+     "help": "Print as JSON: qaboard, python, click, platform, executable, package."
+    }
+   ]
+  },
+  {
+   "name": "qa wait",
+   "help": "Wait for a run to end, and exit with 1 if it failed. `qa batch` uses it for runs already pending.",
+   "options": [
+    {
+     "names": [
+      "--output-id"
+     ],
+     "type": "text",
+     "help": "The run's id in QA-Board.",
+     "required": true
+    }
+   ],
+   "extra_arguments": true
+  }
+ ]
+}

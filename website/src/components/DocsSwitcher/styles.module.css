@@ -35,8 +35,17 @@
 }
 
 .description {
-  font-size: 0.8rem;
+  font-size: 0.78rem;
+  font-weight: normal;
   color: var(--ifm-color-emphasis-700);
+}
+
+/* In the sidebar, they'd push the section's own pages down: the section's in a tooltip, and here for the current one.
+   The phones' menu has the room */
+@media (min-width: 997px) {
+  .section:not(.active) .description {
+    display: none;
+  }
 }
 
 .active {

@@ -4,6 +4,8 @@ import type {SidebarsConfig} from '@docusaurus/plugin-content-docs';
 // sidebar, are in src/components/DocsSwitcher: add a sidebar there too.
 // Each section answers one question: "I want to look at results my team produced" is the user guide, "I want to send my
 // project's results" is Project integration, "I run the server" is Admin. Get started sends readers to the right one.
+// What people open first is unfolded, the rest is folded: a sidebar fits in a screen or so, and the section of the
+// current page opens by itself.
 // A page with sub-pages (log from code, then deep learning and its W&B and MLflow shims) is a category whose index is that page: grouping
 // pages here keeps their URLs. A page that moves to another folder needs a redirect in docusaurus.config.ts.
 // A doc's sidebar label is its frontmatter's sidebar_label: it wins over a `label` given here.
@@ -19,6 +21,8 @@ const sidebars: SidebarsConfig = {
       // Where to start, by what the reader wants to do: the DocsSwitcher's "Get started" opens it
       link: {type: 'doc', id: 'get-started/overview'},
       items: [
+        // The viewers live in the page, before installing anything
+        'get-started/playground',
         'get-started/quickstart',
         'get-started/tutorial',
         'get-started/concepts',
@@ -80,7 +84,7 @@ const sidebars: SidebarsConfig = {
       // The batch files' and the scripts' pages are in Project integration
       type: 'category',
       label: 'Data',
-      collapsed: false,
+      collapsed: true,
       items: [
         'user-guide/data',
         'user-guide/inputs-and-collections',
@@ -94,7 +98,7 @@ const sidebars: SidebarsConfig = {
       // what it logged. The sidebar of the web app shows Runs to those projects only (webapp/src/runs/state.js)
       type: 'category',
       label: 'Trainings',
-      collapsed: false,
+      collapsed: true,
       items: [
         'user-guide/runs',
         {type: 'link', label: 'Logged series', href: '/docs/user-guide/other-viewers#logged-series'},
@@ -110,7 +114,7 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'Run and tune',
-      collapsed: false,
+      collapsed: true,
       items: [
         'user-guide/running-from-the-webapp',
         'user-guide/available-tests',
@@ -128,22 +132,17 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'Share and manage files',
-      collapsed: false,
+      collapsed: true,
       items: ['user-guide/sharing', 'user-guide/files', 'user-guide/storage-usage', 'user-guide/storage-quotas'],
     },
     {
       // A project's Admin pages (Access, Quality gate) and your own account
       type: 'category',
       label: 'Account and projects',
-      collapsed: false,
+      collapsed: true,
       items: ['user-guide/account', 'user-guide/people', 'user-guide/project-access', 'user-guide/project-gate', 'user-guide/project-audit-log'],
     },
-    {
-      type: 'category',
-      label: 'Help',
-      collapsed: false,
-      items: ['user-guide/tips-and-faq'],
-    },
+    'user-guide/tips-and-faq',
   ],
 
   // Project integration: wrapping code with qa, qaboard.yaml, runners, CI. Grouped by what the integrator is doing.
@@ -169,12 +168,14 @@ const sidebars: SidebarsConfig = {
         'specifying-configurations',
       ],
     },
+    // The command behind all of it: its everyday options. Each option is in the reference
+    'using-the-qa-cli',
     {
       // What's known about the inputs, once they run: optional, unlike Inputs above. What people do with it in the web
       // app is the user guide's Data
       type: 'category',
       label: 'Data and annotations',
-      collapsed: false,
+      collapsed: true,
       items: [
         {type: 'link', label: 'Work with your data (user guide)', href: '/docs/user-guide/data'},
         'annotations-in-batches',
@@ -186,7 +187,7 @@ const sidebars: SidebarsConfig = {
       // Runs that qa run doesn't start: code that starts by itself, and files other tools already wrote
       type: 'category',
       label: 'Log from code, upload results',
-      collapsed: false,
+      collapsed: true,
       items: [
         {
           // Training loops and notebooks; then the path of teams that train, from a training to a release (it was a
@@ -217,7 +218,7 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'Show results',
-      collapsed: false,
+      collapsed: true,
       items: [
         'computing-quantitative-metrics',
         'metrics-file',
@@ -238,7 +239,7 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'Run batches',
-      collapsed: false,
+      collapsed: true,
       items: [
         {
           type: 'category',
@@ -267,7 +268,6 @@ const sidebars: SidebarsConfig = {
         'pipelines',
         // What code local runs ran: their changes compared with their commit
         'local-changes',
-        'using-the-qa-cli',
       ],
     },
     {
@@ -292,7 +292,7 @@ const sidebars: SidebarsConfig = {
     {
       // Where runs' files go, then sending them over HTTP, the artifacts, and deleting old ones
       type: 'category',
-      label: 'Storage & Artifacts',
+      label: 'Storage and artifacts',
       link: {type: 'doc', id: 'storage/where-is-the-data'},
       items: ['storage/uploads', 'storage/buckets', 'storage/s3-servers', 'storage/artifacts', 'storage/deleting-old-data'],
     },
@@ -311,8 +311,64 @@ const sidebars: SidebarsConfig = {
     'faq',
   ],
 
+  // Exact names, types and defaults, for everyone who writes configurations, commands or requests. Generated from the code
+  // (plugins/reference), and links to the reference pages people write, which stay in their own sidebar
+  reference: [
+    'reference/overview',
+    {
+      type: 'category',
+      label: 'Files of your project',
+      collapsed: false,
+      items: [
+        'reference/qaboard-yaml',
+        'reference/batches-yaml',
+        'reference/metrics-yaml',
+        {type: 'link', label: 'Quality gate rules', href: '/docs/quality-gate-reference'},
+        {type: 'link', label: 'Viewers and file formats', href: '/docs/viewers'},
+      ],
+    },
+    'reference/qa-cli',
+    {
+      type: 'category',
+      label: 'HTTP API',
+      collapsed: false,
+      link: {type: 'doc', id: 'reference/api/overview'},
+      items: [
+        {type: 'link', label: 'Guide: your first request', href: '/docs/http-api'},
+        {
+          type: 'category',
+          label: 'Results',
+          items: [
+            'reference/api/projects', 'reference/api/commits', 'reference/api/runs', 'reference/api/compare',
+            'reference/api/batches', 'reference/api/milestones', 'reference/api/exports',
+          ],
+        },
+        {
+          type: 'category',
+          label: 'Inputs and annotations',
+          items: ['reference/api/inputs', 'reference/api/collections', 'reference/api/annotations'],
+        },
+        {
+          type: 'category',
+          label: 'People and projects',
+          items: [
+            'reference/api/account', 'reference/api/project-settings', 'reference/api/users-and-groups',
+            'reference/api/service-accounts', 'reference/api/oauth',
+          ],
+        },
+        {
+          type: 'category',
+          label: 'The server',
+          items: ['reference/api/administration', 'reference/api/storage', 'reference/api/server'],
+        },
+      ],
+    },
+    {type: 'link', label: 'Server settings', href: '/docs/backend-admin/settings#every-setting'},
+  ],
+
   // Admins who run the QA-Board server: install it, let people in, choose what it runs and keeps, then operate it
   admin: [
+    'backend-admin/overview',
     {
       type: 'category',
       label: 'Install and upgrade',
@@ -322,19 +378,19 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'Users and access',
-      collapsed: false,
+      collapsed: true,
       items: ['backend-admin/user-management', 'backend-admin/sign-in', 'backend-admin/project-access', 'backend-admin/mcp-clients', 'backend-admin/audit-log'],
     },
     {
       type: 'category',
       label: 'Runs and storage',
-      collapsed: false,
+      collapsed: true,
       items: ['backend-admin/runners', 'backend-admin/agents', 'backend-admin/uploads', 'backend-admin/uploads-reference', 'backend-admin/storage', 'backend-admin/storage-quotas', 'backend-admin/annotations', 'backend-admin/thumbnails', 'backend-admin/smart-search'],
     },
     {
       type: 'category',
       label: 'Operate',
-      collapsed: false,
+      collapsed: true,
       items: ['backend-admin/logs', 'backend-admin/monitoring', 'backend-admin/notifications', 'backend-admin/usage-analytics', 'backend-admin/maintenance', 'backend-admin/troubleshooting', 'backend-admin/support'],
     },
   ],

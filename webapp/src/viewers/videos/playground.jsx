@@ -104,7 +104,7 @@ const Playground = () => {
       ]}
     />
     {marks && around}
-    <p className="qa-muted">Below the viewer: the page scrolls.</p>
+    <p className="qa-muted" data-dev>Below the viewer: the page scrolls.</p>
   </div>;
 };
 

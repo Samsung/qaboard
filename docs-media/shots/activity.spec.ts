@@ -32,3 +32,23 @@ shot('activity/stuck-runs', {
   // the timeline is 16 px under the warning
   padding: 12,
 });
+
+// A person's page, /~ines, as a colleague sees it
+shot('activity/person', {
+  project: null,
+  login: 'mira',
+  url: d => `${d.baseUrl}/~ines`,
+  alt: 'The page of Ines Marchetti: what she ran lately, a tuning of 60 runs and a batch of 5 on isp/bilateral-denoise, each with its '
+    + 'average PSNR, and her project, kitefin/camera-isp.',
+  caption: 'What a colleague ran lately, and the projects they work on.',
+  viewport: { width: 1440, height: 900 },
+  actions: async ui => {
+    await ui.page.getByRole('link', { name: 'kitefin/camera-isp' }).first().waitFor();
+    await ui.cursor.moveTo({ x: 1420, y: 880 });
+    await ui.settle();
+  },
+  target: page => [page.getByRole('heading', { name: 'Ines Marchetti' }), page.getByRole('list', { name: 'Batches' }), page.getByText('last 1 year')],
+  padding: 32,
+  // when the last results came, by the server's clock (the time of the seed): the page's clock is at T0
+  mask: page => [page.getByText(/^(in \d.*|.* ago|just now|yesterday|tomorrow)$/)],
+});
