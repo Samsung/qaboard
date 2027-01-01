@@ -18,10 +18,13 @@ Polish or fixes of something added in the same period aren't bullets either (rea
 ls website/release-notes/          # YYYY-MM.md (month), YYYY-qN.md, YYYY.md (older, quieter periods)
 grep -l '^draft: true' website/release-notes/*.md
 ```
-- Write in the note still being written: the current month's (`date -u +%Y-%m`), a draft or a published preview
-  whose month isn't over. When that note filled up, maintainers opened the next months' drafts ahead of the
-  calendar: then write in the newest draft (the latest `YYYY-MM.md` with `draft: true`). Never add to a note whose
+- Write in the current month's note (`date -u +%Y-%m`), a draft or a published preview. Never add to a note whose
   period is over and that is published.
+- The next months' drafts hold features that are built already and announced later, a few at a time. A change to one
+  of those features edits its bullet there. What readers must act on (renames, changed defaults, upgrade steps,
+  security fixes) always goes in `website/docs/upgrade-notes.mdx`, and what affects most
+  people also in the current month's note, in a bullet under *Upgrading* that links to it.
+- When a note is full, group its bullets, one per feature area, and drop the polish: don't open another month ahead.
 - No file for the month yet (the month just changed): create it, then replace the generated commit list and TODOs
   with what your change adds (the frontmatter's TODOs are for maintainers to write at publication):
   ```bash
@@ -30,7 +33,7 @@ grep -l '^draft: true' website/release-notes/*.md
   ```
 - Periods can't overlap (`check` fails). A PR that merges after the month ended: when you merge master, move your
   bullet to the month it ships in.
-- Never move other bullets to another period to get under the limits: the note says when things shipped.
+- Don't move others' bullets to another period to get under the limits: maintainers choose what is announced when.
 
 ## Update, don't append
 Read the section first. If the feature already has a bullet in this note, edit that bullet (extend it, or reword it

@@ -20,9 +20,6 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
   device metrics override for the screencast) would need the clip budgets checked again.
 
 ### Docs
-- **Release notes**: the drafts run to 2027-09, for features that are on master and mostly released already. The site and
-  the landing page show the newest published note, so readers don't see them: publish them, or merge them in fewer notes.
-
 - **Pictures of pages that have none**: the admin's [usage analytics](../../website/docs/backend-admin/usage-analytics.mdx), server actions,
   notifications, branding and monitoring, and the user guide's local changes. The demo has no data for most of them: a shot that sets
   its state first, like `admin/audit-log`. [M]
