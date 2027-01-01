@@ -19,10 +19,6 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
   `scale` is now the frames' (`lib/record.ts`), so crops are right either way. Getting 2x frames (headed Chromium, or a
   device metrics override for the screencast) would need the clip budgets checked again.
 
-### Docs
-- **Release notes**: the drafts run to 2027-09, for features that are on master and mostly released already. The site and
-  the landing page show the newest published note, so readers don't see them: publish them, or merge them in fewer notes.
-
 ## To decide
 
 ### Docs

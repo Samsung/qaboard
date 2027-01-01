@@ -98,7 +98,7 @@ def run(context):
 }
 ```
 
-Fields in *metrics.json* need `qa` from June 2027. For older versions, write them in a
+Fields in *metrics.json* need `qa` 2.2.0 or later. For older versions, write them in a
 [*metrics_definitions.json*](#from-any-language-metrics_definitionsjson).
 
 </TabItem>
@@ -130,7 +130,7 @@ regression. Without any, QA-Board [picks](#what-qa-board-shows-by-default).
 
 The project's owners can choose others, and their order, in **Admin → Quality**
 ([choose the key metrics](/docs/user-guide/project-gate#metrics)). Their choice wins over the code's, without a commit.
-Marking metrics needs `qa` and a server from June 2027.
+Marking metrics needs `qa` and a server 2.2.0 or later.
 
 ## Set the limits {/* #limits */}
 Three settings say what is good enough, each for a different question:
@@ -165,7 +165,7 @@ worse: gray in tables and on cards, and they don't make a run regress.
   raise its tolerance to be merged.
 
 The project's owners can set it in **Admin → Quality**, which also shows how much each metric usually moves between
-commits. Theirs wins over the code's. It needs `qa` and a server from June 2027.
+commits. Theirs wins over the code's. It needs `qa` and a server 2.2.0 or later.
 
 A [quality gate](/docs/quality-gate#rules)'s limits are written the same way: `max_regression: 1 dB`.
 
@@ -309,7 +309,7 @@ Four names aren't metrics: `is_failed` ([failed runs](#failed-runs)), `missed` (
 `params` ([parameters](#metrics-shown-as-a-run-time-configuration)) and `compute_time`, that `qa` measures.
 `run.log()` keeps NaN in its series, not in the metric. You can't add tags to a run that already ended.
 
-Until June 2027, dicts of numbers and texts of any length were kept as they were: scripts that read such a metric from
+Before 2.2.0, dicts of numbers and texts of any length were kept as they were: scripts that read such a metric from
 the API find `latency/p99` instead of `latency`.
 
 ### Texts and tags {/* #rich-metrics */}
@@ -402,7 +402,7 @@ def quality_metrics(output, reference):
 
 **A name with a `*` is a pattern**: `"ap/*"` declares every metric whose name starts with `ap/`. Field by field, a
 metric's own name wins over patterns, and the latest pattern over the others: add
-`define_metric("ap/all", label="mAP", key=True)` for the one that matters. Patterns need `qa` from June 2027.
+`define_metric("ap/all", label="mAP", key=True)` for the one that matters. Patterns need `qa` 2.2.0 or later.
 
 The [camera ISP example](https://github.com/Samsung/qaboard/blob/master/examples/image-quality/qa/measures.py) declares
 its metrics this way: images, videos and a very large image are measured in three modules.

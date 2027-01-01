@@ -152,7 +152,7 @@ def run(context):
         return {"is_failed": True, "returncode": proc.returncode}
     return {"is_failed": False}        # qa merges output_dir/metrics.json written by the program
 ```
-The program writes values, or values with the fields of `Metric` (`qa` from June 2027; before, the fields go in a
+The program writes values, or values with the fields of `Metric` (`qa` 2.2.0 or later; before, the fields go in a
 `metrics_definitions.json` next to it):
 ```json
 {"psnr": {"value": 31.2, "label": "PSNR", "suffix": " dB", "smaller_is_better": false, "key": true}, "frames": 240}
