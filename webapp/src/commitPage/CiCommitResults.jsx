@@ -56,7 +56,7 @@ import { useRunPane } from "../components/runPane/useRunPane";
 import { OpensRunsContext, goToRun, openRun, useCurrentRunStore } from "../routing/currentRun";
 import { usePageCommands } from "../palette/pageCommands";
 import { commit_commands } from "../palette/commitCommands";
-import { RunsLayoutContext, is_dense, offered_layouts, resolve_layout, useLayoutWanted } from "../layouts/layout";
+import { RunsLayoutContext, offered_layouts, resolve_layout, useLayoutWanted } from "../layouts/layout";
 import { LayoutSwitch, changeRunsLayout } from "../layouts/LayoutSwitch";
 import { useRunKeys } from "../attention/runKeys";
 import { SharedConfigurationContext } from "../configurations/ConfigurationsTags";
@@ -90,8 +90,12 @@ const BatchLogs = lazy(() => import("../components/BatchLogs").then(module => ({
 const TuningAnalysis = lazy(() => import("../components/tuning/TuningAnalysis"));
 
 
-// Every view of the commit: its title (and maybe a few muted details) on one row above its content
+// Every view of the commit: its title (and maybe a few muted details) on one row above its content.
+// As wide as the page, never as its widest content: a wide report in one run would push the buttons at the right of the
+// title, and all the cards' own, out of the window. What's wider (tables, reports, logs) scrolls in its own box
 const ViewSectionBox = styled(Section)`
+  width: 100%;
+  min-width: 0;
   margin-top: 0;
   margin-bottom: 32px;
 `;
@@ -618,7 +622,7 @@ const CiCommitResults = () => {
               </Card>
             </ViewSection>}
 
-            {views.includes('test-lists') && <ViewSection style={{ width: 'auto', minWidth: 0 }}>
+            {views.includes('test-lists') && <ViewSection>
               <ViewTitle title={VIEWS['test-lists'].label}/>
               <PrivateContent enabled={true}>
                   <BatchesEditor
@@ -670,8 +674,7 @@ const CiCommitResults = () => {
                 </Card>}
             </ViewSection>}
 
-            {/* as wide as the page, not as its widest log line or run configuration */}
-            {views.includes('logs') && <ViewSection style={{ width: 'auto', minWidth: 0 }}>
+            {views.includes('logs') && <ViewSection>
                 <ViewTitle title={VIEWS.logs.label}><RunsToolbar/></ViewTitle>
                   <BatchLogs
                     project={new_project}
@@ -685,7 +688,7 @@ const CiCommitResults = () => {
              </ViewSection>}
 
             {views.includes('visualizations') && <ViewSection>
-              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}<LayoutSwitch layouts={offered_layouts(runs_layouts)} layout={runs_layout} top={header_height}/>{runs_actions}{configured_width && !is_dense(runs_layout) && <CardWidthButton project={new_project} width={configured_width} top={header_height}/>}</> : script_plugin}>
+              <ViewTitle title={VIEWS.visualizations.label} actions={has_cards ? <>{by_parameters_switch}<LayoutSwitch layouts={offered_layouts(runs_layouts)} layout={runs_layout} top={header_height}/>{configured_width && runs_layout === 'cards' && <CardWidthButton project={new_project} width={configured_width} top={header_height}/>}{runs_actions}</> : script_plugin}>
                 {has_cards && <RunsToolbar groups={query.by_parameters !== '1'}/>}
               </ViewTitle>
               {!has_cards
@@ -703,7 +706,7 @@ const CiCommitResults = () => {
                       <Button icon="th" text="Metrics" onClick={() => updateSelected({ selected_views: 'metrics-table' })}/>
                     </ButtonGroup>}
                   />
-                : <OutputCardsList {...output_cards_props} top={header_height}/>}
+                : <OutputCardsList {...output_cards_props} sorting={comparison.sorting} onSort={sort_runs} top={header_height}/>}
             </ViewSection>}
 
             {views.includes('output-files') && <ViewSection>

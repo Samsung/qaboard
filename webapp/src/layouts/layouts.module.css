@@ -27,7 +27,7 @@
   padding: 2px 0 4px;
 }
 .tile {
-  contain-intrinsic-size: auto 200px auto 180px;
+  contain-intrinsic-size: auto 200px auto 215px;
   border-radius: 4px;
   background: var(--qa-surface);
   box-shadow: 0 0 0 1px var(--qa-border);
@@ -56,6 +56,8 @@
   /* the edge: what changed, seen from afar */
   border-bottom: 3px solid var(--kind);
 }
+/* nothing to see: no mark either */
+.tile:is([data-kind="same"], [data-kind="small"]) .cover { border-bottom: 1px solid var(--qa-border-subtle); }
 .cover :is(img, canvas),
 .thumbnail :is(img, canvas) {
   position: absolute;
@@ -122,21 +124,43 @@
   color: var(--qa-text-muted);
 }
 .state[data-danger] { color: var(--qa-text-danger); }
+
+/* A run's metrics (RunMetrics): name, value, change. The columns line up from tile to tile */
 .facts {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+.facts > div { display: flex; align-items: baseline; gap: 6px; }
+.facts dt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--qa-text-muted); font-weight: 400; }
+.facts dd { flex: none; margin: 0; white-space: nowrap; }
+/* a line's pill doesn't touch the next one's */
+.facts dd[data-change] { line-height: 16px; min-width: 44px; }
+.facts [data-decides] dt { color: var(--qa-text); font-weight: 600; }
+.metric[data-decides] [data-change],
+.facts [data-decides] [data-change] { font-weight: 600; }
+/* in the place of the image, then not under it too */
+.inCover {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
-  margin: 0;
+  gap: 2px;
   padding: 6px 10px;
+}
+.tile:has(.inCover) .caption > :is(.facts, .values) { display: none; }
+/* nothing changed: the values, on one line */
+.values {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
   line-height: 18px;
+  color: var(--qa-text-muted);
 }
-.facts > div { display: flex; align-items: baseline; gap: 8px; }
-.facts dt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--qa-text-muted); font-weight: 400; }
-.facts dd { flex: none; margin: 0; }
+.values > * + *::before { content: "·"; margin: 0 5px; }
+.values [data-value] { color: var(--qa-text-secondary); }
 
 .caption {
   display: flex;
@@ -152,6 +176,15 @@
   white-space: nowrap;
 }
 .name { font-size: 13px; font-weight: 600; }
+/* long names lose their start: runs next to each other often differ by the end of their names */
+.caption :global(.run-name-keep-end),
+.stripFacts :global(.run-name-keep-end) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
 .settings { color: var(--qa-text-muted); }
 
 .why {
@@ -169,9 +202,9 @@
 /* Rows */
 .rowsLayout {
   --list-top: var(--qa-sticky-top, 0px);
-  --columns: minmax(0, var(--name-room, 1.15fr)) minmax(0, 1fr) var(--metrics,) 18px;
+  --columns: minmax(0, var(--name-room, 1.3fr)) minmax(0, 1fr) var(--metrics,) 18px;
 }
-.rowsLayout[data-thumbnails] { --columns: 48px minmax(0, var(--name-room, 1.15fr)) minmax(0, 1fr) var(--metrics,) 18px; }
+.rowsLayout[data-thumbnails] { --columns: 48px minmax(0, var(--name-room, 1.3fr)) minmax(0, 1fr) var(--metrics,) 18px; }
 .rowsLayout[data-narrow] { --name-room: 1.4fr; }
 .rowsLayout[data-narrow] [data-more] { display: none; }
 .rowsHeader {
@@ -197,7 +230,27 @@
   text-transform: uppercase;
   color: var(--qa-text-muted);
 }
-.metricNames > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.metricNames > * {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  color: inherit;
+}
+.metricNames > button { cursor: pointer; }
+.metricNames > button:is(:hover, [data-sort]) { color: var(--qa-text); }
+.metricNames > button[data-sort] { font-weight: 600; }
+/* like the metrics tables' */
+.metricNames > button[data-sort]::before { margin-right: 4px; font-size: 9px; color: var(--qa-intent-primary); }
+.metricNames > button[data-sort="ascending"]::before { content: "▲" / ""; }
+.metricNames > button[data-sort="descending"]::before { content: "▼" / ""; }
+.metricNames > button:focus-visible { outline: 2px solid var(--qa-intent-primary); outline-offset: -2px; }
 .underHeader { --qa-sticky-top: calc(var(--list-top) + 24px); }
 
 .rows {
@@ -274,8 +327,7 @@
 :is(.metric, .facts) [data-tone="better"] { color: var(--qa-text-success); background: color-mix(in srgb, var(--qa-kind-improved) 15%, transparent); }
 :is(.metric, .facts) [data-tone="same"],
 :is(.metric, .facts) [data-change]:empty { color: var(--qa-text-muted); background: none; }
-.metric [data-misses],
-.facts [data-misses] { color: var(--qa-text-danger); }
+:is(.metric, .facts, .values) [data-misses] { color: var(--qa-text-danger); }
 .rowButton {
   all: unset;
   display: flex;
@@ -308,6 +360,36 @@
 .rowsLayout[data-two-lines] .rowName { grid-area: name; }
 .rowsLayout[data-two-lines] .why { grid-area: why; font-size: 12px; }
 .rowsLayout[data-two-lines] .rowButton { grid-area: button; }
+
+/* Sheet: a strip per run, what it is at the left, its images at the right, all about as high (sheet_height in layout.js).
+   The strip measures itself, whatever is in it: next to a panel, or on phones, its images go under its name */
+.strip { container-type: inline-size; }
+.stripRows { display: grid; grid-template-columns: 256px minmax(0, 1fr); gap: 4px 12px; }
+.stripFacts { min-width: 0; padding: 2px 2px 4px; }
+/* several references: a table of them, that needs the width */
+.stripFacts[data-wide] { grid-column: 1 / -1; }
+.stripFacts[data-wide] + .stripImages { grid-column: 1 / -1; }
+/* long names stay out of the run's buttons */
+.stripFacts :global(.run-name-target) { max-width: 100%; }
+.stripFacts > :is(.facts, .values) { margin-top: 4px; padding: 0 5px; }
+.stripFacts :global(.qa-reason) { display: flex; flex-wrap: nowrap; align-items: baseline; margin: 4px 5px 2px; font-size: 12px; }
+/* the images start on the same line in all the strips, also when their height is what limits them */
+.stripImages :global(.qiv-stage) { margin-inline: 0 auto; }
+/* here there's room for all the values */
+.stripFacts > .values { white-space: normal; }
+/* several visualizations: next to each other when they fit. Their options (the frame...) are above them */
+.stripImages {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  align-content: start;
+  gap: 4px 12px;
+}
+.stripImages > :not([data-viewer]) { grid-column: 1 / -1; }
+.stripRest { grid-column: 1 / -1; min-width: 0; }
+@container (max-width: 760px) {
+  .stripRows { grid-template-columns: minmax(0, 1fr); }
+}
 
 @media (hover: none) {
   .rowButton { opacity: 1; }

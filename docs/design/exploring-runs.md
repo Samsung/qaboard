@@ -52,8 +52,15 @@ new ones first, then those that got worse), `regressed` (targets newly missed fi
 applies the new order ("6 new results: reorder"). Filtering never reorders.
 
 ## Layouts
-- **Cards** to judge, one run after the other. **Sheet**: the same cards, with their images in one row.
-- **Tiles** to find: a cover image, an edge colored by kind, the change that decided. **Rows** for many runs or no images.
+- **Cards** to judge, one run after the other. **Sheet** to compare images down the page: a strip per run, what it is
+  and its metrics at the left, its images at the right, about 30% of the window high (`sheet_height`). It was the cards without the
+  viewers' toolbars: less than a run per screen, with every plot and report. These now wait for a click.
+- **Tiles** to find: a cover image, an edge colored by kind, a few metrics in the same order everywhere (`run_metrics`), the one that
+  decided in bold. **Rows** for many runs or no images.
+- **Said once.** What the section and the metrics' changes say already isn't written again (`Why`): only screen readers hear it.
+  A run that didn't change has no verdict nor colored edge, only its values on a muted line: ink is for what needs a look.
+- **The page never scrolls sideways.** A view is as wide as the page, whatever is in it (`ViewSectionBox`), and a card at most
+  that wide: what's wider scrolls in its own box. Else one wide report pushes the buttons of the whole view out of the screen.
 - Tiles, Rows and the metrics tables open the run in **the run pane**, docked on the right: the same card as in Cards,
   with every viewer. The list gets narrower and the run clicked stays at the same height under the pointer. We
   tried to reserve the pane's room from the start: half of the page stays empty for people who only look at the tiles.

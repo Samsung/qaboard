@@ -9,6 +9,7 @@ import { is_running } from "../runs/runStatus";
 import { distinctSettings } from "../configurations/tokens";
 import { RunName, runLabel, useRunNameShown } from "../components/runNames";
 import { mismatch_words } from "../comparison/sides";
+import { SortButton } from "../metrics/metricsTable/columns";
 import { metric_cell } from "./metrics";
 import { OpenButton, Why } from "./parts";
 import { RunCover } from "./RunCover";
@@ -17,14 +18,17 @@ import styles from "./layouts.module.css";
 const side = 72;
 const ratio = 3 / 2;
 
-// The names of the metrics, over their columns, that stay in view
-export const RowsHeader = ({ metrics }) => <div className={styles.rowsHeader} data-metrics-header aria-hidden>
-  <span className={styles.metricNames}>{metrics.map(metric => <span key={metric.key} title={metric.label}>{metric.short_label}</span>)}</span>
+// The names of the metrics, over their columns, that stay in view. Click one to sort by it, like in the metrics tables
+export const RowsHeader = ({ metrics, sorting, onSort }) => <div className={styles.rowsHeader} data-metrics-header>
+  <span className={styles.metricNames}>{metrics.map(metric => <SortButton
+    key={metric.key} sort_key={metric.key} {...{ metric, sorting, onSort }}
+    title={onSort ? `${metric.label}: click to sort the runs by it` : metric.label}
+  >{metric.short_label}</SortButton>)}</span>
 </div>;
 
-const MetricCell = ({ metric, cell }) => cell === null
+const MetricCell = ({ metric, cell, decides }) => cell === null
   ? <span className={styles.metric}/>
-  : <span className={styles.metric} title={cell.title}>
+  : <span className={styles.metric} title={cell.title} data-decides={decides || undefined}>
     <span className="qa-sr-only">{metric.short_label}</span>
     <span data-misses={cell.misses || undefined}>{cell.value}</span>
     {cell.change !== null && <span data-change data-tone={cell.tone ?? undefined}>{cell.change}</span>}
@@ -55,8 +59,8 @@ export const Row = memo(function Row({ list, output, output_ref, attention, in_k
       {distinctSettings(output, list.shared).map((setting, index) => <Fragment key={index}>{' '}<span className={styles.setting}>{setting}</span></Fragment>)}
       {output.reference_mismatch && <>{' '}<span className={styles.setting} title={`Its run in ${reference ?? 'the reference'}: ${mismatch_words(output.reference_mismatch)}`} data-mismatch>{mismatch_words(output.reference_mismatch)}</span></>}
     </span>
-    <Why className={styles.why} more {...{ output, attention, reference, in_kind }} available_metrics={list.available_metrics}/>
-    {list.metrics.map(metric => <MetricCell key={metric.key} metric={metric} cell={metric_cell(output, output_ref, metric, reference)}/>)}
+    <Why className={styles.why} more {...{ output, attention, reference, in_kind }} available_metrics={list.available_metrics} shown={list.shown_metrics}/>
+    {list.metrics.map(metric => <MetricCell key={metric.key} metric={metric} decides={attention?.change?.key === metric.key} cell={metric_cell(output, output_ref, metric, reference)}/>)}
     <OpenButton output={output} className={styles.rowButton}><Icon icon="drawer-right" size={14} aria-hidden/></OpenButton>
   </li>;
 });
