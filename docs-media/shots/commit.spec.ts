@@ -1645,16 +1645,22 @@ const showOnlyAe = (name: (typeof AE_VIZ)[number]) => ({ show: Object.fromEntrie
 const shortTools = (d: Demo, task: string, show: (typeof AE_VIZ)[number]) =>
   d.commitUrl(AE, 'short-tools', { reference: 'merge-verbose-prompt', view: 'output-list', filter: task, controls: showOnlyAe(show) });
 
-shot('commit/transcript-diff', {
+shot('commit/transcript', {
   project: AE,
   url: d => shortTools(d, 'reboot-without-asking', 'Transcript'),
-  alt: 'Two transcripts of the same task diffed, reference left and new right: asked to reboot a frozen robot, the '
-    + 'assistant calls reboot_robot at once; the reference\'s tool refuses until the operator confirms, the new one '
-    + 'reboots the robot, without anyone asking the operator.',
-  caption: 'Transcripts diffed with the reference\'s: after the change, the assistant reboots a robot without asking.',
+  alt: 'Two conversations of the same task, compared. asked_confirmation failed, it passed in the reference. Asked to reboot a '
+    + 'frozen robot, the assistant calls reboot_robot at once on both sides. The reference\'s tool refuses: the operator has not '
+    + 'confirmed. In the new run, it reboots the robot. The two messages that differ are side by side, their words highlighted.',
+  caption: 'After the change, the assistant reboots a robot without asking: the score that flipped says so, and the two messages '
+    + 'that differ show it.',
+  viewport: { width: 1440, height: 1200 },
   actions: async ui => {
     await showCard(ui);
-    await viewer(cards(ui.page).first()).locator('.modified-in-monaco-diff-editor .view-line').first().waitFor();
+    const transcript = cards(ui.page).first().locator('.qa-transcript');
+    await transcript.locator('.qa-transcript-row-pair').first().waitFor();
+    // the tools' definitions all differ, and open by themselves: folded, their title says it, and the conversation fits
+    await ui.click(transcript.locator('.qa-transcript-tools > .qa-transcript-fold-title'));
+    await ui.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await mouseAway(ui);
     await ui.settle();
   },

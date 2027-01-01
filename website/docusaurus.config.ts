@@ -240,32 +240,32 @@ let config: Config = {
         logo,
         hideOnScroll: true,
         items: [
-          // The landing page (src/pages/index.tsx), in both builds: /qaboard/ and, for the web app, /docs/
-          {to: '/', label: 'Product', position: 'left', activeBaseRegex: '^/(qaboard|docs)/?$'},
-          // Get started, then one sidebar per audience: people looking at results, project integration, server admins
+          // The first step, for everyone: where to start, by what you want to do. The logo leads to the landing page
+          {to: '/docs/get-started/overview', label: 'Get started', position: 'left', activeBasePath: '/docs/get-started'},
+          // The generated index of the "Use cases" category (sidebars.ts)
+          {to: '/docs/use-cases', label: 'Use cases', position: 'left'},
+          // One sidebar per audience: people looking at results, project integration, server admins
           {
             type: 'dropdown',
             label: 'Docs',
-            // Where to start: one section per job, the same as the landing page's entry points
-            to: '/docs/get-started/overview',
             position: 'left',
             items: [
-              {type: 'docSidebar', sidebarId: 'start', label: 'Get started'},
               {type: 'docSidebar', sidebarId: 'userGuide', label: 'User guide: look at results'},
               {type: 'docSidebar', sidebarId: 'docs', label: "Project integration: send your project's results"},
               {type: 'docSidebar', sidebarId: 'admin', label: 'Admin: run the server'},
             ],
           },
           ...(site ? [{type: 'docSidebar', docsPluginId: 'site', sidebarId: 'defaultSidebar', label: site.label, position: 'left'} as const] : []),
-          // The generated index of the "Use cases" category (sidebars.ts)
-          {to: '/docs/use-cases', label: 'Use cases', position: 'left'},
-          // Where QA-Board is going: a docs page outside the sidebars, for every audience
-          {type: 'doc', docId: 'roadmap', label: 'Roadmap', position: 'left'},
-          {to: '/release-notes', label: 'Release notes', position: 'left'},
           {
-            to: '/blog',
+            type: 'dropdown',
+            label: "What's new",
             position: 'left',
-            label: 'Blog',
+            items: [
+              {to: '/release-notes', label: 'Release notes'},
+              // Where QA-Board is going: a docs page outside the sidebars, for every audience
+              {type: 'doc', docId: 'roadmap', label: 'Roadmap'},
+              {to: '/blog', label: 'Blog'},
+            ],
           },
           {
             href: 'https://github.com/Samsung/qaboard',

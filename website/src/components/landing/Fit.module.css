@@ -1,0 +1,24 @@
+.box {
+  display: flex;
+  align-items: flex-start;
+  justify-content: var(--qb-fit-justify, center);
+  min-width: 0;
+  aspect-ratio: 16 / 10;
+}
+
+.media {
+  width: var(--qb-fit);
+}
+.media figure {
+  margin: 0 auto;
+}
+
+/* On phones, a tall picture takes the width: it would be too small to read in the box */
+@media (max-width: 600px) {
+  .box {
+    aspect-ratio: auto;
+  }
+  .media {
+    width: 100%;
+  }
+}

@@ -300,6 +300,8 @@ To follow benchmarks over the commits, see [Trends](/docs/user-guide/trends#benc
 When a run saves a conversation with an LLM, its card shows it message by message, aligned with the reference
 run's: what the user asked, what the assistant answered, the tools it called and what they returned.
 
+<Shot id="commit/transcript" />
+
 1. **Read the scores**: each scorer's verdict next to the reference's, in bold when it flipped.
 2. **Click First difference.** Messages that are the same on both sides show once. A message that changed shows twice, new on
    the left, with the words that differ highlighted. The button then goes to the next difference.
@@ -320,8 +322,8 @@ Text files, like logs, tables and configuration files, are diffed with the refer
 VS Code. The reference is on the left: press <kbd>t</kbd>, or click the names above the text, to swap.
 
 <Shot
-  id="commit/transcript-diff"
-  caption="The same task before and after the change: the reference's reboot is refused until the operator confirms, the new assistant reboots the robot without asking."
+  id="commit/text-diff"
+  caption="A benchmark's table of latencies, before and after a change: from the median on, they go from 3 ms to over 500 ms."
 />
 
 - **In a narrow card**, click **Side-by-side** to switch to an inline diff.

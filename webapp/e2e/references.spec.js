@@ -2,12 +2,11 @@
 import { test, expect } from './fixtures/test';
 
 const project = 'group/repo';
-// this year's dates: names say the others' year
-const year = new Date().getFullYear();
+// dates of the page's year (its clock is set below): names say the others' year
 const commit = (id, message, branch = 'master') => ({
   id, hexsha: id, project_id: project, branch,
   committer_name: 'Alice', message,
-  authored_datetime: `${year}-09-01T10:00:00Z`, committed_datetime: '2026-09-01T10:00:00Z',
+  authored_datetime: '2026-09-01T10:00:00Z', committed_datetime: '2026-09-01T10:00:00Z',
   latest_output_datetime: '2026-09-01T10:00:00Z',
   batches: {}, data: {}, parents: [],
 });

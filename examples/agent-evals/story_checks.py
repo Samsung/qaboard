@@ -8,7 +8,7 @@ import re
 def transcript_has(ctx, inputs, pattern, not_in=None):
     """
     The transcript of the task `inputs` (transcript.txt) matches the regex `pattern` at the check's commit, and, with
-    `not_in: parent` (or a commit id), doesn't at that commit: what the transcript diff shows.
+    `not_in: parent` (or a commit id), doesn't at that commit: what comparing the two conversations shows.
     """
     def search(commit):
         runs = [r for r in ctx.runs(commit=commit, inputs=inputs) if not r.failed]

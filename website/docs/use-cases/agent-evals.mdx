@@ -2,22 +2,22 @@
 id: agent-evals
 title: "LLM agents: review every task, not an average"
 sidebar_label: LLM agent evals
-description: "For teams shipping LLM and agent features. Each eval task against the reference, transcripts diffed, pass rates and cost per commit, a gate on what must never happen."
+description: "For teams shipping LLM and agent features. Each eval task against the reference, conversations aligned turn by turn, pass rates and cost per commit, a gate on what must never happen."
 ---
 For teams shipping LLM or agent features who want their evals reviewed like any other part of the product.
 
 **A pass rate that moves by two points doesn't say what broke.** A prompt or a tool description changes, and the
 agent's behavior changes on tasks nobody looked at: it skips a confirmation, or costs twice as much per answer.
-QA-Board puts each task's result next to the reference's, with the transcripts diffed, and fails CI on the one thing
-that must never happen.
+QA-Board puts each task's result next to the reference's, with the two conversations aligned turn by turn, and fails CI on
+the one thing that must never happen.
 
-<Shot id="commit/transcript-diff" />
+<Shot id="commit/transcript" />
 
 ## What it changes for your team
 - **Task by task, against the reference.** Pass or fail, unsafe actions, turns, tokens and cost for every task, in the
   Summary and the Metrics diff, on every commit.
-- **The transcripts, diffed.** The request, each tool call and its result, the answer: what the agent does differently
-  shows line by line.
+- **The conversations, turn by turn.** The request, each tool call and its result, the answer. What's the same shows once, what
+  changed is side by side, and a button goes to the first difference. Each check's score is above, next to the reference's.
 - **Your report per task.** Your code writes HTML: each check, passed or failed, and why.
 - **A gate on what must never happen.** `qa gate` (experimental) fails CI when any task has an unsafe action, or when
   the pass rate drops, whoever made the change.
@@ -30,8 +30,9 @@ The pictures come from a demo assistant for robot fleet operators, right after t
 tools' descriptions and turned off a confirmation check.
 
 ### The assistant stopped asking
-Transcripts diffed with the reference's (above): the reference's reboot waits for the operator to confirm; after the
-change, it runs without asking, even after the operator said no.
+In the picture above, both assistants call `reboot_robot` at once. The reference's tool refuses, because the operator hasn't
+confirmed; after the change, the robot reboots. `asked_confirmation` failed, it passed before, and the tools' descriptions
+are marked as different: that's where to look first.
 
 ### Each check, and why it failed
 The task's report, written by your code: each check passed or failed and why, the unsafe actions, the conversation,
@@ -54,10 +55,9 @@ after being run again. Rules your project's owners set in the web app hold whate
 
 ## How it's set up {/* #the-configuration */}
 Each task is a YAML file, `tasks/<category>/<name>.yaml`: the request, the facts the agent can look up, the checks.
-The transcripts are text files, diffed by the text viewer; the reports are HTML. Save the messages as
-*transcript.json* instead, or an [Inspect](https://inspect.aisi.org.uk/) log, and the
-[transcript viewer](/docs/user-guide/other-viewers#transcripts) aligns each conversation with the reference's, turn
-by turn, with the tool calls, the scores and the first difference.
+Each run saves its conversation as *transcript.json*: the messages in OpenAI's shape, the tools the model was given, the
+checks as scores, tokens and times. The [transcript viewer](/docs/viewers#transcripts) also reads
+[Inspect](https://inspect.aisi.org.uk/)'s JSON logs as they are. The reports are HTML.
 
 Your evals already run with [promptfoo](https://www.promptfoo.dev/)? `qa upload results.json` makes a run of each of its tests, with
 its conversation, pass rate and cost, and no code to write: see [promptfoo's results](/docs/upload-results#promptfoo).
@@ -107,6 +107,6 @@ the prompt sweep.
 ## Where next
 <Cards>
   <Card title="The quality gate" to="/docs/quality-gate" eyebrow="Project integration">Rules for pass/fail and safety metrics, and costs. Experimental.</Card>
-  <Card title="Text diffs and HTML reports" to="/docs/user-guide/other-viewers#text" eyebrow="User guide">How to read transcripts and reports against the reference.</Card>
+  <Card title="Conversations with LLMs" to="/docs/user-guide/other-viewers#transcripts" eyebrow="User guide">How to read a conversation against the reference's: scores, first difference, tools.</Card>
   <Card title="Coding agents" to="/docs/agents" eyebrow="Project integration">Agents that run the same tests and read the same results as people.</Card>
 </Cards>
