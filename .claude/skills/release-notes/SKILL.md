@@ -22,7 +22,8 @@ grep -l '^draft: true' website/release-notes/*.md
   period is over and that is published.
 - The next months' drafts hold features that are built already and announced later, a few at a time. A change to one
   of those features edits its bullet there. What readers must act on (renames, changed defaults, upgrade steps,
-  security fixes) always goes in the current month's note, under its *Upgrading* themes.
+  security fixes) always goes in `website/docs/upgrade-notes.mdx`, and what affects most
+  people also in the current month's note, in a bullet under *Upgrading* that links to it.
 - When a note is full, group its bullets, one per feature area, and drop the polish: don't open another month ahead.
 - No file for the month yet (the month just changed): create it, then replace the generated commit list and TODOs
   with what your change adds (the frontmatter's TODOs are for maintainers to write at publication):

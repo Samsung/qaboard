@@ -110,7 +110,7 @@ Start with `qa gate --init >> qaboard.yaml`, check with `qa gate --explain`, cho
   repository, or on GitLab merge into the target branch), `others` (not the pull request's author) or `never`. It's a person's decision: never post it, propose the change of `accept` instead of making it.
 
 What isn't in https://samsung.github.io/qaboard/docs/quality-gate is in https://samsung.github.io/qaboard/docs/quality-gate-reference
-(`qa` from before August 2027 knows fewer of these keys, and stops with an error for the others).
+(`qa` before 2.2.0 knows fewer of these keys, and stops with an error for the others).
 
 ## bit_accuracy
 Which output files `qa check-bit-accuracy` compares byte for byte with the reference's: `patterns`, `ignore`,

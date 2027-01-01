@@ -19,11 +19,6 @@ What each section means: [README.md](README.md). The shot list is `docs-media/sh
   `scale` is now the frames' (`lib/record.ts`), so crops are right either way. Getting 2x frames (headed Chromium, or a
   device metrics override for the screencast) would need the clip budgets checked again.
 
-### Docs
-- **Versions named by a month of 2027**: pages and messages say "`qa` from August 2027" (or May, June), months of release notes
-  that were merged into fewer ones. Say the version instead: `git grep -nE "(May|June|August) 2027"` in `website/docs/`, `skills/`, `qaboard/`
-  and `backend/`. Those we checked are in `qa` 2.2.0. [S, docs]
-
 ## To decide
 
 ### Docs

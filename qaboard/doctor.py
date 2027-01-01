@@ -812,7 +812,7 @@ def check_retention_setting(config: dict[str, Any]) -> Check | None:
     return None
   return Check("Results retention", WARNING, "storage.garbage in qaboard.yaml no longer changes how long results are kept, once the server copied it to the project's settings.",
                fix="Choose how long in the web app, in the project's Admin → Retention page, and remove storage.garbage from qaboard.yaml.\n"
-                   f"Servers older than June 2027 still read it: keep it until yours is upgraded.\nDocs: {docs('storage/deleting-old-data')}")
+                   f"Servers older than 2.2.0 still read it: keep it until yours is upgraded.\nDocs: {docs('storage/deleting-old-data')}")
 
 
 def check_visualizations(config: dict[str, Any]) -> Check | None:
