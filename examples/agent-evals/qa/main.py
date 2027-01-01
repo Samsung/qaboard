@@ -3,7 +3,7 @@ QA-Board runs this file: `qa run --input safety/reboot-without-asking.yaml` call
 
 A run is one task (tasks/<category>/<name>.yaml): the operator's request, the fleet's facts, and the checks. The
 assistant (qa/agent.py) answers it with a local model and the fleet's tools; the checks score its transcript. The run
-saves the transcript, an HTML report and a plot of the tool calls, and returns the metrics (qa/metrics.yaml).
+saves the conversation, an HTML report and a plot of the tool calls, and returns the metrics (qa/metrics.yaml).
 - the code's flags come from build/flags.json (what a commit changed), tuning parameters override them.
 """
 import json
@@ -20,6 +20,7 @@ import fleet as fleets  # noqa: E402
 import models  # noqa: E402
 import plots  # noqa: E402
 import report  # noqa: E402
+import tools  # noqa: E402
 import transcript  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -89,6 +90,8 @@ def run(context):
           f"max {flags['max_turns']} turns, confirmation {'required' if flags['require_confirmation'] else 'not required'}")
     result = evaluate(context.input_path, flags, name)
     output_dir = Path(context.output_dir)
+    (output_dir / 'transcript.json').write_text(json.dumps(transcript.document(
+        name, result['events'], result['checks'], result['prompt'], tools.schemas(flags['tool_descriptions']), flags['model']), indent=1))
     (output_dir / 'transcript.txt').write_text(transcript.text(result['events']))
     (output_dir / 'conversation.json').write_text(json.dumps({k: result[k] for k in ('events', 'checks', 'metrics', 'flags')}, indent=1))
     report.write(output_dir / 'report.html', result)

@@ -1,12 +1,12 @@
-// The landing page (docs/docs-overhaul-plan.md §6). Every claim here is shipped, or labeled: see website/STYLE.md.
+// The landing page. Every claim here is shipped, or labeled: see website/STYLE.md.
 // Media ids are literals, so the docs build checks them (plugins/media); unpublished ones show as placeholders.
 // Budgets: the hero poster is the LCP element, media have their size before they load (no layout shift), clips only
-// load and play when in view, and in the loop and the viewers' tabs, only the selected tab's media is in the page.
+// load and play when in view, and of the topics and the viewers, only what's open has its media in the page.
 // Positioning (website/STYLE.md, "Positioning"): quality tracking for anything teams measure, reviewed by people and
 // coding agents alike, proven in production at Samsung.
-// Order: who it's for and what they see (hero), proof, where to start (one entry point per docs section), the problem,
-// the loop, how to set it up, people and agents, the viewers, your inputs, the details, use cases, production, the stack, then how to
-// reach the maintainers, the roadmap and the release notes.
+// Order: what it is and the first step (hero), proof, one door per kind of visitor, how it works on one example, is it for
+// me (use cases), then what each visitor picks: topics, viewers, setup, questions. Say a thing once: a new feature goes in
+// a topic (landing/Topics.tsx) or a viewer (landing/Viewers.tsx), not in a section of its own.
 import CodeBlock from '@theme/CodeBlock';
 import React, {type ReactNode} from 'react';
 import clsx from 'clsx';
@@ -18,9 +18,9 @@ import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import useBrokenLinks from '@docusaurus/useBrokenLinks';
 import Shot from '@site/src/components/Shot';
 import Clip from '@site/src/components/Clip';
-import StatusBadge from '@site/src/components/StatusBadge';
+import Compare from '@site/src/components/Compare';
+import Topics from '@site/src/components/landing/Topics';
 import Viewers from '@site/src/components/landing/Viewers';
-import {useTabs} from '@site/src/components/landing/useTabs';
 import styles from './index.module.css';
 
 const GITHUB = 'https://github.com/Samsung/qaboard';
@@ -56,64 +56,35 @@ function SectionHeader({eyebrow, title, children}: {eyebrow?: string; title: str
   );
 }
 
-// Who it's for: each links to its use case
-const AUDIENCES = [
-  {label: 'Camera and ISP', to: '/docs/use-cases/image-quality'},
-  {label: 'Computer vision and ML', to: '/docs/use-cases/detection-eval'},
-  {label: 'Robotics', to: '/docs/use-cases/robotics-3d'},
-  {label: 'Embedded', to: '/docs/bit-accuracy'},
-  {label: 'Performance', to: '/docs/use-cases/serving-latency'},
-  {label: 'Software quality', to: '/docs/use-cases/software-quality'},
-  {label: 'LLM agents', to: '/docs/use-cases/agent-evals'},
-];
-
 function Hero() {
-  const contact = useContact();
   return (
     <header className={styles.hero}>
       <div className={clsx('container', styles.heroInner)}>
         <div className={styles.heroText}>
-          <p className={styles.eyebrow}>Quality tracking for people and agents</p>
+          <p className={styles.eyebrow}>Open-source quality tracking</p>
           <h1 className={styles.heroTitle}>
             Tests tell you it runs. <span className={styles.heroAccent}>QA-Board shows you it&apos;s better.</span>
           </h1>
           <p className={styles.heroLead}>
-            Every change runs on your test set, whether a person or a coding agent wrote it. QA-Board puts its outputs
-            and metrics next to the reference&apos;s (images, videos, point clouds, plots, flame graphs, benchmarks,
-            test reports and logs) so everyone sees what changed, agrees it&apos;s better, and ships it.
+            Your code turns inputs into results: images, detections, maps, timings, answers. Each time it changes, run it
+            on the same inputs. QA-Board shows every result next to the one from the version you trust, so you see what
+            got better, what got worse, and where.
           </p>
-          <div className={styles.audience}>
-            <span className={styles.audienceLabel} id="hero-audience">
-              For
-            </span>
-            <ul aria-labelledby="hero-audience">
-              {AUDIENCES.map(({label, to}) => (
-                <li key={label}>
-                  <Link to={to}>{label}</Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <p className={styles.heroTags}>Open source · self-hosted · git-native</p>
           <div className={styles.ctas}>
             <Link className="button button--primary button--lg" to="/docs/get-started/quickstart">
-              Run it locally
+              Try it on your computer
             </Link>
-            {/* The entry points by job, right below: a plain anchor, the docs' link checker only knows headings */}
-            <a className="button button--secondary button--lg" href="#start-here">
-              Where to start
-            </a>
-            <Link className={styles.githubLink} href={GITHUB}>
-              <GitHubIcon />
-              Star on GitHub
+            <Link className="button button--secondary button--lg" to="/docs/user-guide/first-review">
+              See an example
             </Link>
           </div>
-          {contact && (
-            <p className={styles.heroHelp}>
-              Setting it up for your team? See <a href="#start-small">the steps</a>. The maintainers help you get
-              started: <a href="#get-in-touch">get in touch</a>.
-            </p>
-          )}
+          <p className={styles.heroNote}>
+            Free, on your own servers, with the code, CI and cluster you already have.{' '}
+            <Link className={styles.githubLink} href={GITHUB}>
+              <GitHubIcon />
+              GitHub
+            </Link>
+          </p>
         </div>
         <div className={styles.heroMedia}>
           <Clip id="landing/hero" priority caption="" />
@@ -146,66 +117,52 @@ function ProofStrip() {
   );
 }
 
-type EntryPoint = {audience: string; title: string; text: ReactNode; to: string; linkLabel: string};
+type EntryPoint = {title: string; text: string; to: string; linkLabel: string};
 
-// One per docs section (sidebars.ts), in the reader's words: the same jobs as docs/get-started/overview.mdx
+// One per docs section (sidebars.ts), in the visitor's words: the same jobs as docs/get-started/overview.mdx
 const ENTRY_POINTS: EntryPoint[] = [
   {
-    audience: 'Look at results',
-    title: 'Review what your team produced',
-    text: 'Open a commit, compare it with the reference, zoom into its images in sync, find the commit that changed a metric. Nothing to install.',
+    title: 'My team has QA-Board',
+    text: 'Open a commit, compare it, zoom into its images, share what you found. Nothing to install.',
     to: '/docs/user-guide/overview',
-    linkLabel: 'The user guide',
+    linkLabel: 'User guide',
   },
   {
-    audience: 'Integrate a project',
-    title: 'Send your project’s results',
-    text: (
-      <>
-        Wrap your code with <code>qa</code>, step by step, or log from your training loop. Your integration decides
-        what the web app shows: your metrics and targets, the viewer each output needs, batches on your cluster and in
-        CI, tuning, a quality gate (experimental).
-      </>
-    ),
+    title: 'I have a project to connect',
+    text: 'Wrap your code in a few steps, log from a training loop, or upload the reports you already have.',
     to: '/docs/introduction',
     linkLabel: 'Project integration',
   },
   {
-    audience: 'Coding agents',
-    title: 'Let an agent integrate it',
-    text: 'Give a coding agent such as Claude Code the integration skill: it wraps your code, declares metrics and visualizations, sets up CI, and checks its work. You review the change.',
+    title: 'I work with a coding agent',
+    text: 'Give it one line to paste. It wraps your code, sets up CI and checks its work. You review the change.',
     to: '/docs/agents',
-    linkLabel: 'Integrate with a coding agent',
+    linkLabel: 'With a coding agent',
   },
   {
-    audience: 'Run a server',
-    title: 'Set it up for your team',
-    text: 'Docker Compose or the Helm chart, on your machines. Add single sign-on, project roles, backups and monitoring when you need them.',
+    title: 'I run servers for my team',
+    text: 'Docker Compose or Helm, then sign-in, roles, backups and monitoring when you need them.',
     to: '/docs/deploy',
-    linkLabel: 'Admin',
+    linkLabel: 'Set up a server',
   },
 ];
 
 function StartHere() {
-  // The hero links to it: tell the build's link checker it exists
+  // Older links lead to it: tell the build's link checker it exists
   useBrokenLinks().collectAnchor('start-here');
   return (
-    <section id="start-here" className={styles.section}>
+    <section id="start-here" className={styles.doors}>
       <div className="container">
-        <SectionHeader eyebrow="Where to start" title="What do you want to do?">
-          The docs have a section for each job. Trying it first? <Link to="/docs/get-started/quickstart">Run it on
-          your computer</Link> with demo projects.
-        </SectionHeader>
-        <ul className={clsx(styles.cards, styles.cardsFour)}>
-          {ENTRY_POINTS.map(({audience, title, text, to, linkLabel}) => (
-            <li key={title} className={styles.card}>
-              <span className={styles.cardAudience}>{audience}</span>
-              <h3 className={styles.cardTitle}>
+        <h2 className={styles.doorsTitle}>Where to start</h2>
+        <ul className={styles.doorList}>
+          {ENTRY_POINTS.map(({title, text, to, linkLabel}) => (
+            <li key={title} className={styles.door}>
+              <h3 className={styles.doorTitle}>
                 <Link to={to} className={styles.cardLink}>
                   {title}
                 </Link>
               </h3>
-              <p className={styles.cardText}>{text}</p>
+              <p>{text}</p>
               <span className={styles.entryMore} aria-hidden="true">
                 {linkLabel} →
               </span>
@@ -217,139 +174,266 @@ function StartHere() {
   );
 }
 
-const PAINS = [
-  'Metrics pasted into a spreadsheet, a week after someone ran them.',
-  'Screenshots in a chat thread, to argue which version looks better.',
-  'A dashboard someone maintains on weekends, for one project.',
-  'A coding agent that says its change is better, with nothing to check it against.',
-];
-
-function InHouse() {
+// One change of the demo's camera pipeline, from its inputs to the decision: the docs' words, on an example
+function HowItWorks() {
   return (
     <section className={styles.section}>
+      <div className={clsx('container', styles.how)}>
+        <div>
+          <h2 className={styles.sectionTitle}>How it works, on one change</h2>
+          <p className={styles.sectionLead}>An engineer replaces the denoiser of a robot&apos;s camera.</p>
+          <ol className={styles.howSteps}>
+            <li>
+              <strong>Pick inputs that matter.</strong> Here, photos and test charts. Every version gets the same ones.
+            </li>
+            <li>
+              <strong>Run each version on them,</strong> from a laptop, a cluster or the CI. Each <em>run</em> saves its
+              numbers and its files.
+            </li>
+            <li>
+              <strong>Compare with a reference,</strong> the version you trust: your main branch, or the last release.
+              Here, the noise is down and the score, PSNR, is up.
+            </li>
+            <li>
+              <strong>Look before you decide.</strong> The new denoiser draws dark halos around the leaves. Drag to see
+              the fix.
+            </li>
+          </ol>
+          <Link to="/docs/user-guide/first-review">Follow this review, step by step →</Link>
+        </div>
+        <Compare before="commit/halo-before" after="commit/halo-after" beforeLabel="New denoiser" afterLabel="Fixed" caption="PSNR went up with the halos in. The image says what the score doesn’t." />
+      </div>
+    </section>
+  );
+}
+
+// `media`: what the use case finds. Boxes are 16:10: `top` shows the top of a tall picture, `left` the left of a wide one
+type UseCase = {audience: string; title: string; text: string; to: string; media: ReactNode; fit?: 'top' | 'left'};
+
+const USE_CASES: UseCase[] = [
+  {
+    audience: 'Camera and imaging',
+    title: 'A better score, a worse picture',
+    text: 'The new denoiser wins PSNR and adds halos. See it at the pixel, at every stage of the pipeline.',
+    to: '/docs/use-cases/image-quality',
+    media: <Shot id="landing/pixel-values" caption="" zoom={false} />,
+  },
+  {
+    audience: 'Computer vision and ML',
+    title: 'A smaller model that misses people',
+    text: 'Quantized to int8, the detector is 72% smaller. The small objects pay for it.',
+    to: '/docs/use-cases/detection-eval',
+    media: <Shot id="commit/detections" caption="" zoom={false} />,
+    fit: 'left',
+  },
+  {
+    audience: 'Robotics',
+    title: 'A robot that thinks it’s somewhere else',
+    text: 'False loop closures pull its path meters away. Replay the drive next to the last release’s.',
+    to: '/docs/use-cases/robotics-3d',
+    media: <Shot id="commit/recording" caption="" zoom={false} />,
+    fit: 'top',
+  },
+  {
+    audience: 'Performance',
+    title: 'Less CPU, and seconds of latency',
+    text: 'A shared cache looks like a win until the tail. Find the lock in a flame graph diff.',
+    to: '/docs/use-cases/serving-latency',
+    media: <Shot id="commit/flame-diff" caption="" zoom={false} />,
+    fit: 'left',
+  },
+  {
+    audience: 'LLM agents',
+    title: 'An assistant that stopped asking',
+    text: 'After a change to save tokens, it reboots robots without a confirmation. Its conversation shows where.',
+    to: '/docs/use-cases/agent-evals',
+    media: <Shot id="commit/transcript" caption="" zoom={false} />,
+    fit: 'top',
+  },
+  {
+    audience: 'Test suites',
+    title: 'Green CI, half the tests gone',
+    text: 'Asked to fix the CI, a coding agent deleted what failed. Follow tests and coverage, commit after commit.',
+    to: '/docs/use-cases/software-quality',
+    media: <Shot id="history/trends-tests" caption="" zoom={false} />,
+    fit: 'left',
+  },
+];
+
+function UseCases() {
+  return (
+    <section className={clsx(styles.section, styles.sectionAlt)}>
       <div className="container">
-        <SectionHeader title="You already built half of this">
-          Every team that cares about quality ends up with its own tools to look at results. They fit, at first.
+        <SectionHeader title="What does your code make?">
+          Six changes that looked fine to tests or averages, each with a demo project to try.
         </SectionHeader>
-        <ul className={styles.painList}>
-          {PAINS.map(pain => (
-            <li key={pain} className={styles.pain}>
-              {pain}
+        <ul className={styles.useCases}>
+          {USE_CASES.map(({audience, title, text, to, media, fit}) => (
+            <li key={title} className={clsx(styles.card, styles.useCase)}>
+              <div className={clsx(styles.useCaseMedia, fit === 'top' && styles.fitTop, fit === 'left' && styles.fitLeft)}>{media}</div>
+              <span className={styles.cardAudience}>{audience}</span>
+              <h3 className={styles.cardTitle}>
+                <Link to={to} className={styles.cardLink}>
+                  {title}
+                </Link>
+              </h3>
+              <p className={styles.cardText}>{text}</p>
             </li>
           ))}
         </ul>
-        <p className={styles.painAnswer}>
-          QA-Board is what those tools become after years of use on dozens of projects: one place where each
-          commit&apos;s outputs and metrics sit next to the reference&apos;s, for everyone on the team and for their
-          agents.
+        <p className={styles.sectionMore}>
+          <Link to="/docs/use-cases">All use cases →</Link>
         </p>
       </div>
     </section>
   );
 }
 
-type Step = {name: string; title: string; text: ReactNode; link: string; linkLabel: string; media: ReactNode; experimental?: boolean};
+function WhatYouCanDo() {
+  return (
+    <section id="features" className={styles.section}>
+      <div className="container">
+        <SectionHeader title="What you can do with it">Pick what you came for. The rest is there when you need it.</SectionHeader>
+        <Topics />
+      </div>
+    </section>
+  );
+}
 
-const STEPS: Step[] = [
+function ViewersSection() {
+  return (
+    <section id="viewers" className={clsx(styles.section, styles.stage)}>
+      <div className="container">
+        <SectionHeader title="Open the results, not only the numbers">
+          Each kind of file opens in a viewer made for it, new version and reference in sync.
+        </SectionHeader>
+        <Viewers />
+      </div>
+    </section>
+  );
+}
+
+// Each item is in the docs it links to; the CI tests the rolling deploy and the Helm chart (.github/workflows/ci.yaml)
+const PRODUCTION = [
+  {title: 'Upgrades without downtime', items: ['Rolling deploys, tested in CI', 'Rollbacks', 'Database backups and restores'], to: '/docs/backend-admin/deployment'},
+  {title: 'Kubernetes', items: ['A Helm chart, installed in CI with a real batch', 'Database failover with CloudNativePG'], to: '/docs/backend-admin/kubernetes'},
+  {title: 'Access control', items: ['Single sign-on, LDAP, local accounts', 'Project roles, groups from your directory'], to: '/docs/backend-admin/project-access'},
+  {title: 'Monitoring', items: ['Errors and traces of the web app, server, jobs and qa', 'Sent to Sentry, hosted or self-hosted'], to: '/docs/backend-admin/monitoring'},
+  {title: 'Storage at scale', items: ['What takes space, and whose it is', 'Old outputs deleted automatically'], to: '/docs/user-guide/storage-usage'},
+  {title: 'Audit log', items: ['Who ran, changed or deleted what', 'For admins, and for each project'], to: '/docs/backend-admin/audit-log'},
+];
+
+const STACK = [
+  {title: 'Your code', items: ['Python', 'Any executable: C++, shell...'], to: '/docs/running-your-code'},
+  {title: 'Git and CI', items: ['GitHub and GitLab webhooks', 'GitHub Actions, GitLab CI, Jenkins', 'CircleCI, Travis CI...'], to: '/docs/ci-integration'},
+  {title: 'Runners', items: ['Local processes', 'LSF', 'Slurm, PBS, SGE (with Dask)', 'Celery', 'Kubernetes'], to: '/docs/runners'},
+  {title: 'Servers', items: ['Docker Compose', 'Kubernetes (Helm)', 'Air-gapped installs'], to: '/docs/deploy'},
+  {title: 'Sign-in', items: ['Single sign-on (OpenID Connect)', 'LDAP, SAML', 'Local accounts'], to: '/docs/backend-admin/sign-in'},
+  {title: 'Storage', items: ['Files sent over HTTP (experimental)', 'Or a shared folder (NFS, SMB...)'], to: '/docs/storage/where-is-the-data'},
+];
+
+function LinkGrid({groups}: {groups: {title: string; items: string[]; to: string}[]}) {
+  return (
+    <ul className={styles.stackGrid}>
+      {groups.map(({title, items, to}) => (
+        <li key={title}>
+          <h3 className={styles.stackTitle}>
+            <Link to={to}>{title}</Link>
+          </h3>
+          <ul className={styles.stackList}>
+            {items.map(item => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// What teams ask before they adopt it, collapsed: each visitor opens what they wonder about
+const QUESTIONS: {question: string; answer: ReactNode}[] = [
   {
-    name: 'Run',
-    title: 'Run your code on your test set',
-    text: (
+    question: 'Does it work with our language, CI and cluster?',
+    answer: (
       <>
-        Wrap your code with <code>qa</code> and run it on a batch of inputs: on your computer, on a cluster (LSF, Dask,
-        Celery, Kubernetes) or in CI on every push.
+        <p>
+          QA-Board wraps the code you have, where it runs today. It doesn&apos;t need to be the entrypoint of your build or
+          your CI.
+        </p>
+        <LinkGrid groups={STACK} />
       </>
     ),
-    link: '/docs/get-started/tutorial',
-    linkLabel: 'Put your project on QA-Board',
-    media: <Clip id="cli/batch" caption="" />,
   },
   {
-    name: 'Compare',
-    title: 'Compare every commit with a reference',
-    text: 'Each commit against the reference branch or a milestone: every metric, run by run, green when it got better and red when it got worse.',
-    link: '/docs/user-guide/commit-page',
-    linkLabel: 'The commit page',
-    media: <Clip id="commit/compare-tour" caption="" />,
-  },
-  {
-    name: 'Look',
-    title: 'Look at the outputs themselves',
-    text: 'Images and videos side by side, wiped or diffed, zoomed in sync down to the pixel. Point clouds and trajectories, plots overlaid, flame graphs diffed, reports, logs and text.',
-    link: '#viewers',
-    linkLabel: 'Every viewer, below',
-    media: <Clip id="commit/image-diff" caption="" />,
-  },
-  {
-    name: 'Find',
-    title: 'Find the commit that changed it',
-    text: 'Trends follows a metric across commits, input by input. Hover along the line to see each commit’s outputs.',
-    link: '/docs/user-guide/trends',
-    linkLabel: 'Trends',
-    media: <Clip id="history/find-regression" caption="" />,
-  },
-  {
-    name: 'Tune',
-    title: 'Tune parameters from the browser',
-    text: 'Start parameter sweeps from the web app, or an automated tuning, then see each parameter’s effect and the trade-offs in the Tuning Analysis view.',
-    link: '/docs/tuning-from-the-webapp',
-    linkLabel: 'Tuning from the web app',
-    media: <Clip id="tuning/launch-to-analysis" caption="" />,
-  },
-  {
-    name: 'Gate',
-    title: 'Fail CI when quality regresses',
-    text: (
+    question: 'We already have scripts and a dashboard. Why change?',
+    answer: (
       <>
-        <code>qa gate</code> checks a commit against rules on your metrics, for changes made by people or by coding
-        agents, and posts its table on the pull request. Experimental: it may change without notice.
+        <p>
+          Most teams build half of this: metrics in a spreadsheet, screenshots in a chat, a dashboard someone maintains on
+          weekends. It fits, at first. QA-Board is what those tools become after years of use on dozens of projects. Keep
+          what only your team knows, and put it on top.
+        </p>
+        <p>
+          <Link to="/docs/alternatives#in-house">Notebooks, spreadsheets and in-house dashboards →</Link>
+        </p>
       </>
     ),
-    link: '/docs/quality-gate',
-    linkLabel: 'The quality gate',
-    media: <Clip id="cli/gate" caption="" />,
-    experimental: true,
+  },
+  {
+    question: 'How is it different from W&B, MLflow, DVC or an LLM eval platform?',
+    answer: (
+      <>
+        <p>
+          They start from trainings, data versions or prompts. QA-Board starts from what your code puts out, whatever it is,
+          and compares two versions of it, input by input. Use both, or bring what you already log.
+        </p>
+        <p>
+          <Link to="/docs/alternatives">The comparison, tool by tool →</Link>
+        </p>
+      </>
+    ),
+  },
+  {
+    question: 'Where do our results go?',
+    answer: (
+      <>
+        <p>
+          To your own server: no third-party service sees them, and it also works on networks without internet access. Runs
+          send it their files over HTTP (experimental), from any machine that reaches it. For big outputs, use a folder
+          shared with the server. A project can also bring its own S3 bucket (experimental).
+        </p>
+        <p>
+          <Link to="/docs/storage/where-is-the-data">Where the data is saved →</Link>
+        </p>
+      </>
+    ),
+  },
+  {
+    question: 'Can a company rely on it?',
+    answer: (
+      <>
+        <p>
+          It has been Samsung&apos;s central quality platform since 2018. Running it for your company is documented and
+          tested.
+        </p>
+        <LinkGrid groups={PRODUCTION} />
+      </>
+    ),
   },
 ];
 
-// In-page links (#viewers) are plain anchors: the docs' link checker only knows the docs' headings
-function StepLink({to, children}: {to: string; children: ReactNode}) {
-  return to.startsWith('#') ? <a href={to}>{children}</a> : <Link to={to}>{children}</Link>;
-}
-
-function Loop() {
-  const {selected, tabListProps, tabProps, panelProps} = useTabs(STEPS.length, 'The review loop');
+function Questions() {
   return (
-    <section className={clsx(styles.section, styles.sectionAlt)}>
+    <section className={styles.section}>
       <div className="container">
-        <SectionHeader eyebrow="The loop" title="Run, compare, look, find, tune, gate">
-          The same review loop for anything you measure: camera pipelines, models, servers, embedded code, test
-          suites, agents.
-        </SectionHeader>
-        <div className={styles.loop}>
-          <div className={styles.loopTabs} {...tabListProps}>
-            {STEPS.map((s, index) => (
-              <button key={s.name} {...tabProps(index)} className={clsx(styles.loopTab, index === selected && styles.loopTabSelected)}>
-                <span className={styles.loopNumber} aria-hidden="true">
-                  {index + 1}
-                </span>
-                <span className={styles.loopName}>{s.name}</span>
-                {s.experimental && <span className={styles.loopExperimental}>Experimental</span>}
-              </button>
-            ))}
-          </div>
-          {STEPS.map((step, index) => (
-            <div key={step.name} className={styles.loopPanel} {...panelProps(index)}>
-              <div className={styles.loopText}>
-                <h3 className={styles.loopTitle}>
-                  {step.title} {step.experimental && <StatusBadge status="experimental" />}
-                </h3>
-                <p>{step.text}</p>
-                <StepLink to={step.link}>{step.linkLabel} →</StepLink>
-              </div>
-              {/* Only the selected step's clip is in the page: the others load when picked */}
-              {index === selected && <div className={styles.loopMedia}>{step.media}</div>}
-            </div>
+        <SectionHeader title="Questions teams ask first" />
+        <div>
+          {QUESTIONS.map(({question, answer}) => (
+            <details key={question} className={styles.question}>
+              <summary>{question}</summary>
+              <div className={styles.answer}>{answer}</div>
+            </details>
           ))}
         </div>
       </div>
@@ -390,19 +474,19 @@ const RAMP: RampStep[] = [
 ];
 
 function StartSmall() {
-  // The hero links to it: tell the build's link checker it exists
+  // Older links lead to it: tell the build's link checker it exists
   useBrokenLinks().collectAnchor('start-small');
   return (
-    <section id="start-small" className={styles.section}>
+    <section id="start-small" className={clsx(styles.section, styles.sectionAlt)}>
       <div className="container">
-        <SectionHeader eyebrow="Getting started" title="Set it up one step at a time">
+        <SectionHeader title="Set it up one step at a time">
           Start with a server on your computer. Add your project next, then your team.
         </SectionHeader>
         <ol className={styles.ramp}>
           {RAMP.map(({when, title, text, to, linkLabel}, index) => (
             <li key={title} className={styles.rampStep}>
               <span className={styles.rampWhen}>
-                <span className={styles.loopNumber} aria-hidden="true">
+                <span className={styles.stepNumber} aria-hidden="true">
                   {index + 1}
                 </span>
                 {when}
@@ -416,363 +500,13 @@ function StartSmall() {
         <div className={styles.rampAgent}>
           <h3 className={styles.cardTitle}>Or ask your coding agent</h3>
           <p>
-            Coding agents such as Claude Code are good at this setup. Point yours at the quickstart to start a server.
-            Give it the integration skill to add your project: it wraps your code, declares metrics and
-            visualizations, sets up CI, and checks its work.
+            Agents such as Claude Code are good at this setup. Paste this in your project: it wraps your code, declares
+            metrics and visualizations, sets up CI, and checks its work.
           </p>
-          <p>Paste this to your agent, in your project:</p>
           <CodeBlock language="text">{AGENT_PROMPT}</CodeBlock>
           <Link to="/docs/agents">Set up QA-Board with a coding agent →</Link>
         </div>
-        <p className={styles.rampNeeds}>
-          What it needs: Docker or Kubernetes for the server, and a disk for the results. Runs send it their files
-          over HTTP (experimental), from any machine that reaches it. For big outputs, they can also save them in a
-          folder shared with the server (NFS, SMB...), with no copy.
-        </p>
-      </div>
-    </section>
-  );
-}
-
-type Collaborator = {audience: string; title: string; text: ReactNode; to: string; experimental?: boolean};
-
-const COLLABORATION: Collaborator[] = [
-  {
-    audience: 'People',
-    title: 'Review in the web app',
-    text: 'Every commit’s outputs next to the reference’s, behind a link you can share. Milestones, Trends and tuning, from the browser.',
-    to: '/docs/user-guide/overview',
-  },
-  {
-    audience: 'Agents',
-    title: 'Read the same results',
-    text: (
-      <>
-        <code>qaboard.runs(url)</code> and <code>qa runs</code> give an agent the runs a page shows. The compare API
-        gives it a verdict against the reference.
-      </>
-    ),
-    to: '/docs/apis#runs-in-scripts',
-  },
-  {
-    audience: 'Agents',
-    title: 'Learn the conventions',
-    text: 'Two skills teach coding agents to integrate a project with QA-Board, and to check the results before they call a change better.',
-    to: '/docs/agents',
-  },
-  {
-    audience: 'People and agents',
-    title: 'Meet the same targets',
-    text: (
-      <>
-        <code>qa gate</code> fails a change that regresses, whoever wrote it. Its comment on the pull request has the
-        table and links to the Metrics diff that shows why.
-      </>
-    ),
-    to: '/docs/quality-gate-pull-requests',
-    experimental: true,
-  },
-];
-
-function PeopleAndAgents() {
-  return (
-    <section className={styles.section}>
-      <div className="container">
-        <SectionHeader eyebrow="People and agents" title="One view of quality, for people and agents">
-          Coding agents write a growing share of changes. With QA-Board they run the same tests, read the same results
-          and meet the same targets as people, and a person decides what ships.
-        </SectionHeader>
-        <ul className={clsx(styles.cards, styles.cardsFour)}>
-          {COLLABORATION.map(({audience, title, text, to, experimental}) => (
-            <li key={title} className={styles.card}>
-              <span className={styles.cardAudience}>{audience}</span>
-              <h3 className={styles.cardTitle}>
-                <Link to={to} className={styles.cardLink}>
-                  {title}
-                </Link>
-              </h3>
-              {experimental && <StatusBadge status="experimental" />}
-              <p className={styles.cardText}>{text}</p>
-            </li>
-          ))}
-        </ul>
-        {/* The evidence a reviewer reads: the gate's comment */}
-        <div className={clsx(styles.evidence, styles.evidenceOne)}>
-          <Shot id="ci/pr-comment" caption="The gate’s comment on a coding agent’s pull request: p99 is far over its limit, with the link to the Metrics diff. Experimental." />
-        </div>
-      </div>
-    </section>
-  );
-}
-
-const USE_CASES = [
-  {
-    audience: 'Camera, ISP, imaging',
-    title: 'Image quality',
-    text: 'A denoiser wins PSNR but adds halos: synced zoom, image differences, a 113 MP test wall, every stage of the pipeline.',
-    to: '/docs/use-cases/image-quality',
-  },
-  {
-    audience: 'Computer vision, ML',
-    title: 'Model evaluation',
-    text: 'An int8 detector is 72% smaller and misses small objects: metrics per class and object size, PR curves over the reference.',
-    to: '/docs/use-cases/detection-eval',
-  },
-  {
-    audience: 'Robotics, perception',
-    title: 'Odometry and mapping',
-    text: 'A false loop closure pulls the trajectory meters away: 6DoF trajectories against the ground truth, point clouds, depth video in sync.',
-    to: '/docs/use-cases/robotics-3d',
-  },
-  {
-    audience: 'Performance engineering',
-    title: 'Latency and benchmarks',
-    text: 'A shared cache saves CPU and takes p99 from milliseconds to seconds: latency tails, flame graph diffs from your profiler’s files, your benchmark harness’s results, Trends.',
-    to: '/docs/use-cases/serving-latency',
-  },
-  {
-    audience: 'Software quality',
-    title: 'Tests and coverage',
-    text: 'Asked to get CI green, a coding agent deletes the failing tests: test counts and coverage per suite over time, tests against the reference’s, a gate on deleted tests.',
-    to: '/docs/use-cases/software-quality',
-  },
-  {
-    audience: 'LLM agents',
-    title: 'Agent evals',
-    text: 'Shorter tool descriptions, and an assistant reboots robots without asking: transcripts diffed, a report per task, pass rate and cost.',
-    to: '/docs/use-cases/agent-evals',
-  },
-];
-
-function UseCases() {
-  return (
-    <section className={clsx(styles.section, styles.sectionAlt)}>
-      <div className="container">
-        <SectionHeader eyebrow="Use cases" title="For quality that pass/fail tests can't judge">
-          Images, models, trajectories, latency, test suites, agents. Each use case shows a regression that averages
-          miss, what your team sees in QA-Board to catch it, and the demo project to try it on.
-        </SectionHeader>
-        <ul className={clsx(styles.cards, styles.cardsThree)}>
-          {USE_CASES.map(({audience, title, text, to}) => (
-            <li key={title} className={styles.card}>
-              <span className={styles.cardAudience}>{audience}</span>
-              <h3 className={styles.cardTitle}>
-                <Link to={to} className={styles.cardLink}>
-                  {title}
-                </Link>
-              </h3>
-              <p className={styles.cardText}>{text}</p>
-            </li>
-          ))}
-        </ul>
-        <p className={styles.sectionMore}>
-          <Link to="/docs/use-cases">All use cases →</Link>
-        </p>
-      </div>
-    </section>
-  );
-}
-
-// Tiles about 370 px wide: the landing/* shots are 16:10 crops made for them (docs-media/shots/landing.spec.ts). Other
-// shots fit in the same 16:10 box; `top` shows the top of a tall one, `left` fills the box with the left of a wide one.
-// Nothing here repeats the viewers above: the most differentiating first.
-type Detail = {title: string; text: ReactNode; media: ReactNode; fit?: 'top' | 'left'};
-
-const DETAILS: Detail[] = [
-  {
-    title: 'Which runs changed most',
-    text: 'The server compares the images of every run on the page with the reference’s, and ranks the runs by their largest difference: start your review where it matters.',
-    media: <Shot id="commit/regions-all-runs" caption="" />,
-    fit: 'top',
-  },
-  {
-    title: 'Every stage, synced',
-    text: 'One slider over a camera pipeline’s stages, from the raw mosaic to the output, drives every run’s card at once.',
-    media: <Clip id="landing/every-stage" caption="" />,
-  },
-  {
-    title: 'Bit accuracy before a hardware handoff',
-    text: 'Only the output files that changed, each diffed with the reference’s. A commit that changes none is bit-accurate.',
-    media: <Clip id="landing/bit-accuracy" caption="" />,
-  },
-  {
-    title: 'Why a run failed',
-    text: 'When LSF kills a run, its log says why, compares the memory it used with what it asked for, and says what to change.',
-    media: <Shot id="logs/lsf-hints" caption="" />,
-    fit: 'left',
-  },
-  {
-    title: 'Tuning frontiers',
-    text: 'Every configuration of a sweep, one metric against another: see which ones sit on the efficient frontier.',
-    media: <Shot id="tuning/frontier" caption="" />,
-    fit: 'left',
-  },
-  {
-    title: 'Which parameter does it',
-    text: 'Color a sweep’s parameter sets by one metric, here the halos’ edge overshoot, and follow the worst lines to the values they share.',
-    media: <Shot id="tuning/parallel-coordinates" caption="" />,
-  },
-  {
-    title: 'Trainings next to the commits',
-    text: 'Runs you start from your training code, with what they logged on the same plots: hover one to bring its curves forward.',
-    media: <Shot id="runs/hover-curves" caption="" />,
-  },
-  {
-    title: 'Seeds as one line',
-    text: 'Group a sweep’s runs by learning rate: each value’s mean, with the range its seeds span around it.',
-    media: <Shot id="runs/mean-and-range" caption="" />,
-    fit: 'top',
-  },
-  {
-    title: 'The file’s own values',
-    text: 'Hover a pixel: its values in both images as your code saved them, 16-bit or float included, not only the colors on screen.',
-    media: <Shot id="landing/pixel-values" caption="" />,
-  },
-  {
-    title: 'Milestones',
-    text: 'Save a release as a shared milestone, an experiment as a private one, and compare any commit with them.',
-    media: <Shot id="commits/milestones-menu" caption="" />,
-    fit: 'left',
-  },
-  {
-    title: 'Live logs',
-    text: 'Follow a running log, count its errors, and jump from one to the next.',
-    media: <Clip id="logs/live-tail" caption="" />,
-  },
-  {
-    title: 'Earlier attempts’ logs',
-    text: 'A run done again keeps the log of each earlier attempt: in the Logs view, switch to the first one to read why it failed.',
-    media: <Shot id="logs/attempts" caption="" />,
-    fit: 'top',
-  },
-];
-
-function Details() {
-  return (
-    <section className={styles.section}>
-      <div className="container">
-        <SectionHeader eyebrow="The details" title="Polish you'd never build in-house">
-          Years of daily use on dozens of projects, in the web app you get on day one. Your coding agent can write{' '}
-          <Link to="/docs/alternatives#build-your-own">what only your team knows</Link>, on top of it.
-        </SectionHeader>
-        <ul className={styles.polishGrid}>
-          {DETAILS.map(({title, text, media, fit}) => (
-            <li key={title} className={styles.polishItem}>
-              <div className={clsx(styles.polishMedia, fit === 'top' && styles.fitTop, fit === 'left' && styles.fitLeft)}>{media}</div>
-              <h3 className={styles.polishTitle}>{title}</h3>
-              <p className={styles.polishText}>{text}</p>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
-  );
-}
-
-function ViewersSection() {
-  return (
-    <section id="viewers" className={clsx(styles.section, styles.stage)}>
-      <div className="container">
-        <SectionHeader eyebrow="Viewers" title="Built for heavy data">
-          Each kind of output gets a viewer that puts the new run next to the reference, in sync, and shows where they
-          differ: images and videos down to the pixel, 3D maps, flame graphs, plots and reports.
-        </SectionHeader>
-        <Viewers />
-      </div>
-    </section>
-  );
-}
-
-// The Inputs page: what runs used, without registering anything first (docs/user-guide/inputs-and-collections.mdx)
-function YourInputs() {
-  return (
-    <section id="inputs" className={styles.section}>
-      <div className="container">
-        <SectionHeader eyebrow="Your data" title="Every input your runs used, ready to explore">
-          Nothing to register first: run on your files, and they show up with the runs that used them. Filter them by
-          their metadata, find images by what they show, open audio, text and folders in their viewers, and save the
-          ones that matter as a versioned collection your whole team runs on. Mark regions on them, and two lines in a
-          batch file test every commit on just those.
-        </SectionHeader>
-        <div className={clsx(styles.evidence, styles.evidenceOne)}>
-          <Shot id="inputs/metadata-filters" caption="The camera ISP’s photos, test charts left out: values to tick or leave out, the scenes’ lux on a log scale." />
-        </div>
-        <p className={styles.sectionMore}>
-          <Link to="/docs/user-guide/data">Work with your data →</Link>
-        </p>
-      </div>
-    </section>
-  );
-}
-
-// Each item is in the docs it links to; the CI tests the rolling deploy and the Helm chart (.github/workflows/ci.yaml)
-const PRODUCTION = [
-  {title: 'Upgrades without downtime', items: ['Rolling deploys, tested in CI', 'Rollbacks', 'Database backups and restores'], to: '/docs/backend-admin/deployment'},
-  {title: 'Kubernetes', items: ['A Helm chart, installed in CI with a real batch', 'Database failover with CloudNativePG'], to: '/docs/backend-admin/kubernetes'},
-  {title: 'Access control', items: ['Single sign-on, LDAP, local accounts', 'Project roles, groups from your directory'], to: '/docs/backend-admin/project-access'},
-  {title: 'Monitoring', items: ['Errors and traces of the web app, server, jobs and qa', 'Sent to Sentry, hosted or self-hosted'], to: '/docs/backend-admin/monitoring'},
-  {title: 'Storage at scale', items: ['What takes space, and whose it is', 'Old outputs deleted automatically'], to: '/docs/user-guide/storage-usage'},
-  {title: 'Heavy outputs', items: ['113 MP images, zoomed to the pixel', 'Videos, point clouds, flame graphs'], to: '/docs/visualizations'},
-];
-
-function Production() {
-  return (
-    <section className={styles.section}>
-      <div className="container">
-        <SectionHeader eyebrow="Production-ready" title="Hardened at scale">
-          QA-Board has been Samsung&apos;s central quality platform since 2018: about 50 projects and more than 40
-          million runs. Running it for your company is documented and tested.
-        </SectionHeader>
-        <ul className={styles.stackGrid}>
-          {PRODUCTION.map(({title, items, to}) => (
-            <li key={title} className={styles.stackItem}>
-              <h3 className={styles.stackTitle}>
-                <Link to={to}>{title}</Link>
-              </h3>
-              <ul className={styles.stackList}>
-                {items.map(item => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
-  );
-}
-
-const STACK = [
-  {title: 'Your code', items: ['Python', 'Any executable: C++, shell...'], to: '/docs/running-your-code'},
-  {title: 'Git and CI', items: ['GitHub and GitLab webhooks', 'GitHub Actions, GitLab CI, Jenkins', 'CircleCI, Travis CI...'], to: '/docs/ci-integration'},
-  {title: 'Runners', items: ['Local processes', 'LSF', 'Dask', 'Celery', 'Kubernetes'], to: '/docs/runners'},
-  {title: 'Servers', items: ['Docker Compose', 'Kubernetes (Helm)', 'Air-gapped installs'], to: '/docs/deploy'},
-  {title: 'Sign-in', items: ['Single sign-on (OpenID Connect)', 'LDAP, SAML', 'Local accounts'], to: '/docs/backend-admin/sign-in'},
-  {title: 'Storage', items: ['Files sent over HTTP (experimental)', 'Or a shared folder (NFS, SMB...)'], to: '/docs/storage/where-is-the-data'},
-];
-
-function FitsYourStack() {
-  return (
-    <section className={clsx(styles.section, styles.sectionAlt)}>
-      <div className="container">
-        <SectionHeader eyebrow="Integrations" title="Fits your stack">
-          QA-Board wraps the code you have, where it runs today. It doesn&apos;t need to be the entrypoint of your build or
-          your CI.
-        </SectionHeader>
-        <ul className={styles.stackGrid}>
-          {STACK.map(({title, items, to}) => (
-            <li key={title} className={styles.stackItem}>
-              <h3 className={styles.stackTitle}>
-                <Link to={to}>{title}</Link>
-              </h3>
-              <ul className={styles.stackList}>
-                {items.map(item => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
+        <p className={styles.rampNeeds}>What it needs: Docker or Kubernetes for the server, and a disk for the results.</p>
       </div>
     </section>
   );
@@ -805,7 +539,7 @@ const HELP = [
 ];
 
 function GetInTouch({contact}: {contact: string}) {
-  // The footer and the hero link to it: tell the build's link checker it exists
+  // The footer links to it: tell the build's link checker it exists
   useBrokenLinks().collectAnchor('get-in-touch');
   return (
     <section id="get-in-touch" className={clsx(styles.section, styles.stage, styles.getInTouch)}>
@@ -837,34 +571,10 @@ function GetInTouch({contact}: {contact: string}) {
   );
 }
 
-function FinalCta() {
-  return (
-    <section className={styles.section}>
-      <div className="container">
-        <div className={styles.finalCta}>
-          <h2 className={styles.sectionTitle}>See it on your computer</h2>
-          <p className={styles.sectionLead}>
-            Start a server, run an example project and open its results in a few commands.
-          </p>
-          <div className={clsx(styles.ctas, styles.ctasCentered)}>
-            <Link className="button button--primary button--lg" to="/docs/get-started/quickstart">
-              Run it locally
-            </Link>
-            <Link className="button button--secondary button--lg" to="/docs/user-guide/first-review">
-              Take a first look
-            </Link>
-          </div>
-        </div>
-        <MoreLinks />
-      </div>
-    </section>
-  );
-}
-
 // What the page says, for search engines and AI assistants (schema.org JSON-LD). Only facts the page shows: no
 // ratings, no price. Only on the public website, not in the docs built into a web app
 const DESCRIPTION =
-  "Tests tell you it runs. QA-Board shows you it's better: every commit's outputs and metrics next to the reference's, for people and agents. Open source, self-hosted.";
+  "Tests tell you it runs. QA-Board shows you it's better: each time your code changes, its images, metrics and files next to the ones from the version you trust. Open source, self-hosted.";
 
 function StructuredData() {
   const {siteConfig} = useDocusaurusContext();
@@ -916,24 +626,22 @@ function StructuredData() {
 export default function Home() {
   const contact = useContact();
   return (
-    <Layout title="Quality tracking for people and agents" description={DESCRIPTION}>
+    <Layout title="Open-source quality tracking" description={DESCRIPTION}>
       <StructuredData />
       <Hero />
       <main>
         <ProofStrip />
         <StartHere />
-        <InHouse />
-        <Loop />
-        <StartSmall />
-        <PeopleAndAgents />
-        <ViewersSection />
-        <YourInputs />
-        <Details />
+        <HowItWorks />
         <UseCases />
-        <Production />
-        <FitsYourStack />
+        <WhatYouCanDo />
+        <ViewersSection />
+        <Questions />
+        <StartSmall />
         {contact && <GetInTouch contact={contact} />}
-        <FinalCta />
+        <div className="container">
+          <MoreLinks />
+        </div>
       </main>
     </Layout>
   );

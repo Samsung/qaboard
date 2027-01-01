@@ -1,7 +1,7 @@
 # agent-evals: the fleet assistant (`kitefin/fleet-assistant`)
 
 ## Purpose
-- **Shows:** the same review loop for an LLM feature: pass rates and costs per task, transcripts diffed between
+- **Shows:** the same review loop for an LLM feature: pass rates and costs per task, conversations aligned between
   commits, an HTML report per task, and the experimental gate catching an unsafe change.
 - **Audience:** teams shipping LLM or agent features who want evals reviewed like any other algorithm.
 - **Phase 3.**
@@ -67,7 +67,7 @@ outputs:
   metrics: qa/metrics.yaml
   visualizations:
     - name: Transcript
-      path: transcript.txt      # roles, tool calls and results, one block per turn: the text viewer diffs it
+      path: transcript.json     # messages, tool calls and results, tools, checks as scores: the transcript viewer aligns it
     - name: Report
       path: report.html         # the task, each check with pass/fail and why, tokens and cost
     - name: Tool calls
@@ -163,5 +163,5 @@ pass rates, tokens and cost are the same from run to run; times aren't.
 - **The prompts sweep is over `prompt` only** (v2, v3, v4), on `prompt-v4`: all three were computed by then.
 
 ## Shots it must make possible
-`commit/transcript-diff`, `commit/agent-report`, and the gate on an agent's change for the vision page and the blog
+`commit/transcript`, `commit/agent-report`, and the gate on an agent's change for the vision page and the blog
 post on reviewing agents' changes.

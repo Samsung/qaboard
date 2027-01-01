@@ -9,7 +9,7 @@ Two needs met in the same discussion, and they share most of their parts:
 
 - **Teams building on LLMs** (products with prompts, tools and agents; teams that fine-tune, distill or quantize
   models) want their evals reviewed like the rest of the product. `examples/agent-evals` shows the start: tasks as
-  inputs, transcripts diffed as text, pass rates gated.
+  inputs, conversations aligned with the reference's, pass rates gated.
 - **Subjective validation** of image, video or audio quality between versions: people compare outputs without
   knowing which version made them, several people judge the same items, and a release needs enough of them to agree.
 
@@ -101,8 +101,8 @@ Each step is useful without the next, and small steps are one pull request.
   json` or `inspect log convert --to json`.
 - **Metrics from an Inspect log** in Python (`qaboard/transcripts.py`, like `junit_metrics` and
   `benchmark_metrics`): each scorer's metric, tokens, time, turns, tool errors. Then `qa upload` reads them.
-- **`examples/agent-evals` writes `transcript.json`** next to `transcript.txt`, and the use case page shows the
-  viewer (needs a reseed of the demo, `docs/todo/docs.md`).
+- **`examples/agent-evals` writes `transcript.json`** next to `transcript.txt` (done, `qa/transcript.py`), and the use case
+  page shows the viewer: a stand-in until the demo is reseeded and the shot captured (`docs/todo/docs.md`).
 - **Prompt and tool definitions next to the conversation**: the system prompt's diff against the reference's is in
   the viewer already when it's a message; tool definitions come with Inspect's events (`events[].tools`).
 - **A `qb.Transcript` kind for logged media**: sampled conversations at each step of a training or an RL run,

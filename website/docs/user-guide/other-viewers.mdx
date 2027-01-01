@@ -304,7 +304,9 @@ To follow benchmarks over the commits, see [Trends](/docs/user-guide/trends#benc
 When a run saves a conversation with an LLM, its card shows it message by message, aligned with the reference
 run's: what the user asked, what the assistant answered, the tools it called and what they returned.
 
-<Playground id="transcripts" />
+<Playground id="transcripts">
+  <Shot id="commit/transcript" />
+</Playground>
 
 1. **Read the scores**: each scorer's verdict next to the reference's, in bold when it flipped.
 2. **Click First difference.** Messages that are the same on both sides show once. A message that changed shows twice, new on
@@ -326,8 +328,8 @@ Text files, like logs, tables and configuration files, are diffed with the refer
 VS Code. The reference is on the left: press <kbd>t</kbd>, or click the names above the text, to swap.
 
 <Shot
-  id="commit/transcript-diff"
-  caption="The same task before and after the change: the reference's reboot is refused until the operator confirms, the new assistant reboots the robot without asking."
+  id="commit/text-diff"
+  caption="A benchmark's table of latencies, before and after a change: from the median on, they go from 3 ms to over 500 ms."
 />
 
 - **In a narrow card**, click **Side-by-side** to switch to an inline diff.
@@ -462,10 +464,12 @@ reads (NIfTI, MRC) and their largest size.
 When a run says what happened and when, like a robot's collisions, its planner's errors or a lidar's timeouts, its card starts
 with what changed: the events that are **new**, those that are **gone** since the reference, and the errors that **changed**.
 
-<Shot
-  id="commit/events"
-  caption="After a change of the planner, no path was found, then the robot hit a pallet. The lidar's timeout is gone, and the robot didn't dock."
-/>
+<Playground id="events">
+  <Shot
+    id="commit/events"
+    caption="After a change of the planner, no path was found, then the robot hit a pallet. The lidar's timeout is gone, and the robot didn't dock."
+  />
+</Playground>
 
 - **Click an event** to see it: the [recording](#recordings) and the reference's go to that time, paused, and so does the line on the plots of
   the recording's topics. Click it again to go back there. The page's link keeps it: send it to show someone what you mean.

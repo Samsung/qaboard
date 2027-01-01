@@ -234,8 +234,8 @@ master the docs build downloads).
 - **Another page** in a clip: `ui.goto(url)` (a path of the stack, e.g. `ui.demo.commitUrl(...)`) waits like the first
   load and isn't recorded: the next frame shows the new page loaded, the cursor where it was, the shot's masks applied.
   The clip's `region` stays the same: the new page should put what matters in the same place.
-- **Landing tiles** (`landing/*` except the hero): 16:10 crops (`region`/`target` boxes) about 600-800 CSS px wide, so
-  that their text reads at the tiles' 370 px.
+- **The landing page** shows most shots in a 16:10 box (`website/src/components/landing/Fit.tsx`), and its use cases' at
+  about 350 px wide: `landing/*`, except the hero, are 16:10 crops (`region`/`target` boxes) about 600-800 CSS px wide.
 - **Recording:** the CDP screencast (`Page.startScreencast`, JPEG quality 92, every frame), not Playwright's video,
   which is too blurry. Frames arrive only when the page repaints, each with a timestamp: `record.ts` writes
   `out/<id>/frames/NNNNN.jpg` and an ffmpeg concat list with each frame's duration.
@@ -534,9 +534,9 @@ files and its `standin:` key in the same pull request.
       caption: ...
 ```
 
-The list of events comes from a script, [`standins/make.py`](standins/make.py), that takes pictures of the viewer's
-playground. The pages that don't show results files (people, quotas, audit logs) come from their own specs, run on the web
-app of a development server whose database is the demo's: `DEMO_BASE_URL=http://localhost:3000`.
+The list of events and the conversation with an LLM come from a script, [`standins/make.py`](standins/make.py), that takes
+pictures of the viewers' playgrounds. The pages that don't show results files (people, quotas, audit logs) come from their
+own specs, run on the web app of a development server whose database is the demo's: `DEMO_BASE_URL=http://localhost:3000`.
 
 Say in a comment how it was made and how it differs from the capture (other numbers, mocked data). Stand-ins follow
 the same rules as captures: the demo world only, real outputs and measurements, never a made-up number.

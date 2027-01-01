@@ -661,6 +661,9 @@ logs of [Inspect](https://inspect.aisi.org.uk/) and the results of [promptfoo](h
 
 The viewer shows a conversation with an LLM next to the reference run's: messages, tool calls and their results,
 reasoning, scores. How people read it: [Conversations with LLMs](/docs/user-guide/other-viewers#transcripts).
+
+<Shot id="commit/transcript" />
+
 It reads:
 
 - **Inspect's logs as JSON**: the whole eval, with a menu to pick the sample and epoch, its scores with their
@@ -686,6 +689,10 @@ def run(context):
     }))
 ```
 
+To write it from an agent's own loop, with the tools, tokens and times:
+[`qa/transcript.py`](https://github.com/Samsung/qaboard/blob/master/examples/agent-evals/qa/transcript.py) of the
+[agent evals example](/docs/use-cases/agent-evals).
+
 Samples are matched with the reference's by `id` and `epoch`. Message ids, token counts and times never count as
 differences, nor does the order of a tool call's arguments. A file picked by its name that isn't a conversation is
 shown as text.
@@ -695,7 +702,7 @@ shown as text.
 
 Text files are diffed with the reference's in [Monaco](https://microsoft.github.io/monaco-editor/), the editor of
 VS Code. Save what you want people to diff as text: a percentile table, the registers of a hardware model, a
-transcript.
+configuration.
 
 <Shot
   id="commit/text-diff"

@@ -42,17 +42,10 @@
 }
 
 .heroLead {
-  margin-bottom: 0.75rem;
+  margin-bottom: 1.25rem;
   font-size: 1.15rem;
   line-height: 1.55;
   color: var(--ifm-color-emphasis-800);
-}
-
-.heroTags {
-  margin-bottom: 1.5rem;
-  color: var(--ifm-color-emphasis-700);
-  font-size: 0.95rem;
-  font-weight: 600;
 }
 
 .ctas {
@@ -61,9 +54,10 @@
   align-items: center;
   gap: 0.75rem 1rem;
 }
-
-.ctasCentered {
-  justify-content: center;
+/* Both on one row, in the hero's narrow column */
+.ctas :global(.button) {
+  padding: 0.6rem 1.15rem;
+  font-size: 1.05rem;
 }
 
 .githubLink {
@@ -78,48 +72,15 @@
   text-decoration: none;
 }
 
-/* Who it's for: links to the use cases */
-.heroHelp {
-  margin: 1rem 0 0;
+.heroNote {
+  margin: 1.1rem 0 0;
   color: var(--ifm-color-emphasis-800);
   font-size: 0.95rem;
+  line-height: 1.6;
 }
-
-.audience {
-  display: flex;
-  align-items: baseline;
-  gap: 0.6rem;
-  margin-bottom: 1rem;
-}
-.audienceLabel {
-  flex: none;
-  color: var(--ifm-color-emphasis-700);
-  font-size: 0.95rem;
-  font-weight: 600;
-}
-.audience ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.audience a {
-  display: inline-block;
-  padding: 0.2rem 0.75rem;
-  border: 1px solid var(--ifm-color-emphasis-300);
-  border-radius: 999px;
-  background: var(--ifm-background-surface-color);
-  color: var(--ifm-font-color-base);
-  font-size: 0.88rem;
-  font-weight: 600;
-  line-height: 1.5;
-}
-.audience a:hover {
-  border-color: var(--ifm-color-primary);
-  color: var(--ifm-color-primary);
-  text-decoration: none;
+.heroNote .githubLink {
+  margin-left: 0.25rem;
+  vertical-align: middle;
 }
 
 /* The hero clip: its frame, or its placeholder, keeps its size before it loads */
@@ -192,21 +153,6 @@
   margin: 1.5rem 0 0;
 }
 
-/* Screenshots that prove a section's cards: two side by side, stacked on phones */
-.evidence {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  align-items: start;
-  gap: 1.5rem;
-  margin-top: 2rem;
-}
-
-/* A single one stays readable, centered */
-.evidenceOne {
-  grid-template-columns: minmax(0, 46rem);
-  justify-content: center;
-}
-
 /* The viewers, on a dark stage in both themes: the colors the section's text and controls use, redefined */
 .stage {
   --ifm-font-color-base: #e4e8ef;
@@ -228,7 +174,7 @@
   background:
     radial-gradient(ellipse 90% 60% at 50% 0%, rgba(54, 104, 186, 0.35) 0%, transparent 70%),
     #0c121d;
-  /* #viewers, from the loop, lands under the sticky navbar */
+  /* #viewers lands under the sticky navbar */
   scroll-margin-top: var(--ifm-navbar-height);
 }
 .stage code {
@@ -236,148 +182,7 @@
   color: inherit;
 }
 
-/* You already built half of this */
-.painList {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1rem;
-  margin: 0 0 1.5rem;
-  padding: 0;
-  list-style: none;
-}
-
-.pain {
-  padding: 1rem 1.1rem;
-  border-left: 3px solid var(--ifm-color-emphasis-400);
-  background: var(--ifm-color-emphasis-100);
-  border-radius: 0 var(--ifm-global-radius) var(--ifm-global-radius) 0;
-  font-style: italic;
-  line-height: 1.5;
-}
-
-.painAnswer {
-  max-width: 46rem;
-  margin: 0;
-  font-size: 1.1rem;
-  font-weight: 600;
-  line-height: 1.55;
-}
-
-/* The loop: tabs on the left, the step on the right */
-.loop {
-  display: grid;
-  grid-template-columns: minmax(10rem, 13rem) minmax(0, 1fr);
-  gap: 2rem;
-  align-items: start;
-}
-
-.loopTabs {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.loopTab {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  width: 100%;
-  padding: 0.6rem 0.8rem;
-  border: 1px solid transparent;
-  border-radius: var(--ifm-global-radius);
-  background: transparent;
-  color: var(--ifm-font-color-base);
-  font: inherit;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-}
-.loopTab:hover {
-  background: var(--ifm-color-emphasis-200);
-}
-.loopTab:focus-visible {
-  outline: 2px solid var(--ifm-color-primary);
-  outline-offset: 2px;
-}
-
-.loopTabSelected,
-.loopTabSelected:hover {
-  border-color: var(--ifm-color-primary);
-  background: var(--ifm-background-surface-color);
-  color: var(--ifm-color-primary);
-}
-
-.loopNumber {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 1.6rem;
-  height: 1.6rem;
-  border-radius: 50%;
-  background: var(--ifm-color-emphasis-300);
-  color: var(--ifm-font-color-base);
-  font-size: 0.8rem;
-}
-.loopTabSelected .loopNumber {
-  background: var(--ifm-color-primary);
-  color: var(--qb-on-primary);
-}
-
-.loopName {
-  font-size: 1.05rem;
-}
-
-.loopExperimental {
-  margin-left: auto;
-  color: var(--ifm-color-emphasis-700);
-  font-size: 0.7rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.loopPanel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
-  min-width: 0;
-}
-
-/* The tabs that aren't selected (their text stays in the page for search engines, see useTabs) */
-.loopPanel[hidden] {
-  display: none;
-}
-
-.loopTitle {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
-  font-size: 1.35rem;
-}
-
-.loopText p {
-  max-width: 44rem;
-  margin-bottom: 0.5rem;
-  font-size: 1.05rem;
-  line-height: 1.55;
-}
-
-.loopMedia figure {
-  margin: 0.5rem 0 0;
-}
-
-/* Cards: use cases and roadmap */
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
-  gap: 1rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
+/* Cards: the use cases and the steps */
 
 .card {
   position: relative;
@@ -410,15 +215,6 @@
   font-size: 1.2rem;
 }
 
-@media (min-width: 997px) {
-  .cardsThree {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .cardsFour {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
 /* The whole card is clickable, through its title's link */
 .cardLink::after {
   content: '';
@@ -443,65 +239,182 @@
   line-height: 1.5;
 }
 
-/* Polish grid */
-.polishGrid {
+/* Use cases: a picture, then what it finds. Every picture gets the same box, whatever its shape */
+.useCases {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1.75rem 1.5rem;
+  gap: 1.25rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-
-/* Every media gets the same box, whatever its shape, so the rows line up: centered, else its top, or its left part
-   filling the box */
-.polishMedia {
+.useCase {
+  overflow: hidden;
+  padding: 0 0 1.1rem;
+}
+.useCase > :not(.useCaseMedia) {
+  margin-right: 1.2rem;
+  margin-left: 1.2rem;
+}
+.useCaseMedia {
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
   aspect-ratio: 16 / 10;
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.6rem;
   overflow: hidden;
-  border-radius: var(--ifm-global-radius);
+  border-bottom: 1px solid var(--ifm-color-emphasis-200);
   background: var(--ifm-background-surface-color);
-  box-shadow: 0 0 0 1px var(--ifm-color-emphasis-200);
 }
-.polishMedia figure {
+.useCaseMedia figure {
   width: 100%;
   margin: 0;
 }
-/* Two classes, so that CSS minification can't merge these with Infima's rules, ahead of .polishMedia */
-.polishMedia.fitTop {
+/* Two classes, so that CSS minification can't merge these with Infima's rules, ahead of .useCaseMedia */
+.useCaseMedia.fitTop {
   align-items: flex-start;
 }
-.polishMedia.fitLeft {
+.useCaseMedia.fitLeft {
   align-items: stretch;
   justify-content: flex-start;
 }
-.polishMedia.fitLeft figure,
-.polishMedia.fitLeft figure > div {
+/* The picture is as tall as the box, and wider: the figure's own maximum width (the picture's) is for the docs */
+.useCaseMedia.fitLeft figure,
+.useCaseMedia.fitLeft figure > div {
   height: 100%;
 }
-.polishMedia.fitLeft img,
-.polishMedia.fitLeft video {
+.useCaseMedia.fitLeft img {
   width: auto;
   max-width: none;
   height: 100%;
 }
 
-.polishTitle {
-  margin-bottom: 0.25rem;
-  font-size: 1.05rem;
+/* Where to start: one door per kind of visitor */
+.doors {
+  padding: 2rem 0;
+  border-bottom: 1px solid var(--ifm-color-emphasis-200);
+  scroll-margin-top: var(--ifm-navbar-height);
 }
-
-.polishText {
+.doorsTitle {
+  margin: 0 0 1rem;
+  font-size: 1.35rem;
+}
+.doorList {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.door {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: var(--ifm-card-border-radius, 8px);
+  background: var(--ifm-card-background-color);
+}
+.door:hover,
+.door:focus-within {
+  border-color: var(--ifm-color-primary);
+}
+.doorTitle {
+  margin: 0;
+  font-size: 1.08rem;
+}
+.door p {
   margin: 0;
   color: var(--ifm-color-emphasis-800);
-  font-size: 0.95rem;
+  font-size: 0.94rem;
   line-height: 1.5;
 }
 
-/* Fits your stack */
+/* How it works: the steps, next to the image they lead to */
+.how {
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 7fr);
+  gap: 3rem;
+  align-items: center;
+}
+.how figure {
+  width: 100%;
+  margin: 0;
+}
+.howSteps {
+  margin: 1.25rem 0 1.25rem;
+  padding: 0;
+  counter-reset: step;
+  list-style: none;
+}
+.howSteps li {
+  position: relative;
+  padding: 0 0 1rem 2.6rem;
+  line-height: 1.55;
+  counter-increment: step;
+}
+.howSteps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 50%;
+  background: var(--ifm-color-primary);
+  color: var(--qb-on-primary);
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1.7rem;
+  text-align: center;
+}
+
+/* Questions, collapsed */
+.question {
+  border-top: 1px solid var(--ifm-color-emphasis-300);
+}
+.question:last-child {
+  border-bottom: 1px solid var(--ifm-color-emphasis-300);
+}
+.question summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 0.25rem;
+  font-size: 1.12rem;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+.question summary::-webkit-details-marker {
+  display: none;
+}
+.question summary::after {
+  content: '+';
+  flex: none;
+  color: var(--ifm-color-primary);
+  font-size: 1.5rem;
+  font-weight: 400;
+  line-height: 1;
+}
+.question[open] summary::after {
+  content: '−';
+}
+.question summary:hover {
+  color: var(--ifm-color-primary);
+}
+.answer {
+  padding: 0 0.25rem 1.25rem;
+}
+.answer > p {
+  max-width: 48rem;
+  line-height: 1.6;
+}
+
+/* Links by theme, in the answers */
 .stackGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -575,20 +488,9 @@
   font-size: 0.95rem;
 }
 
-/* The last call to action, and what's new */
-.finalCta {
-  max-width: 40rem;
-  margin: 0 auto 3rem;
-  text-align: center;
-}
-.finalCta .sectionLead {
-  margin-bottom: 1.5rem;
-}
-
 .moreLinks {
   margin: 0;
-  padding-top: 2rem;
-  border-top: 1px solid var(--ifm-color-emphasis-200);
+  padding: 1.75rem 0;
   color: var(--ifm-color-emphasis-800);
   text-align: center;
 }
@@ -646,49 +548,36 @@
   font-size: 0.95rem;
 }
 
+/* A step's number */
+.stepNumber {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  background: var(--ifm-color-emphasis-300);
+  color: var(--ifm-font-color-base);
+  font-size: 0.8rem;
+}
+
 @media (max-width: 996px) {
-  .heroInner {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2rem;
-  }
-  .proofList,
-  .painList {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .ramp {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  .heroInner,
+  .how,
+  .ramp,
   .getInTouchInner {
     grid-template-columns: minmax(0, 1fr);
-    gap: 1.5rem;
+    gap: 1.75rem;
   }
-  .loop {
-    grid-template-columns: minmax(0, 1fr);
+  .ramp {
     gap: 1rem;
   }
-  /* The steps scroll sideways above the clip */
-  .loopTabs {
-    flex-direction: row;
-    overflow-x: auto;
-    padding-bottom: 0.25rem;
-    scrollbar-width: thin;
-  }
-  .loopTab {
-    width: auto;
-    flex: none;
-  }
-  .loopExperimental {
-    display: none;
-  }
-  .polishGrid,
+  .proofList,
+  .doorList,
+  .useCases,
   .stackGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  /* An odd tile out, centered under the others */
-  .polishItem:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
-    justify-self: center;
-    width: calc(50% - 0.75rem);
   }
 }
 
@@ -699,14 +588,30 @@
   .section {
     padding: 2.5rem 0;
   }
-  .proofList,
-  .painList,
-  .polishGrid,
+  .doorList,
   .stackGrid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .polishItem:last-child:nth-child(odd) {
-    width: auto;
+  .doorList {
+    gap: 0.6rem;
+  }
+  /* The title is the link already */
+  .door .entryMore {
+    display: none;
+  }
+  /* The use cases scroll sideways, up to the screen's edges: the next one shows that there are more */
+  .useCases {
+    grid-auto-columns: 82%;
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    margin: 0 calc(-1 * var(--ifm-spacing-horizontal));
+    padding: 0 var(--ifm-spacing-horizontal) 0.75rem;
+    overflow-x: auto;
+    scroll-padding: 0 var(--ifm-spacing-horizontal);
+    scroll-snap-type: x mandatory;
+  }
+  .useCase {
+    scroll-snap-align: start;
   }
   .ctas :global(.button) {
     flex: 1 1 100%;
