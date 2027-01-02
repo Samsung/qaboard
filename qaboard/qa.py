@@ -2033,7 +2033,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
 
       if list_output_dirs:
         print(run_context.output_dir)
-        break
+        continue
 
       is_pending = matching_existing_output['is_pending'] if matching_existing_output else False
       succeeded = already_succeeded(run_context, matching_existing_output, action_on_existing)

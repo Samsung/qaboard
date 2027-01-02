@@ -69,8 +69,6 @@ What each section means: [README.md](README.md).
 - `qa batch` names its commit status `QA ` with a space at the end (`QA  | label`) for projects at the root of their
   repository: `subproject` is then `Path('.')`, true and without a name (`set_ci_status` in `qaboard/qa.py`). Required checks may be
   configured with that name. [S, behaviour]
-- `qa batch --list-output-dirs` with a tuning prints the folder of the first parameters only: `batch` leaves the loop on parameters
-  at the first one (`break`). [S, behaviour]
 - A tuning on a runner that has its own `platform`: the first parameters' runs are saved in this machine's platform's folder, the next
   ones' in the runner's: `batch` (`qaboard/qa.py`) changes `run_context` in the loop, after it named the folder. [S, behaviour]
 - `qa batch` keeps the variables it set for its jobs (`restore_local_changes`) when it ends early or raises: only code that calls it

@@ -415,13 +415,14 @@ class TestListing(QaBatchTestCase):
       self.assertEqual(outcome.stderr, '')
 
   def test_list_output_dirs(self):
-    dirs = [run['output_dir'] for run in self.batch('--list').runs()]
-    outcome = self.batch('--list-output-dirs')
-    self.assertEqual(outcome.stdout.splitlines(), dirs)
-    self.assertEqual(outcome.stderr, '')
-    # only the first parameters' folder
-    dirs = [run['output_dir'] for run in self.batch('--list', *self.tuning).runs()]
-    self.assertEqual(self.batch('--list-output-dirs', *self.tuning).stdout.splitlines(), dirs[::2])
+    # one per run: with a tuning, one per input and parameters
+    for args, runs in (((), 3), (self.tuning, 6)):
+      with self.subTest(args=args):
+        dirs = [run['output_dir'] for run in self.batch('--list', *args).runs()]
+        self.assertEqual(len(set(dirs)), runs)
+        outcome = self.batch('--list-output-dirs', *args)
+        self.assertEqual(outcome.stdout.splitlines(), dirs)
+        self.assertEqual(outcome.stderr, '')
 
   def test_the_database_as_input(self):
     # `use_parent_folder` with a file directly in the database, or the input "."
